@@ -1,1 +1,1 @@
-# tribe-lands
+# tribal-lands
