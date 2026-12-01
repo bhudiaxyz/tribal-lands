@@ -26,7 +26,8 @@
  *   clouds.update(dt, playerPos, windDir); clouds.setColors(...); clouds.renderShadow(renderer)
  *   (before the post pass). `CLOUD_LAYER_H` is exported for the shadow projection.
  *
- * Ported from voxel-planet (src/fx/clouds.ts) with a scale / lift option; Tribal Lands doesn't use
+ * Ported from voxel-planet (src/fx/clouds.ts) with a scale / lift option, puffs snapped to a
+ * macro-voxel grid and the billow shading sampled per micro-voxel; Tribal Lands doesn't use
  * the shadow coverage pass.
  *
  * See also: birds.ts, render/view.ts.
@@ -49,6 +50,7 @@ const VERT = /* glsl */ `
   varying float vShade;
   varying float vEdge;
   varying vec3 vLocal;     // position inside this cloud (moves with it)
+  varying vec3 vSeed;      // per-cloud noise offset
   varying vec3 vNormalL;   // box-face normal, cloud-local
   void main() {
     // Wrap the drifting position back onto the disc (a torus wrap of the square
@@ -61,7 +63,8 @@ const VERT = /* glsl */ `
     vec3 p = position * aShape.x;
     // Texture coordinates ride along with the cloud; the per-instance yaw and
     // scale offset them so no two clouds share a pattern.
-    vLocal = p + vec3(aShape.y * 37.0, aShape.x * 11.0, aShape.y * 19.0);
+    vLocal = position; // before the per-cloud scale, so the micro grid meets the box edges
+    vSeed = vec3(aShape.y * 37.0, aShape.x * 11.0, aShape.y * 19.0);
     vNormalL = normal;
     p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
     vec3 world = uCentre + uE1 * (xy.x + p.x) + uE2 * (xy.y + p.z) + uUp * (aCloud.z + p.y);
@@ -82,7 +85,9 @@ const FRAG = /* glsl */ `
   uniform float uOpacity;
   varying float vShade;
   varying float vEdge;
+  uniform float uMicro, uScale;
   varying vec3 vLocal;
+  varying vec3 vSeed;
   varying vec3 vNormalL;
 
   float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -95,7 +100,12 @@ const FRAG = /* glsl */ `
   void main() {
     // Billows: soft lumps of light and shade across every face, two octaves of
     // smooth noise so it reads as puffs, never as speckle.
-    float b = n3(vLocal * 0.18) * 0.65 + n3(vLocal * 0.47 + 7.3) * 0.35;
+    // Tribal Lands: shading is sampled per micro-voxel (uMicro), so every face reads as a grid of
+    // micro cubes; the half-normal nudge keeps the face plane itself off a cell boundary.
+    vec3 cell = floor(vLocal / uMicro - vNormalL * 0.5);
+    vec3 q = (cell + 0.5) * uMicro / uScale + vSeed;
+    float b = n3(q * 0.18) * 0.65 + n3(q * 0.47 + 7.3) * 0.35;
+    b *= 0.94 + 0.1 * h3(cell);
     float billow = smoothstep(0.25, 0.8, b);
     // Shade band per face, then billows lift and sink it; tops catch the sun.
     float shade = vShade * mix(0.86, 1.08, billow);
@@ -126,16 +136,26 @@ const SHADOW_FRAG = /* glsl */ `
 const SHADOW_RES = 256;
 export const CLOUD_LAYER_H = (HEIGHT_MIN + HEIGHT_MAX) / 2;
 
-/** A handful of flat boxes stacked into a puffy voxel cloud, centred near the origin. */
+/** Cloud macro-voxel edge (before scale); each is CLOUD_SUB micro-voxels across in the shader. */
+const CLOUD_MACRO = 2,
+    CLOUD_SUB = 3;
+
+/**
+ * A handful of flat boxes stacked into a puffy voxel cloud, centred near the origin. Tribal
+ * Lands: sizes and offsets snap to the cloud macro-voxel grid.
+ */
 function cloudShape(rnd: () => number, k: number) {
     const parts: THREE.BufferGeometry[] = [];
     const n = 3 + Math.floor(rnd() * 5);
+    // Even macro counts: centred boxes then have their edges on the grid too.
+    const snap = (v: number) => Math.max(2, Math.round(v / CLOUD_MACRO / 2) * 2) * CLOUD_MACRO * k;
+    const at = (v: number) => Math.round(v / CLOUD_MACRO) * CLOUD_MACRO * k;
     for (let i = 0; i < n; i++) {
-        const w = (6 + rnd() * 10) * k,
-            d = (5 + rnd() * 8) * k,
-            h = (2 + rnd() * 2.5) * k;
+        const w = snap(6 + rnd() * 10),
+            d = snap(5 + rnd() * 8),
+            h = snap(2 + rnd() * 2.5);
         const g = new THREE.BoxGeometry(w, h, d);
-        g.translate((rnd() - 0.5) * 14 * k, i === 0 ? 0 : rnd() * 2.5 * k, (rnd() - 0.5) * 10 * k);
+        g.translate(at((rnd() - 0.5) * 14), i === 0 ? 0 : at(rnd() * 2.5), at((rnd() - 0.5) * 10));
         parts.push(g);
     }
     const merged = mergeGeometries(parts)!;
@@ -172,6 +192,8 @@ export function createClouds(scene: THREE.Scene, count: number, seed = 7, scale 
             uUp: { value: new THREE.Vector3(0, 1, 0) },
             uDrift: { value: new THREE.Vector2() },
             uRadius: { value: RADIUS * scale },
+            uMicro: { value: (CLOUD_MACRO / CLOUD_SUB) * scale },
+            uScale: { value: scale },
             uColor: { value: new THREE.Color(0xfbf4ec) },
             uShadow: { value: new THREE.Color(0xb3a6bc) },
             uOpacity: { value: 0.92 },

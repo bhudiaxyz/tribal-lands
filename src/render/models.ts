@@ -22,7 +22,7 @@
 import * as THREE from "three";
 import { shadeHex as shade, TRIBES } from "../core/palette";
 import type { Biome } from "../core/world";
-import { faceGeometry, voxelFaces, type Box } from "./characters";
+import { faceGeometry, voxelFaces, type Box } from "./voxel";
 
 export const BV = 1 / 12;
 export interface Geo {

@@ -251,10 +251,8 @@ const handlers = {
         const next = b === "next" ? order[(order.indexOf(game.tribes[0].behaviour) + 1) % 3] : b;
         game.setBehaviour(0, next);
         sfx.uiSelect();
-        message(
-            `${BEHAVIOURS.find((m) => m.id === next)!.name}: ${BEHAVIOURS.find((m) => m.id === next)!.blurb}`,
-            1600
-        );
+        const m = BEHAVIOURS.find((m) => m.id === next)!;
+        message(`${m.name}: ${m.blurb}`, 1600);
     },
 };
 
@@ -278,21 +276,22 @@ function onEvent(e: GameEvent) {
     const g = game!;
     const mine = e.tribe === 0;
     if (e.type === "cast") {
-        sfx[e.power!]?.();
+        // The rival terraforms constantly: only its miracles are heard.
+        const terraform = e.power === "raise" || e.power === "lower" || e.power === "totem";
+        if (mine || !terraform) sfx[e.power!]?.();
         const fx = POWER_FX[e.power!];
         if (fx) view.burst(e.x + 0.5, e.y + 0.5, fx[0], fx[1], fx[2]);
         else view.burst(e.x + 0.5, e.y + 0.5, 0xfff0c0, 6, 1.5);
         if (e.power === "quake") view.shake(0.8);
         if (e.power === "volcano") view.shake(1.2);
-        if (!mine && e.power !== "raise" && e.power !== "lower" && e.power !== "totem")
+        if (!mine && !terraform)
             message(
                 `The Dusk god sends ${e.power === "hero" ? "forth a champion" : `a ${powerInfo(e.power!).name.toLowerCase()}`}!`
             );
         if (mine && e.power === "hero") message("A champion rises!");
         return;
     }
-    const near = !mine || e.type === "build" || e.type === "grow";
-    if (near && sfx[e.type] && e.type !== "spawn") sfx[e.type]();
+    if (e.type !== "spawn") sfx[e.type]?.();
     const col = TRIBES[e.tribe].primary;
     if (e.type === "build" || e.type === "grow")
         view.burst(e.x, e.y, mine ? 0xffe070 : col, e.type === "grow" ? 18 : 10, 2);

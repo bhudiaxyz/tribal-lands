@@ -7,9 +7,6 @@
  *   of walker grows with the settlement it came from, like the eras of a civilisation.
  *
  * Operations
- *   - voxelFaces(boxes) / partMesh(): mayhem-miner's voxel mesher: fill a grid from boxes (later
- *     boxes paint over earlier ones) at SUB × resolution, emit only faces exposed to air, with
- *     brightness jitter per sub-voxel and a separate glowing set (HDR, blooms).
  *   - KINDS: forager, farmer, hunter, spearman, knight, lord, champion (+ the totem's shaman).
  *   - walkerModel(kind, tribe, variant): clones a cached template (geometry and materials are
  *     shared; only the joint transforms are per walker) and returns { group, pose }.
@@ -17,119 +14,19 @@
  *
  * Highlights
  *   - Models stand on the origin and face +x; z runs across the body.
- *   - One voxel is VOX world units: a walker is ~16 voxels (about half a cell) tall.
+ *   - One macro-voxel is VOX world units: a walker is ~16 macro-voxels (about half a cell) tall,
+ *     each meshed as SUB³ micro-voxels by render/voxel.ts.
  *   - Skin and hair vary per walker (SKINS × HAIRS), clothes take the tribe's colours.
  *
- * See also: render/models.ts (buildings, trees, totem), render/view.ts; CONTRIBUTING.md "10. Characters".
+ * See also: render/voxel.ts (mesher), render/models.ts (buildings, trees, totem), render/view.ts; CONTRIBUTING.md "10. Characters".
  */
 import * as THREE from "three";
+import { HERO } from "../core/game";
 import { HAIRS, shadeHex as shade, SKINS, TRIBES } from "../core/palette";
+import { partMesh, type Box } from "./voxel";
 
+/** Walker macro-voxel size in world units (render/voxel.ts meshes each as SUB³ micro-voxels). */
 export const VOX = 1 / 28;
-/**
- * The micro-voxel model: micro-voxels per (macro) model voxel along each axis. Boxes are
- * designed in macro voxels (the chunky shape); each is meshed as SUB³ micro-voxels. A macro
- * voxel keeps its own shade and its micro-voxels add a finer jitter on top, so models read as
- * chunky blocks made of finely-cut stone, wood and cloth.
- */
-export const SUB = 3;
-
-/** [x, y, z, w, h, d, colour, glow?] in voxels. */
-export type Box = [number, number, number, number, number, number, number, number?];
-
-export interface FaceSet {
-    pos: number[];
-    nrm: number[];
-    col: number[];
-}
-
-const FACES = [0, 1, 2].flatMap((ax) =>
-    [1, -1].map((s) => {
-        const u = (ax + 1) % 3,
-            v = (ax + 2) % 3;
-        const corner = (a: number, b: number) => {
-            const p = [0, 0, 0];
-            p[ax] = s > 0 ? 1 : 0;
-            p[u] = a;
-            p[v] = b;
-            return p;
-        };
-        const quad = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)];
-        const n = [0, 0, 0];
-        n[ax] = s;
-        return { n, quad: s > 0 ? quad : quad.reverse() };
-    })
-);
-
-const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
-
-export function voxelHash(x: number, y: number, z: number) {
-    const h = Math.imul(x + 101, 73856093) ^ Math.imul(y + 211, 19349663) ^ Math.imul(z + 307, 83492791);
-    return ((h >>> 0) % 997) / 997;
-}
-
-/** Faces of the boxes at SUB × resolution, in sub-voxel units (faceGeometry scales them back). */
-export function voxelFaces(boxes: Box[]): { solid: FaceSet; glow: FaceSet } {
-    const grid = new Map<string, { x: number; y: number; z: number; c: number; g: number }>();
-    for (const [bx, by, bz, bw, bh, bd, c, g = 0] of boxes) {
-        const x0 = Math.round(bx * SUB),
-            y0 = Math.round(by * SUB),
-            z0 = Math.round(bz * SUB);
-        for (let x = x0; x < x0 + bw * SUB; x++)
-            for (let y = y0; y < y0 + bh * SUB; y++)
-                for (let z = z0; z < z0 + bd * SUB; z++) grid.set(key(x, y, z), { x, y, z, c, g });
-    }
-    const solid: FaceSet = { pos: [], nrm: [], col: [] };
-    const glow: FaceSet = { pos: [], nrm: [], col: [] };
-    const rgb = new THREE.Color();
-    for (const { x, y, z, c, g } of grid.values()) {
-        const macro = voxelHash(Math.floor(x / SUB), Math.floor(y / SUB), Math.floor(z / SUB));
-        const j = (0.88 + 0.16 * macro) * (0.93 + 0.12 * voxelHash(x, y, z));
-        rgb.setHex(c).multiplyScalar(g > 0 ? g : j);
-        const set = g > 0 ? glow : solid;
-        for (const { n, quad } of FACES) {
-            if (grid.has(key(x + n[0], y + n[1], z + n[2]))) continue;
-            for (const i of [0, 1, 2, 0, 2, 3]) {
-                const q = quad[i];
-                set.pos.push(x + q[0], y + q[1], z + q[2]);
-                set.nrm.push(n[0], n[1], n[2]);
-                set.col.push(rgb.r, rgb.g, rgb.b);
-            }
-        }
-    }
-    return { solid, glow };
-}
-
-export function faceGeometry(f: FaceSet, scale: number) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(f.pos, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(f.nrm, 3));
-    g.setAttribute("color", new THREE.Float32BufferAttribute(f.col, 3));
-    g.scale(scale / SUB, scale / SUB, scale / SUB);
-    return g;
-}
-
-/** Shared by every voxel model: one lit and one glowing material, so the shader count stays tiny. */
-export const SOLID = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
-export const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-
-/** Lit + glow meshes for a set of boxes, at voxel size `scale`, shifted by `offset` voxels. */
-export function partMesh(boxes: Box[], scale: number, offset: number[] = [0, 0, 0]) {
-    const g = new THREE.Group();
-    const { solid, glow } = voxelFaces(boxes);
-    for (const [f, mat] of [
-        [solid, SOLID],
-        [glow, GLOW],
-    ] as const) {
-        if (!f.pos.length) continue;
-        const m = new THREE.Mesh(faceGeometry(f, scale), mat);
-        m.position.set(offset[0] * scale, offset[1] * scale, offset[2] * scale);
-        m.castShadow = mat === SOLID;
-        g.add(m);
-    }
-    return g;
-}
-
 /** A named joint at `at` (voxels) holding a part whose boxes are shifted by `offset`. */
 function joint(name: string, boxes: Box[], offset: number[], at: number[]) {
     const j = partMesh(boxes, VOX, offset);
@@ -276,10 +173,9 @@ function buildTemplate(kind: number, tribe: number, variant: number) {
     });
     torso.add(head, ...arms);
     root.add(torso, ...legs);
-    if (kind === HERO_KIND) root.scale.setScalar(1.35);
+    if (kind === HERO) root.scale.setScalar(1.35);
     return root;
 }
-const HERO_KIND = 6;
 
 const templates = new Map<string, THREE.Group>();
 

@@ -21,7 +21,8 @@
  */
 import * as THREE from "three";
 import { BIOME_PALETTES } from "../core/palette";
-import { GLOW, SHAMAN, SOLID, walkerModel, type Character, type Mode } from "./characters";
+import { SHAMAN, walkerModel, type Character, type Mode } from "./characters";
+import { GLOW, SOLID } from "./voxel";
 import { buildingGeo, decoGeos, totemGeo, type Geo } from "./models";
 
 const SIZE = 192;

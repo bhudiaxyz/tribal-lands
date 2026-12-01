@@ -41,10 +41,12 @@ import { DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
 import { Effects } from "../fx/effects";
-import { GLOW, SHAMAN, SOLID, voxelHash, walkerModel, type Character } from "./characters";
-import { buildingGeo, decoGeos, totemGeo, type Geo } from "./models";
+import { SHAMAN, walkerModel, type Character } from "./characters";
+import { faceGeometry, GLOW, SOLID, voxelFaces, voxelHash, type Box } from "./voxel";
+import { buildingGeo, BV, decoGeos, totemGeo, type Geo } from "./models";
 import {
     CHUNKS,
+    MICRO,
     cellX,
     cellZ,
     dirtyChunks,
@@ -106,7 +108,7 @@ export class View {
     private buildCounts = new Int32Array(12);
     private walkers = new Map<number, WalkerView>();
     private totems: { mesh: THREE.Group; shaman: Character }[] = [];
-    private cursor: THREE.LineSegments;
+    private cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
     private dprScale = 1;
     private lost = false;
     private m4 = new THREE.Matrix4();
@@ -163,10 +165,9 @@ export class View {
         this.waterTex = waterTexture(false);
         this.lavaTex = waterTexture(true);
 
-        const cg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 0.16, 1.04));
-        this.cursor = new THREE.LineSegments(
-            cg,
-            new THREE.LineBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true })
+        this.cursor = new THREE.Mesh(
+            cursorGeometry(),
+            new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
         );
         this.cursor.renderOrder = 5;
         this.scene.add(this.cursor);
@@ -453,8 +454,10 @@ export class View {
         const top = (w.sea + 0.62) * STEP + Math.sin(t * 1.3) * 0.015;
         this.water.scale.y = top;
         this.water.position.y = top / 2 + 0.01;
-        this.waterTex.offset.set(t * 0.02, t * 0.013);
-        this.lavaTex.offset.set(t * 0.004, t * 0.003);
+        // Drift in whole micro-voxel steps, so the grid never smears between texels.
+        const step = (v: number) => Math.floor(v * WATER_CELLS * MICRO) / (WATER_CELLS * MICRO);
+        this.waterTex.offset.set(step(t * 0.02), step(t * 0.013));
+        this.lavaTex.offset.set(step(t * 0.004), step(t * 0.003));
     }
 
     private refreshTerrain() {
@@ -513,9 +516,8 @@ export class View {
         if (this.cursor.visible) {
             const x = cursor % N,
                 y = (cursor / N) | 0;
-            this.cursor.position.set(cellX(x), Math.max(w.h[cursor], w.sea) * STEP + 0.04, cellZ(y));
-            const mat = this.cursor.material as THREE.LineBasicMaterial;
-            mat.color.setHex(cursorOk ? 0xffe070 : 0xff5040).multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
+            this.cursor.position.set(cellX(x), Math.max(w.h[cursor], w.sea) * STEP + 0.01, cellZ(y));
+            this.cursor.material.color.setHex(cursorOk ? 0xffe070 : 0xff5040).multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
         }
 
         this.effects.update(dt);
@@ -590,6 +592,19 @@ function instanced(g: Geo, cap: number) {
     return out;
 }
 
+/** The cursor: a rim of macro voxels round a cell with taller corner posts, meshed as micro voxels. */
+function cursorGeometry() {
+    const c = 0xffffff;
+    const boxes: Box[] = [
+        [0, 0, 0, 12, 1, 1, c],
+        [0, 0, 11, 12, 1, 1, c],
+        [0, 0, 1, 1, 1, 10, c],
+        [11, 0, 1, 1, 1, 10, c],
+        ...[0, 11].flatMap((x): Box[] => [0, 11].map((z): Box => [x, 1, z, 1, 2, 1, c])),
+    ];
+    return faceGeometry(voxelFaces(boxes).solid, BV).translate(-6 * BV, 0, -6 * BV);
+}
+
 /** A vertical sky gradient as the scene background. */
 function skyTexture([top, horizon]: [number, number]) {
     const c = document.createElement("canvas");
@@ -609,30 +624,36 @@ function skyTexture([top, horizon]: [number, number]) {
 }
 
 /**
- * Pixel ripples for the sea, or for lava a dark crust broken by glowing cracks: a tiny tiling
- * canvas with nearest filtering (no image files).
+ * The sea's surface on the terrain's macro / micro grid: one texel per terrain micro-voxel
+ * (1 / MICRO of a cell), each MICRO × MICRO block (one cell) sharing a macro shade. Water gets
+ * scattered bright crests; lava a dark crust per cell with glowing micro seams along cell edges
+ * and random vents. A tile spans WATER_CELLS cells; nearest filtering keeps every micro-voxel crisp.
  */
+const WATER_CELLS = 8;
 function waterTexture(lava: boolean) {
-    const S = 32;
+    const S = WATER_CELLS * MICRO;
     const c = document.createElement("canvas");
     c.width = c.height = S;
     const x = c.getContext("2d")!;
     for (let y = 0; y < S; y++)
         for (let i = 0; i < S; i++) {
-            const v = 200 + Math.floor(voxelHash(i, y, 77) * 55);
-            const crest = (i + y * 3) % 11 === 0 && voxelHash(y, i, 5) > 0.4;
-            const g = crest ? 255 : v;
-            const crack =
-                Math.abs(Math.sin(i * 0.6 + Math.sin(y * 0.4) * 2)) < 0.18 ||
-                Math.abs(Math.sin(y * 0.5 + i * 0.13)) < 0.12;
-            const k = crack ? 255 : 40 + Math.floor(voxelHash(i >> 1, y >> 1, 9) * 40);
-            x.fillStyle = lava ? `rgb(${k},${Math.floor(k * 0.7)},${Math.floor(k * 0.5)})` : `rgb(${g},${g},${g})`;
+            const macro = voxelHash(Math.floor(i / MICRO), Math.floor(y / MICRO), lava ? 13 : 77);
+            const micro = voxelHash(i, y, lava ? 9 : 5);
+            if (lava) {
+                const edge = i % MICRO === 0 || y % MICRO === 0;
+                const hot = (edge && micro > 0.45) || micro > 0.94;
+                const k = hot ? 255 : Math.floor(40 + macro * 30 + micro * 20);
+                x.fillStyle = `rgb(${k},${Math.floor(k * 0.7)},${Math.floor(k * 0.5)})`;
+            } else {
+                const k = micro > 0.95 ? 255 : Math.floor(170 + macro * 45 + micro * 30);
+                x.fillStyle = `rgb(${k},${k},${k})`;
+            }
             x.fillRect(i, y, 1, 1);
         }
     const t = new THREE.CanvasTexture(c);
     t.magFilter = THREE.NearestFilter;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(N / 4, N / 4);
+    t.repeat.set(N / WATER_CELLS, N / WATER_CELLS);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
 }

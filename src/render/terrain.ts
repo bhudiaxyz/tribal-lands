@@ -27,7 +27,7 @@
 import * as THREE from "three";
 import { shadeHex as shade, topColor, type BiomePalette } from "../core/palette";
 import { DECO_SWAMP, idx, inside, N, type World } from "../core/world";
-import { voxelHash } from "./characters";
+import { voxelHash } from "./voxel";
 
 export const STEP = 0.5;
 /** Micro-voxel tiles per cell edge (a micro-voxel is 1 / MICRO world units). */

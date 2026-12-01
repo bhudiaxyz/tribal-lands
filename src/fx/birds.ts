@@ -6,7 +6,7 @@
  *   next one is scheduled. Cheap enough to run on every tier (tiers set `maxBirds`; 0 disables).
  *
  * Operations
- *   - One instanced draw (`mesh`, hidden between flights). A bird is three triangles: a body and
+ *   - One instanced draw (`mesh`, hidden between flights). A bird is a voxel model: a body and
  *     two wings hinged at it (birdGeometry); wing flap and a lazy formation bob happen in the
  *     vertex shader, so the CPU only schedules flights and sets uniforms.
  *   - launch(): picks a straight flight line across the sky, left-to-right or right-to-left of
@@ -21,11 +21,12 @@
  *   Created by src/main.ts: createBirds(scene, tier.birdFlock, seed). Per frame:
  *   birds.update(dt, playerPos, viewFwd, night); dispose() on teardown.
  *
- * Ported from voxel-planet (src/fx/birds.ts) with a scale option.
+ * Ported from voxel-planet (src/fx/birds.ts) with a scale option and voxel birds (birdGeometry).
  *
  * See also: clouds.ts, render/view.ts.
  */
 import * as THREE from "three";
+import { SUB, voxelFaces, type Box } from "../render/voxel";
 
 const VERT = /* glsl */ `
   #include <common>
@@ -33,6 +34,8 @@ const VERT = /* glsl */ `
   attribute vec3 aOffset;   // formation offset: (along, across, up) in flock frame
   attribute vec2 aSeed;     // (flap phase, flap speed scale)
   attribute float aWing;    // 0 = body, ±1 = left/right wing vertex
+  attribute vec3 aCol;      // micro-voxel brightness (Tribal Lands)
+  varying vec3 vCol;
   uniform vec3 uOrigin;     // flock centre in world space
   uniform vec3 uFwd, uSide, uUp;
   uniform float uTime, uFlap, uScale, uAlpha;
@@ -52,6 +55,7 @@ const VERT = /* glsl */ `
     vec4 mv = viewMatrix * vec4(world, 1.0);
     gl_Position = projectionMatrix * mv;
     vAlpha = uAlpha;
+    vCol = aCol;
     #ifdef USE_FOG
       vFogDepth = -mv.z;
     #endif
@@ -63,33 +67,49 @@ const FRAG = /* glsl */ `
   #include <fog_pars_fragment>
   uniform vec3 uColor;
   varying float vAlpha;
+  varying vec3 vCol;
   void main() {
-    gl_FragColor = vec4(uColor, vAlpha);
+    gl_FragColor = vec4(uColor * vCol, vAlpha);
     #include <fog_fragment>
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-/** Body along +z (nose), wings along ±x. Units ≈ metres before uScale. */
+/** Bird macro-voxel edge before uScale: the wingspan is 12 macro voxels, about 1.7 units. */
+const BIRD_VOX = 0.14;
+
+/**
+ * Tribal Lands: a voxel bird (render/voxel.ts, macro boxes meshed as micro voxels) in place of
+ * voxel-planet's three triangles. Body along +z (nose), wings along ±x. aWing marks the wing
+ * vertices (−1 / +1) outboard of the body so the vertex shader flaps them about the hinge; aCol
+ * carries the per-micro-voxel brightness jitter.
+ */
 function birdGeometry() {
-    // prettier-ignore
-    const pos = [
-        // body
-        0, 0, 0.55,   -0.08, 0, -0.45,   0.08, 0, -0.45,
-        // left wing (hinge at body, tip at -x)
-        -0.06, 0, 0.18,   -0.06, 0, -0.18,   -0.85, 0, -0.05,
-        // right wing
-        0.06, 0, -0.18,   0.06, 0, 0.18,   0.85, 0, -0.05,
+    const W = 0xffffff;
+    const boxes: Box[] = [
+        [-1, 0, -3, 2, 1, 6, W],
+        [-1, 0, 3, 2, 1, 1, W],
+        [-1, 0, -4, 2, 1, 1, W],
+        [-5, 0, -1, 4, 1, 3, W],
+        [1, 0, -1, 4, 1, 3, W],
+        [-6, 0, -1, 1, 1, 2, W],
+        [5, 0, -1, 1, 1, 2, W],
     ];
-    const wing = [0, 0, 0, -1, -1, -1, 1, 1, 1];
+    const f = voxelFaces(boxes).solid;
+    const pos = f.pos.map((v, i) => (v / SUB) * BIRD_VOX - (i % 3 === 1 ? BIRD_VOX / 2 : 0));
+    const wing: number[] = [];
+    for (let i = 0; i < pos.length; i += 3) {
+        const x = pos[i] / BIRD_VOX;
+        wing.push(x < -1.001 ? -1 : x > 1.001 ? 1 : 0);
+    }
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("aWing", new THREE.Float32BufferAttribute(wing, 1));
+    g.setAttribute("aCol", new THREE.Float32BufferAttribute(f.col, 3));
     return g;
 }
 
-/** Tribal Lands: `scale` shrinks flight heights, spans, speeds and formations to island size. */
 export function createBirds(scene: THREE.Scene, maxBirds: number, seed = 1, scale = 1) {
     if (maxBirds <= 0) return { update() {}, dispose() {} };
 
