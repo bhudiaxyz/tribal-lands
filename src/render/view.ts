@@ -1,0 +1,626 @@
+/**
+ * View — the three.js scene: the floating voxel island, its water, decor, settlements, walkers,
+ * totems, sky, clouds and birds, the cursor, and the god's-eye camera. Reads the Game, never writes it.
+ *
+ * Purpose
+ *   Draws a Game every frame as a diorama: a terraced micro-voxel island hanging in the sky over
+ *   a drifting cloud sea (voxel-planet's clouds), seen by an orbiting camera that sways gently
+ *   so the land always feels three-dimensional.
+ *
+ * Operations
+ *   - new View(host, tier): renderer (ACES, sRGB), composer (RenderPass → UnrealBloomPass →
+ *     OutputPass on a HalfFloat multisampled target, after mayhem-miner), hemisphere + sun
+ *     (shadows on capable tiers), sparks (fx/effects.ts), clouds and birds (fx/, from voxel-planet).
+ *   - sync(game, dt, cursor): builds the world on a new Game; rebuilds only dirty terrain chunks
+ *     and the decor instances when World.version changes; poses buildings (instanced per level and
+ *     tribe), walkers (rigged voxel models, interpolated between ticks), totems with their
+ *     dancing shamans, the cursor; moves the camera; renders.
+ *   - Camera: pan(dx, dy) in screen-aligned ground units, rotate(da), zoom(k), focus(x, y).
+ *     attract mode orbits slowly. shake(s) for earthquakes and volcanoes.
+ *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1.
+ *   - burst(x, y, color, n): sparks at a cell position (main.ts, on game events).
+ *   - warmup(), degrade() (Governor), resize().
+ *
+ * Highlights
+ *   - Cell (x, y) → world (x - N/2 + 0.5, h * STEP, y - N/2 + 0.5).
+ *   - Lava seas (ember biome) are HDR, so they bloom; so do windows, the totem's sun and champions.
+ *   - Walker models come from cached templates (characters.ts): geometry is shared, so a new
+ *     walker only costs a clone of joint transforms.
+ *
+ * See also: render/terrain.ts, render/models.ts, render/characters.ts, fx/clouds.ts, fx/birds.ts;
+ * CONTRIBUTING.md "8. Rendering".
+ */
+import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { HERO, type Game, type Walker } from "../core/game";
+import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
+import { DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
+import { createBirds } from "../fx/birds";
+import { createClouds } from "../fx/clouds";
+import { Effects } from "../fx/effects";
+import { GLOW, SHAMAN, SOLID, voxelHash, walkerModel, type Character } from "./characters";
+import { buildingGeo, decoGeos, totemGeo, type Geo } from "./models";
+import {
+    CHUNKS,
+    cellX,
+    cellZ,
+    dirtyChunks,
+    snapshot,
+    STEP,
+    terrainChunk,
+    undersideGeometry,
+    type Snapshot,
+} from "./terrain";
+import type { TierSettings } from "./tier";
+
+const FOV = 38;
+const PITCH = 0.92;
+const DIST_MIN = 10,
+    DIST_MAX = 62;
+const BLOOM_STRENGTH = 0.5;
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Instances per building kind (level × tribe). */
+const BUILD_CAP = 220;
+const DECO_CAP = N * N;
+const H0 = N / 2;
+
+interface WalkerView {
+    c: Character;
+    kind: number;
+    y: number;
+    face: number;
+    lastWalked: number;
+}
+
+export class View {
+    readonly renderer: THREE.WebGLRenderer;
+    private scene = new THREE.Scene();
+    private camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 400);
+    private composer: EffectComposer;
+    private bloom?: UnrealBloomPass;
+    private effects: Effects;
+    private clouds: ReturnType<typeof createClouds>;
+    private birds: ReturnType<typeof createBirds>;
+    private hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 1.4);
+    private sun = new THREE.DirectionalLight(0xffffff, 2.4);
+    private terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    private world: World | null = null;
+    private game: Game | null = null;
+    private pal!: BiomePalette;
+    private snap!: Snapshot;
+    private seenVersion = -1;
+    private land = new THREE.Group();
+    private chunks: THREE.Mesh[] = [];
+    private water!: THREE.Mesh;
+    private waterTex: THREE.CanvasTexture;
+    private lavaTex: THREE.CanvasTexture;
+    private deco: THREE.InstancedMesh[] = [];
+    private buildings = new Map<string, THREE.InstancedMesh[]>();
+    private walkers = new Map<number, WalkerView>();
+    private totems: { mesh: THREE.Group; shaman: Character }[] = [];
+    private cursor: THREE.LineSegments;
+    private dprScale = 1;
+    private lost = false;
+    private m4 = new THREE.Matrix4();
+    private q = new THREE.Quaternion();
+    private v = new THREE.Vector3();
+    private s = new THREE.Vector3(1, 1, 1);
+    private ray = new THREE.Raycaster();
+    private wind = new THREE.Vector2(1, 0.3).normalize();
+    private origin = new THREE.Vector3(0, 0.001, 0);
+    // Camera state.
+    private target = new THREE.Vector3();
+    private yaw = 0.7;
+    private dist = 28;
+    private shakeAmt = 0;
+    private camT = 0;
+    onContextLost = () => {};
+
+    constructor(
+        host: HTMLElement,
+        private ts: TierSettings
+    ) {
+        this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.05;
+        this.renderer.shadowMap.enabled = ts.shadowMap > 0;
+        this.renderer.shadowMap.type = THREE.PCFShadowMap;
+        host.append(this.renderer.domElement);
+        const el = this.renderer.domElement;
+        el.addEventListener("webglcontextlost", (e) => {
+            e.preventDefault();
+            this.lost = true;
+            this.onContextLost();
+        });
+        el.addEventListener("webglcontextrestored", () => (this.lost = false));
+
+        this.sun.position.set(-22, 40, 16);
+        if (ts.shadowMap) {
+            this.sun.castShadow = true;
+            this.sun.shadow.mapSize.set(ts.shadowMap, ts.shadowMap);
+            const c = this.sun.shadow.camera;
+            c.left = c.bottom = -36;
+            c.right = c.top = 36;
+            c.near = 5;
+            c.far = 110;
+            this.sun.shadow.bias = -0.0006;
+            this.sun.shadow.normalBias = 0.03;
+            if (ts.softShadows) this.sun.shadow.radius = 2;
+        }
+        this.scene.add(this.hemi, this.sun, this.sun.target, this.land);
+        this.scene.fog = new THREE.Fog(0xffffff, 80, 190);
+        this.effects = new Effects(this.scene, ts.particles);
+        this.clouds = createClouds(this.scene, Math.round(ts.particles / 20), 7, 0.24, -30);
+        this.birds = createBirds(this.scene, ts.particles >= 400 ? 9 : 6, 3, 0.13);
+        this.waterTex = waterTexture(false);
+        this.lavaTex = waterTexture(true);
+
+        const cg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.04, 0.16, 1.04));
+        this.cursor = new THREE.LineSegments(
+            cg,
+            new THREE.LineBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true })
+        );
+        this.cursor.renderOrder = 5;
+        this.scene.add(this.cursor);
+
+        const ext = this.renderer.extensions;
+        const hdrOk = ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float");
+        const target = new THREE.WebGLRenderTarget(1, 1, {
+            type: hdrOk ? THREE.HalfFloatType : THREE.UnsignedByteType,
+            samples: ts.msaa,
+        });
+        this.composer = new EffectComposer(this.renderer, target);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        if (ts.bloom) {
+            this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM_STRENGTH, 0.4, 0.88);
+            this.composer.addPass(this.bloom);
+        }
+        this.composer.addPass(new OutputPass());
+        this.resize();
+        new ResizeObserver(() => this.resize()).observe(host);
+    }
+
+    resize() {
+        const host = this.renderer.domElement.parentElement!;
+        const w = Math.max(1, host.clientWidth),
+            h = Math.max(1, host.clientHeight);
+        const budget = Math.sqrt(this.ts.maxPixels / (w * h));
+        this.renderer.setPixelRatio(Math.max(0.6, Math.min(devicePixelRatio, this.ts.dprCap, budget) * this.dprScale));
+        this.renderer.setSize(w, h);
+        this.composer.setPixelRatio(this.renderer.getPixelRatio());
+        this.composer.setSize(w, h);
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+    }
+
+    /** Governor step: resolution first, then bloom, then shadows. */
+    degrade(): boolean {
+        const step = (what: string) => (console.info(`[tribal-lands] smoother frames: ${what}`), true);
+        if (this.renderer.getPixelRatio() > 1.01) {
+            this.dprScale *= 0.8;
+            this.resize();
+            return step(`resolution ×${this.renderer.getPixelRatio().toFixed(2)}`);
+        }
+        if (this.bloom?.enabled) return ((this.bloom.enabled = false), step("bloom off"));
+        if (this.renderer.shadowMap.enabled) {
+            this.renderer.shadowMap.enabled = this.sun.castShadow = false;
+            this.scene.traverse((o) => {
+                const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+                if (m) for (const mm of Array.isArray(m) ? m : [m]) mm.needsUpdate = true;
+            });
+            return step("shadows off");
+        }
+        return false;
+    }
+
+    async warmup() {
+        this.effects.burst(new THREE.Vector3(0, -50, 0), new THREE.Color(0, 0, 0), 1);
+        await this.renderer.compileAsync(this.scene, this.camera);
+        this.composer.render();
+        this.effects.clear();
+    }
+
+    // ---- Camera --------------------------------------------------------------------------------
+
+    pan(dx: number, dy: number) {
+        const k = this.dist / 30;
+        const c = Math.cos(this.yaw),
+            s = Math.sin(this.yaw);
+        this.target.x = clamp(this.target.x + (c * dx - s * dy) * k, -H0, H0);
+        this.target.z = clamp(this.target.z + (-s * dx - c * dy) * k, -H0, H0);
+    }
+    rotate(da: number) {
+        this.yaw += da;
+    }
+    zoom(k: number) {
+        this.dist = clamp(this.dist * k, DIST_MIN, DIST_MAX);
+    }
+    focus(x: number, y: number) {
+        this.target.x = cellX(x);
+        this.target.z = cellZ(y);
+    }
+    /** The cell the camera looks at. */
+    centre(): [number, number] {
+        return [this.target.x + H0, this.target.z + H0];
+    }
+    shake(s: number) {
+        if (!REDUCED_MOTION) this.shakeAmt = Math.max(this.shakeAmt, s);
+    }
+
+    private placeCamera(dt: number, attract: boolean) {
+        this.camT += dt;
+        const t = this.camT;
+        if (attract) {
+            this.yaw += dt * 0.07;
+            this.dist += (46 - this.dist) * Math.min(1, dt);
+            this.target.lerp(this.v.set(0, 0, 0), Math.min(1, dt * 0.5));
+        }
+        // The subtle sway: the god's view breathes a little, so the terraces always read in 3D.
+        const sway = REDUCED_MOTION ? 0 : 1;
+        const yaw = this.yaw + Math.sin(t * 0.13) * 0.05 * sway;
+        const pitch = PITCH + Math.sin(t * 0.09) * 0.035 * sway;
+        const ty = this.world ? this.groundAt(this.target.x, this.target.z) : 0;
+        const tx = this.target.x,
+            tz = this.target.z;
+        const d = this.dist;
+        this.camera.position.set(
+            tx + Math.sin(yaw) * Math.cos(pitch) * d,
+            ty + Math.sin(pitch) * d,
+            tz + Math.cos(yaw) * Math.cos(pitch) * d
+        );
+        if (this.shakeAmt > 0.001) {
+            const a = this.shakeAmt;
+            this.camera.position.x += (Math.random() - 0.5) * a;
+            this.camera.position.y += (Math.random() - 0.5) * a;
+            this.shakeAmt *= Math.exp(-dt * 3);
+        }
+        this.camera.lookAt(tx, ty, tz);
+    }
+
+    private groundAt(wx: number, wz: number) {
+        const w = this.world!;
+        const x = clamp(Math.floor(wx + H0), 0, N - 1),
+            y = clamp(Math.floor(wz + H0), 0, N - 1);
+        return Math.max(w.h[idx(x, y)], w.sea) * STEP;
+    }
+
+    // ---- Picking -------------------------------------------------------------------------------
+
+    pick(clientX: number, clientY: number): number {
+        const r = this.renderer.domElement.getBoundingClientRect();
+        this.ray.setFromCamera(
+            new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1),
+            this.camera
+        );
+        const hit = this.ray.intersectObjects(this.chunks, false)[0];
+        if (!hit?.face) return -1;
+        const n = hit.face.normal;
+        const x = Math.floor(hit.point.x - n.x * 0.01 + H0),
+            y = Math.floor(hit.point.z - n.z * 0.01 + H0);
+        return x >= 0 && y >= 0 && x < N && y < N ? idx(x, y) : -1;
+    }
+
+    burst(x: number, y: number, color: number, n: number, speed = 3) {
+        const w = this.world;
+        if (!w) return;
+        const gy = this.groundAt(x - H0, y - H0) + 0.3;
+        const c = new THREE.Color(color).multiplyScalar(2.2);
+        this.effects.burst(this.v.set(x - H0, gy, y - H0), c, n, speed);
+    }
+
+    // ---- World build ---------------------------------------------------------------------------
+
+    private build(g: Game) {
+        const w = g.world;
+        this.game = g;
+        this.world = w;
+        this.pal = BIOME_PALETTES[w.biome];
+        const p = this.pal;
+        for (const o of [...this.land.children]) {
+            this.land.remove(o);
+            const m = o as THREE.Mesh;
+            if (m.isMesh && !(o instanceof THREE.InstancedMesh)) m.geometry.dispose();
+            if (o instanceof THREE.InstancedMesh) o.dispose();
+        }
+        for (const wv of this.walkers.values()) this.scene.remove(wv.c.group);
+        this.walkers.clear();
+        this.buildings.clear();
+        this.effects.clear();
+
+        this.scene.background = skyTexture(p.sky);
+        (this.scene.fog as THREE.Fog).color.setHex(p.sky[1]);
+        this.hemi.color.setHex(p.hemiSky);
+        this.hemi.groundColor.setHex(p.hemiGround);
+        this.sun.color.setHex(p.sun);
+        this.clouds.setColors(
+            new THREE.Color(w.biome === "ember" ? 0x8a5a5a : 0xfbf4ec),
+            new THREE.Color(w.biome === "ember" ? 0x3a1a20 : 0xb3a6c4),
+            0.9
+        );
+
+        this.chunks = [];
+        for (let cy = 0; cy < CHUNKS; cy++)
+            for (let cx = 0; cx < CHUNKS; cx++) {
+                const m = new THREE.Mesh(terrainChunk(w, p, cx, cy), this.terrainMat);
+                m.castShadow = m.receiveShadow = true;
+                this.chunks.push(m);
+                this.land.add(m);
+            }
+        this.land.add(new THREE.Mesh(undersideGeometry(p), this.terrainMat));
+
+        // Water: a box over the whole island, its top at the sea, its sides showing at the edges.
+        const water = new THREE.Mesh(
+            new THREE.BoxGeometry(N, 1, N),
+            p.glowSea
+                ? new THREE.MeshBasicMaterial({
+                      color: new THREE.Color(p.sea).multiplyScalar(1.5),
+                      map: this.lavaTex,
+                      toneMapped: false,
+                  })
+                : new THREE.MeshStandardMaterial({
+                      color: p.sea,
+                      map: this.waterTex,
+                      transparent: true,
+                      opacity: 0.78,
+                      roughness: 0.25,
+                      metalness: 0.1,
+                  })
+        );
+        water.receiveShadow = !p.glowSea;
+        this.water = water;
+        this.land.add(water);
+
+        // Decor: tree variants and rock, one InstancedMesh (+ glow) each.
+        this.deco = [];
+        for (const geo of decoGeos(w.biome, p.rock)) for (const m of instanced(geo, DECO_CAP)) this.deco.push(m);
+        for (const m of this.deco) this.land.add(m);
+        this.decoGeoCount = decoGeos(w.biome, p.rock).map((g) => (g.glow ? 2 : 1));
+
+        // Buildings: one InstancedMesh (+ glow) per level and tribe.
+        for (let t = 0; t < 2; t++)
+            for (let l = 0; l < 6; l++) {
+                const ms = instanced(buildingGeo(l, t), BUILD_CAP);
+                for (const m of ms) this.land.add(m);
+                this.buildings.set(`${l}/${t}`, ms);
+            }
+
+        this.totems = [0, 1].map((t) => {
+            const mesh = new THREE.Group();
+            const tg = totemGeo(t);
+            mesh.add(new THREE.Mesh(tg.solid, SOLID));
+            if (tg.glow) mesh.add(new THREE.Mesh(tg.glow, GLOW));
+            mesh.children[0].castShadow = true;
+            const shaman = walkerModel(SHAMAN, t, t + 1);
+            shaman.group.position.set(0.32, 0, 0.3);
+            mesh.add(shaman.group);
+            this.land.add(mesh);
+            return { mesh, shaman };
+        });
+
+        this.snap = snapshot(w);
+        this.seenVersion = w.version;
+        this.layDecor();
+        this.placeWater(0);
+        const s = w.starts[0];
+        this.focus(s % N, (s / N) | 0);
+    }
+    private decoGeoCount: number[] = [];
+
+    private layDecor() {
+        const w = this.world!;
+        const counts = new Array(this.deco.length).fill(0);
+        const trees = this.decoGeoCount.length - 1;
+        for (let i = 0; i < N * N; i++) {
+            const d = w.deco[i];
+            if (d !== DECO_TREE && d !== DECO_ROCK) continue;
+            const x = i % N,
+                y = (i / N) | 0;
+            const hsh = voxelHash(x, 3, y);
+            const kind = d === DECO_ROCK ? trees : Math.floor(hsh * trees);
+            this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(hsh * 16) * (Math.PI / 2));
+            const sc = 0.8 + 0.35 * voxelHash(y, 5, x);
+            this.s.set(sc, sc, sc);
+            this.m4.compose(this.v.set(cellX(x), w.h[i] * STEP, cellZ(y)), this.q, this.s);
+            // The kind's mesh(es) start at this offset in this.deco.
+            let at = 0;
+            for (let k = 0; k < kind; k++) at += this.decoGeoCount[k];
+            for (let j = 0; j < this.decoGeoCount[kind]; j++) this.deco[at + j].setMatrixAt(counts[at + j]++, this.m4);
+        }
+        this.deco.forEach((m, k) => {
+            m.count = counts[k];
+            m.instanceMatrix.needsUpdate = true;
+            m.computeBoundingSphere();
+        });
+    }
+
+    private placeWater(t: number) {
+        const w = this.world!;
+        const top = (w.sea + 0.62) * STEP + Math.sin(t * 1.3) * 0.015;
+        this.water.scale.y = top;
+        this.water.position.y = top / 2 + 0.01;
+        this.waterTex.offset.set(t * 0.02, t * 0.013);
+        this.lavaTex.offset.set(t * 0.004, t * 0.003);
+    }
+
+    private refreshTerrain() {
+        const w = this.world!;
+        for (const c of dirtyChunks(this.snap, w)) {
+            const m = this.chunks[c];
+            m.geometry.dispose();
+            m.geometry = terrainChunk(w, this.pal, c % CHUNKS, Math.floor(c / CHUNKS));
+        }
+        this.snap = snapshot(w);
+        this.seenVersion = w.version;
+        this.layDecor();
+    }
+
+    // ---- Frame ---------------------------------------------------------------------------------
+
+    sync(g: Game, dt: number, cursor: number, cursorOk: boolean, attract: boolean) {
+        if (g !== this.game) this.build(g);
+        const w = g.world;
+        if (w.version !== this.seenVersion) this.refreshTerrain();
+        const t = g.time;
+        this.placeWater(this.camT);
+
+        // Buildings.
+        const counts = new Map<string, number>();
+        for (const b of g.buildings) {
+            const key = `${b.level}/${b.tribe}`;
+            const n = counts.get(key) ?? 0;
+            if (n >= BUILD_CAP) continue;
+            counts.set(key, n + 1);
+            this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(voxelHash(b.x, 9, b.y) * 4) * (Math.PI / 2));
+            this.s.set(1, 1, 1);
+            this.m4.compose(this.v.set(cellX(b.x), w.h[b.i] * STEP, cellZ(b.y)), this.q, this.s);
+            for (const m of this.buildings.get(key)!) m.setMatrixAt(n, this.m4);
+        }
+        for (const [key, ms] of this.buildings)
+            for (const m of ms) {
+                m.count = counts.get(key) ?? 0;
+                m.instanceMatrix.needsUpdate = true;
+                m.computeBoundingSphere();
+            }
+
+        // Totems and their shamans.
+        g.tribes.forEach((tr, i) => {
+            const tm = this.totems[i];
+            const x = tr.totem % N,
+                y = (tr.totem / N) | 0;
+            tm.mesh.position.set(cellX(x), w.h[tr.totem] * STEP, cellZ(y));
+            tm.shaman.pose({ dt, t, phase: 0, mode: "dance" });
+        });
+
+        this.syncWalkers(g, dt, t);
+
+        // Cursor over the hovered cell.
+        this.cursor.visible = cursor >= 0 && !attract;
+        if (this.cursor.visible) {
+            const x = cursor % N,
+                y = (cursor / N) | 0;
+            this.cursor.position.set(cellX(x), Math.max(w.h[cursor], w.sea) * STEP + 0.04, cellZ(y));
+            const mat = this.cursor.material as THREE.LineBasicMaterial;
+            mat.color.setHex(cursorOk ? 0xffe070 : 0xff5040).multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
+        }
+
+        this.effects.update(dt);
+        this.clouds.update(dt, this.origin, this.wind);
+        this.placeCamera(dt, attract);
+        this.v.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+        this.birds.update(dt, this.origin, this.v, w.biome === "ember" ? 1 : 0);
+        if (!this.lost) this.composer.render();
+    }
+
+    private syncWalkers(g: Game, dt: number, t: number) {
+        const w = g.world;
+        const live = new Set<number>();
+        for (const k of g.walkers) {
+            live.add(k.id);
+            let wv = this.walkers.get(k.id);
+            if (wv && wv.kind !== k.kind) {
+                this.scene.remove(wv.c.group);
+                wv = undefined;
+            }
+            if (!wv) {
+                const c = walkerModel(k.kind, k.tribe, k.id);
+                wv = { c, kind: k.kind, y: this.cellTop(w, k), face: 0, lastWalked: k.walked };
+                this.scene.add(c.group);
+                this.walkers.set(k.id, wv);
+            }
+            const a = g.alpha;
+            const x = k.px + (k.x - k.px) * a,
+                z = k.py + (k.y - k.py) * a;
+            wv.y += (this.cellTop(w, k) - wv.y) * (1 - Math.exp(-dt * 14));
+            wv.c.group.position.set(x - H0, wv.y, z - H0);
+            const mx = k.x - k.px,
+                mz = k.y - k.py;
+            if (Math.abs(mx) + Math.abs(mz) > 1e-4) wv.face = Math.atan2(-mz, mx);
+            const r = wv.c.group.rotation;
+            r.y += angleDiff(wv.face, r.y) * (1 - Math.exp(-dt * 10));
+            const moving = k.walked !== wv.lastWalked;
+            wv.lastWalked = k.walked;
+            const atTotem = g.tribes[k.tribe].behaviour === "gather" && !moving;
+            wv.c.pose({
+                dt,
+                t,
+                phase: k.walked * 9,
+                mode: k.foe ? "fight" : moving ? "walk" : atTotem ? "cheer" : "idle",
+            });
+            const s = k.kind === HERO ? 1 : 0.92 + Math.min(0.5, k.str / 120);
+            wv.c.group.scale.setScalar(s);
+        }
+        for (const [id, wv] of this.walkers)
+            if (!live.has(id)) {
+                this.scene.remove(wv.c.group);
+                this.walkers.delete(id);
+            }
+    }
+
+    private cellTop(w: World, k: Walker) {
+        return w.h[idx(Math.floor(k.x), Math.floor(k.y))] * STEP;
+    }
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+function instanced(g: Geo, cap: number) {
+    const out: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = [
+        new THREE.InstancedMesh(g.solid, SOLID, cap),
+    ];
+    if (g.glow) out.push(new THREE.InstancedMesh(g.glow, GLOW, cap));
+    out[0].castShadow = true;
+    out[0].receiveShadow = true;
+    for (const m of out) m.count = 0;
+    return out;
+}
+
+/** A vertical sky gradient as the scene background. */
+function skyTexture([top, horizon]: [number, number]) {
+    const c = document.createElement("canvas");
+    c.width = 2;
+    c.height = 256;
+    const x = c.getContext("2d")!;
+    const gr = x.createLinearGradient(0, 0, 0, 256);
+    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+    gr.addColorStop(0, hex(top));
+    gr.addColorStop(0.7, hex(horizon));
+    gr.addColorStop(1, hex(horizon));
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 2, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+}
+
+/**
+ * Pixel ripples for the sea, or for lava a dark crust broken by glowing cracks: a tiny tiling
+ * canvas with nearest filtering (no image files).
+ */
+function waterTexture(lava: boolean) {
+    const S = 32;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const x = c.getContext("2d")!;
+    for (let y = 0; y < S; y++)
+        for (let i = 0; i < S; i++) {
+            const v = 200 + Math.floor(voxelHash(i, y, 77) * 55);
+            const crest = (i + y * 3) % 11 === 0 && voxelHash(y, i, 5) > 0.4;
+            const g = crest ? 255 : v;
+            const crack =
+                Math.abs(Math.sin(i * 0.6 + Math.sin(y * 0.4) * 2)) < 0.18 ||
+                Math.abs(Math.sin(y * 0.5 + i * 0.13)) < 0.12;
+            const k = crack ? 255 : 40 + Math.floor(voxelHash(i >> 1, y >> 1, 9) * 40);
+            x.fillStyle = lava ? `rgb(${k},${Math.floor(k * 0.7)},${Math.floor(k * 0.5)})` : `rgb(${g},${g},${g})`;
+            x.fillRect(i, y, 1, 1);
+        }
+    const t = new THREE.CanvasTexture(c);
+    t.magFilter = THREE.NearestFilter;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(N / 4, N / 4);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+}

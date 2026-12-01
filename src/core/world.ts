@@ -1,0 +1,272 @@
+/**
+ * World — the land: a seeded voxel heightmap island, its biome, decor, and the terraforming
+ * operations divine powers are built from.
+ *
+ * Purpose
+ *   One world per number n, generated from a seed: a 48 × 48 grid of voxel columns (heights
+ *   0..8) floating as an island in a sea. Every height difference between neighbours (all 8)
+ *   is at most one level, so the land is always walkable terraces, and any edit keeps it so.
+ *
+ * Operations
+ *   - makeWorld(n): fbm value noise shaped into an island, sea level chosen as a quantile so
+ *     every world is 45-65% land, relaxed to the one-step rule, then trees and rocks, two start
+ *     points far apart (player west, rival east), a biome (meadow, dunes, frost, ember in turn)
+ *     and a name (worldName).
+ *   - raise / lower(w, x, y, changed): one level up / down, then spread outward so no
+ *     neighbour differs by more than one. Every changed cell loses its decor and is pushed
+ *     onto `changed` (the game destroys buildings standing on those cells).
+ *   - quake / volcano / swamp / flood: the terrain side of the divine powers.
+ *   - relax(h): the one-step rule as a fix-point (generation, and tests).
+ *
+ * Highlights
+ *   - Pure: no DOM, no three.js, so scripts/check.ts runs it headless.
+ *   - w.version increments on every edit; the view rebuilds the terrain mesh when it changes.
+ *
+ * See also: core/game.ts (buildings, walkers, powers), render/view.ts (terrain mesh);
+ * CONTRIBUTING.md "4. Worlds" and "5. Terraforming".
+ */
+import { fbm, noise2, rng } from "./random";
+
+export const N = 48;
+export const MAX_H = 8;
+export const MAX_SEA = 3;
+
+export const DECO_NONE = 0,
+    DECO_TREE = 1,
+    DECO_ROCK = 2,
+    DECO_SWAMP = 3;
+
+export type Biome = "meadow" | "dunes" | "frost" | "ember";
+export const BIOMES: Biome[] = ["meadow", "dunes", "frost", "ember"];
+export const BIOME_NAMES: Record<Biome, string> = {
+    meadow: "Green meadows",
+    dunes: "Sun-baked dunes",
+    frost: "Frozen steppe",
+    ember: "Ember wastes",
+};
+
+export interface World {
+    n: number;
+    seed: number;
+    name: string;
+    biome: Biome;
+    /** Column height per cell, index y * N + x. Water where h <= sea. */
+    h: Uint8Array;
+    deco: Uint8Array;
+    sea: number;
+    /** Start cells (index) for tribe 0 (player) and 1 (rival). */
+    starts: [number, number];
+    version: number;
+}
+
+export const idx = (x: number, y: number) => y * N + x;
+export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N;
+export const isLand = (w: World, i: number) => w.h[i] > w.sea;
+export const NEIGH8 = [
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [0, 1],
+    [1, 1],
+];
+
+// ---- Names ---------------------------------------------------------------------------------------
+
+const ONSET = ["Ash", "Bel", "Cor", "Dun", "Eld", "Fen", "Gal", "Hal", "Ith", "Kor", "Lor", "Mar", "Nor", "Oth"];
+const MID = ["", "a", "e", "i", "o", "ar", "en", "il", "or", "um"];
+const CODA = ["vale", "mere", "holm", "reach", "moor", "wick", "fell", "dor", "stead", "garth", "tor", "ney"];
+
+/** A stable two- or three-part name for world n, e.g. "Belavale", "Korumgarth". */
+export function worldName(n: number) {
+    const r = rng(n * 104729 + 17);
+    const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
+    return pick(ONSET) + pick(MID) + pick(CODA);
+}
+
+// ---- Generation ----------------------------------------------------------------------------------
+
+/** Enforce |h(a) - h(b)| <= 1 between all 8-neighbours by lowering peaks (two chamfer sweeps until stable). */
+export function relax(h: Uint8Array) {
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const dir of [1, -1]) {
+            for (let k = 0; k < N * N; k++) {
+                const i = dir > 0 ? k : N * N - 1 - k;
+                const x = i % N,
+                    y = (i / N) | 0;
+                let lo = 255;
+                for (const [dx, dy] of NEIGH8) if (inside(x + dx, y + dy)) lo = Math.min(lo, h[idx(x + dx, y + dy)]);
+                if (h[i] > lo + 1) ((h[i] = lo + 1), (changed = true));
+            }
+        }
+    }
+}
+
+export function makeWorld(n: number): World {
+    const seed = (n * 7919 + 1337) >>> 0;
+    const r = rng(seed);
+    const nz = noise2(seed);
+    const freq = 2.6 + r() * 2.2;
+    const ox = r() * 100,
+        oy = r() * 100;
+    const e = new Float32Array(N * N);
+    for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+            const nx = (x + 0.5) / N - 0.5,
+                ny = (y + 0.5) / N - 0.5;
+            // Mostly round island, a little squarer so the corners hold some land too.
+            const d = Math.hypot(nx, ny) * 0.75 + Math.max(Math.abs(nx), Math.abs(ny)) * 0.55;
+            e[idx(x, y)] = fbm(nz, ox + nx * freq, oy + ny * freq, 4) * 0.9 - d * d * 2.2;
+        }
+    // Sea level as a quantile: every world gets the same rough share of land.
+    const sorted = Float32Array.from(e).sort();
+    const q = sorted[Math.floor(N * N * (0.38 + r() * 0.17))];
+    const top = sorted[N * N - 1];
+    const h = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) {
+        const x = i % N,
+            y = (i / N) | 0;
+        if (x === 0 || y === 0 || x === N - 1 || y === N - 1 || e[i] <= q) continue;
+        // A gentle curve: broad lowlands, few peaks reaching the snow line.
+        h[i] = Math.min(MAX_H, 1 + Math.floor(((e[i] - q) / (top - q)) ** 1.25 * MAX_H));
+    }
+    relax(h);
+    const biome = BIOMES[n % 4];
+    const w: World = {
+        n,
+        seed,
+        name: worldName(n),
+        biome,
+        h,
+        deco: new Uint8Array(N * N),
+        sea: 0,
+        starts: [0, 0],
+        version: 0,
+    };
+    const trees = { meadow: 0.55, dunes: 0.12, frost: 0.35, ember: 0.18 }[biome];
+    const rocks = { meadow: 0.025, dunes: 0.05, frost: 0.04, ember: 0.08 }[biome];
+    const tn = noise2(seed ^ 0x5eed);
+    for (let i = 0; i < N * N; i++) {
+        if (!isLand(w, i)) continue;
+        const x = i % N,
+            y = (i / N) | 0;
+        if (h[i] >= 2 && tn(x / 5, y / 5) > 0.15 && r() < trees) w.deco[i] = DECO_TREE;
+        else if (r() < rocks * (h[i] >= 5 ? 2.5 : 1)) w.deco[i] = DECO_ROCK;
+    }
+    w.starts = [startNear(w, 0.27, 0.32, r), startNear(w, 0.73, 0.68, r)];
+    for (const s of w.starts) clearAround(w, s);
+    return w;
+}
+
+/** The land cell nearest (fx, fy) (fractions of the map), preferring low hills over the beach. */
+function startNear(w: World, fx: number, fy: number, r: () => number) {
+    const cx = fx * N + (r() - 0.5) * 6,
+        cy = fy * N + (r() - 0.5) * 6;
+    let best = -1,
+        bestD = Infinity;
+    for (let i = 0; i < N * N; i++) {
+        if (w.h[i] < 2 || !isLand(w, i)) continue;
+        const d = Math.hypot((i % N) - cx, ((i / N) | 0) - cy);
+        if (d < bestD) ((bestD = d), (best = i));
+    }
+    // Fallback: any land at all (makeWorld's quantile guarantees some).
+    if (best < 0) best = w.h.findIndex((v) => v > w.sea);
+    return best;
+}
+
+function clearAround(w: World, i: number) {
+    const x = i % N,
+        y = (i / N) | 0;
+    for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) if (inside(x + dx, y + dy)) w.deco[idx(x + dx, y + dy)] = DECO_NONE;
+}
+
+// ---- Terraforming --------------------------------------------------------------------------------
+
+/** Spread a change at i outward until every neighbour is within one level. */
+function spread(w: World, i: number, up: boolean, changed: number[]) {
+    const q = [i];
+    while (q.length) {
+        const c = q.pop()!;
+        const x = c % N,
+            y = (c / N) | 0;
+        for (const [dx, dy] of NEIGH8) {
+            if (!inside(x + dx, y + dy)) continue;
+            const j = idx(x + dx, y + dy);
+            if (up ? w.h[j] < w.h[c] - 1 : w.h[j] > w.h[c] + 1) {
+                w.h[j] = up ? w.h[c] - 1 : w.h[c] + 1;
+                w.deco[j] = DECO_NONE;
+                changed.push(j);
+                q.push(j);
+            }
+        }
+    }
+}
+
+export function raise(w: World, x: number, y: number, changed: number[] = []) {
+    if (!inside(x, y)) return false;
+    const i = idx(x, y);
+    if (w.h[i] >= MAX_H) return false;
+    w.h[i]++;
+    w.deco[i] = DECO_NONE;
+    changed.push(i);
+    spread(w, i, true, changed);
+    w.version++;
+    return true;
+}
+
+export function lower(w: World, x: number, y: number, changed: number[] = []) {
+    if (!inside(x, y)) return false;
+    const i = idx(x, y);
+    if (w.h[i] === 0) return false;
+    w.h[i]--;
+    w.deco[i] = DECO_NONE;
+    changed.push(i);
+    spread(w, i, false, changed);
+    w.version++;
+    return true;
+}
+
+/** Random raises and lowers in radius 3, then scattered boulders. */
+export function quake(w: World, x: number, y: number, r: () => number, changed: number[]) {
+    for (let k = 0; k < 16; k++) {
+        const qx = x + Math.round((r() - 0.5) * 6),
+            qy = y + Math.round((r() - 0.5) * 6);
+        if (r() < 0.5) raise(w, qx, qy, changed);
+        else lower(w, qx, qy, changed);
+    }
+    for (const i of changed) if (isLand(w, i) && r() < 0.12) w.deco[i] = DECO_ROCK;
+}
+
+/** A cone of rock thrown up at (x, y), strewn with boulders. */
+export function volcano(w: World, x: number, y: number, r: () => number, changed: number[]) {
+    for (let k = 0; k < 5; k++) raise(w, x, y, changed);
+    for (const i of changed) if (r() < 0.35) w.deco[i] = DECO_ROCK;
+}
+
+/** Up to 8 flat, empty land cells within radius 3 become deadly swamp. */
+export function swamp(w: World, x: number, y: number, r: () => number, blocked: (i: number) => boolean) {
+    let made = 0;
+    for (let k = 0; k < 40 && made < 8; k++) {
+        const sx = x + Math.round((r() - 0.5) * 6),
+            sy = y + Math.round((r() - 0.5) * 6);
+        if (!inside(sx, sy)) continue;
+        const i = idx(sx, sy);
+        if (!isLand(w, i) || w.deco[i] === DECO_SWAMP || blocked(i)) continue;
+        w.deco[i] = DECO_SWAMP;
+        made++;
+    }
+    if (made) w.version++;
+    return made;
+}
+
+/** The sea rises one level (to MAX_SEA). */
+export function flood(w: World) {
+    if (w.sea >= MAX_SEA) return false;
+    w.sea++;
+    w.version++;
+    return true;
+}

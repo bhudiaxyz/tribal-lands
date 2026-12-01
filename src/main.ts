@@ -1,0 +1,489 @@
+/**
+ * Main — composition root: boot, menus and run flow, casting, the frame loop, event routing.
+ *
+ * Purpose
+ *   Wires the pure Game to the View, HUD, menus, input and audio. Owns the flow:
+ *   boot → main menu (over a live attract world, two AI gods at war) → run → pause / won / lost → menu.
+ *
+ * Operations
+ *   - startup(): the boot sequence behind the splash, one STEPS stage at a time (mana gauge):
+ *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
+ *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
+ *   - showMenu() / startRun(n): Continue (furthest world), New game, Book of Worlds, How to play, Sound.
+ *   - castAt(cell, alt): the selected power at a cell (alt: raise ↔ lower, anything else lowers),
+ *     with the game's refusal reason shown as a message.
+ *   - onEvent(e): Game events → sfx, sparks, camera shake, messages, war music, win / loss.
+ *   - frame(): rAF loop — camera motion from held inputs, the hover cursor, the game update, the
+ *     HUD, the overview map (4 Hz), view.sync().
+ *
+ * Highlights
+ *   - A hidden tab or lost focus pauses a run and releases held keys.
+ *   - window.__game exposes the live Game read-only for browser smoke tests.
+ *
+ * See also: core/game.ts, render/view.ts, ui/menu.ts, ui/hud.ts, player/input.ts, fx/audio.ts.
+ */
+import "./styles.css";
+import { HERO, LEVELS, POWERS, powerInfo, type Behaviour, type GameEvent, type Power } from "./core/game";
+import { Game } from "./core/game";
+import { TRIBES } from "./core/palette";
+import { markHelpSeen, recordWin, save } from "./core/save";
+import { DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
+import { isMuted, setWar, sfx, toggleMute, unlock } from "./fx/audio";
+import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
+import { KINDS } from "./render/characters";
+import { animatePreviews } from "./render/preview";
+import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
+import { View } from "./render/view";
+import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from "./ui/hud";
+import {
+    closeSheet,
+    hideIntro,
+    howToBody,
+    menuBack,
+    menuNav,
+    menuSelect,
+    renderButtons,
+    renderMainMenu,
+    sheetOpen,
+    showIntro,
+    showSheet,
+    wireHowTo,
+    worldFacts,
+    worldSelectBody,
+} from "./ui/menu";
+
+const PAD_DIRS: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const ARROWS: Record<string, [number, number]> = {
+    ArrowUp: PAD_DIRS.up,
+    ArrowDown: PAD_DIRS.down,
+    ArrowLeft: PAD_DIRS.left,
+    ArrowRight: PAD_DIRS.right,
+};
+const PAN_SPEED = 16,
+    TURN_SPEED = 1.6,
+    ZOOM_SPEED = 1.4;
+
+let view: View;
+let settings: TierSettings;
+let governor: Governor;
+let owed = 0;
+let lastRender = 0;
+let attract: Game;
+let game: Game | null = null;
+let paused = false;
+let selected = 0;
+let last = performance.now();
+let hoverX = -1,
+    hoverY = -1;
+/** Cell to outline: hovered (mouse), last touched (touch, for a moment), or the centre (keys / pad). */
+let cursor = -1;
+let cursorUntil = 0;
+let useCentre = false;
+let mapT = 0;
+let clashes = 0;
+
+const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+const body = document.body;
+
+const STEPS = ["Kindling the sun", "Raising the island", "Calling the tribes", "Carving the totems", "Inking the maps"];
+
+async function step(i: number) {
+    $(".ls-gauge span").style.width = `${(i / STEPS.length) * 100}%`;
+    $(".ls-tip").textContent = i < STEPS.length ? `${STEPS[i]}…` : "Ready";
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
+
+function bootError(sub: string, tip: string) {
+    $(".ls-sub").textContent = sub;
+    $(".ls-sub").classList.add("error");
+    $(".ls-tip").textContent = tip;
+}
+
+async function startup() {
+    await step(0);
+    const tier = detectTier();
+    if (tier === "none")
+        return bootError(
+            "This game needs WebGL2, which this browser doesn't provide.",
+            "Try a current Chrome, Edge, Firefox or Safari."
+        );
+    document.documentElement.dataset.tier = tier;
+    await step(1);
+    settings = TIER_SETTINGS[tier];
+    view = new View($("#app"), settings);
+    governor = new Governor(() => view.degrade());
+    view.onContextLost = () => {
+        if (game && !paused && game.phase === "play") showPause("pause");
+    };
+    setupInput(view.renderer.domElement, handlers);
+    await step(2);
+    attract = new Game(1 + Math.floor(Math.random() * 7), { demo: true });
+    view.sync(attract, 0, -1, false, true);
+    await step(3);
+    await view.warmup();
+    await step(4);
+    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
+    await step(STEPS.length);
+    requestAnimationFrame(frame);
+    showMenu();
+}
+
+function showMenu() {
+    game = null;
+    paused = false;
+    body.classList.remove("playing", "paused");
+    $("#pause").classList.remove("open");
+    $("#hud").hidden = true;
+    hideIntro();
+    $("#boot").classList.add("ready");
+    $(".ls-best").textContent = save.won ? `Worlds won: ${save.won}` : "";
+    renderMainMenu([
+        ...(save.reached > 0
+            ? [{ label: "Continue", hint: `World ${save.reached + 1}`, action: () => startRun(save.reached) }]
+            : []),
+        { label: "New game", action: () => (save.seenHelp ? startRun(0) : howTo(() => startRun(0))) },
+        { label: "Book of Worlds", disabled: save.reached === 0, action: worldSelect },
+        { label: "How to play", action: () => howTo() },
+        { label: isMuted() ? "Sound: off" : "Sound: on", action: () => (toggleMute(), showMenu()) },
+    ]);
+}
+
+function worldSelect() {
+    showSheet({
+        title: "Book of Worlds",
+        body: worldSelectBody(save.reached, (n) => (closeSheet(), startRun(n))),
+        actions: [{ label: "Back", kbd: "Esc", action: closeSheet }],
+    });
+}
+
+function howTo(then?: () => void) {
+    let stop = () => {};
+    const done = () => {
+        stop();
+        closeSheet();
+        markHelpSeen();
+        then?.();
+    };
+    showSheet({
+        title: "How to play",
+        body: howToBody(bindings()),
+        actions: [{ label: then ? "Begin" : "Back", primary: true, action: done }],
+        onBack: done,
+    });
+    wireHowTo($("#sheet .sheet-body"));
+    stop = animatePreviews($("#sheet .sheet-body"));
+}
+
+function bindings() {
+    return `<dl class="bindings">${HELP.map(([k, a]) => `<dt>${k}</dt><dd>${a}</dd>`).join("")}</dl>`;
+}
+
+function startRun(n: number) {
+    unlock();
+    game = new Game(n);
+    game.onEvent = onEvent;
+    paused = false;
+    selected = 0;
+    clashes = 0;
+    clearInput();
+    $("#boot").classList.remove("ready");
+    $("#pause").classList.remove("open");
+    $("#hud").hidden = false;
+    body.classList.add("playing");
+    body.classList.remove("paused");
+    view.sync(game, 0, -1, false, false);
+    showIntro(n, game.world.name, worldFacts(n));
+    if (isTouch) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+}
+
+// ---- Casting -------------------------------------------------------------------------------------
+
+function castAt(cell: number, alt: boolean) {
+    const g = game;
+    if (!g || paused || g.phase !== "play" || cell < 0) return;
+    let p: Power = POWERS[selected].id;
+    if (alt) p = p === "lower" ? "raise" : "lower";
+    const x = cell % N,
+        y = (cell / N) | 0;
+    const why = g.castBlock(0, p, x, y);
+    if (why) {
+        sfx.deny();
+        message(why === "Not enough mana" ? `${powerInfo(p).name} needs ${powerInfo(p).cost} mana` : why, 1400);
+        return;
+    }
+    g.cast(0, p, x, y);
+}
+
+const handlers = {
+    cast(x: number, y: number, alt: boolean) {
+        useCentre = false;
+        const c = view.pick(x, y);
+        cursor = c;
+        cursorUntil = performance.now() + 900;
+        castAt(c, alt);
+    },
+    castCentre(alt: boolean) {
+        useCentre = true;
+        castAt(centreCell(), alt);
+    },
+    hover(x: number, y: number) {
+        useCentre = false;
+        hoverX = x;
+        hoverY = y;
+    },
+    pan: (dx: number, dy: number) => view.pan(dx, dy),
+    turn: (da: number) => view.rotate(da),
+    zoom: (k: number) => view.zoom(k),
+    power(i: number | "next" | "prev") {
+        selected =
+            i === "next"
+                ? (selected + 1) % POWERS.length
+                : i === "prev"
+                  ? (selected + POWERS.length - 1) % POWERS.length
+                  : i;
+        sfx.uiMove();
+        if (game)
+            message(`${POWERS[selected].name}${POWERS[selected].cost ? ` · ${POWERS[selected].cost} mana` : ""}`, 1000);
+    },
+    behaviour(b: Behaviour | "next") {
+        if (!game) return;
+        const order: Behaviour[] = ["settle", "gather", "fight"];
+        const next = b === "next" ? order[(order.indexOf(game.tribes[0].behaviour) + 1) % 3] : b;
+        game.setBehaviour(0, next);
+        sfx.uiSelect();
+        message(
+            `${BEHAVIOURS.find((m) => m.id === next)!.name}: ${BEHAVIOURS.find((m) => m.id === next)!.blurb}`,
+            1600
+        );
+    },
+};
+
+function centreCell() {
+    const r = view.renderer.domElement.getBoundingClientRect();
+    return view.pick(r.left + r.width / 2, r.top + r.height / 2);
+}
+
+// ---- Events --------------------------------------------------------------------------------------
+
+const POWER_FX: Partial<Record<Power, [number, number, number]>> = {
+    quake: [0xc8a070, 50, 5],
+    swamp: [0x7aff6a, 30, 2],
+    volcano: [0xff6a1a, 90, 7],
+    flood: [0x6ec6ff, 40, 3],
+    hero: [0xffe070, 60, 4],
+    totem: [0xffe070, 24, 2],
+};
+
+function onEvent(e: GameEvent) {
+    const g = game!;
+    const mine = e.tribe === 0;
+    if (e.type === "cast") {
+        sfx[e.power!]?.();
+        const fx = POWER_FX[e.power!];
+        if (fx) view.burst(e.x + 0.5, e.y + 0.5, fx[0], fx[1], fx[2]);
+        else view.burst(e.x + 0.5, e.y + 0.5, 0xfff0c0, 6, 1.5);
+        if (e.power === "quake") view.shake(0.8);
+        if (e.power === "volcano") view.shake(1.2);
+        if (!mine && e.power !== "raise" && e.power !== "lower" && e.power !== "totem")
+            message(
+                `The Dusk god sends ${e.power === "hero" ? "forth a champion" : `a ${powerInfo(e.power!).name.toLowerCase()}`}!`
+            );
+        if (mine && e.power === "hero") message("A champion rises!");
+        return;
+    }
+    const near = !mine || e.type === "build" || e.type === "grow";
+    if (near && sfx[e.type] && e.type !== "spawn") sfx[e.type]();
+    const col = TRIBES[e.tribe].primary;
+    if (e.type === "build" || e.type === "grow")
+        view.burst(e.x, e.y, mine ? 0xffe070 : col, e.type === "grow" ? 18 : 10, 2);
+    if (e.type === "clash") (view.burst(e.x, e.y, 0xffffff, 8, 2), clashes++);
+    if (e.type === "die" || e.type === "drown" || e.type === "sink") view.burst(e.x, e.y, col, 12, 2);
+    if (e.type === "conquer") {
+        view.burst(e.x, e.y, col, 30, 3);
+        message(mine ? "A settlement taken!" : "The Dusk tribe takes a settlement!");
+    }
+    if (e.type === "ruin" && mine) view.burst(e.x, e.y, 0xc8a070, 16, 2);
+    if (e.type === "won") {
+        sfx.won();
+        recordWin(g.n);
+        showPause("won");
+    }
+    if (e.type === "lost") {
+        sfx.lost();
+        showPause("lost");
+    }
+}
+
+// ---- Pause / end ---------------------------------------------------------------------------------
+
+function showPause(kind: "pause" | "won" | "lost") {
+    const g = game!;
+    paused = true;
+    body.classList.add("paused");
+    clearInput();
+    const el = $("#pause");
+    el.dataset.kind = kind === "pause" ? "pause" : "over";
+    $("#pause-title").textContent =
+        kind === "won" ? "The land is yours" : kind === "lost" ? "Your tribe is no more" : "Paused";
+    const s = g.tribes[0].stats;
+    $("#pause .p-score").textContent =
+        kind === "pause"
+            ? `World ${g.n + 1} · ${g.world.name} · ${Math.round(g.tribes[0].pop)} people`
+            : `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${Math.floor(g.time / 60)} min`;
+    renderButtons($("#pause nav"), [
+        ...(kind === "won"
+            ? [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
+            : kind === "lost"
+              ? [{ label: "Try again", kbd: "Enter", primary: true, action: () => startRun(g.n) }]
+              : [
+                    { label: "Resume", kbd: "Esc", primary: true, action: resume },
+                    { label: "Restart world", kbd: "R", action: () => startRun(g.n) },
+                ]),
+        { label: isMuted() ? "Sound: off" : "Sound: on", kbd: "M", action: () => (toggleMute(), showPause(kind)) },
+        { label: "Main menu", kbd: "Q", action: showMenu },
+    ]);
+    $("#pause .bindings").innerHTML = bindings();
+    el.dataset.state = kind;
+    el.classList.add("open");
+    el.querySelector<HTMLElement>("nav button")?.focus({ preventScroll: true });
+}
+
+function resume() {
+    if (!game || game.phase !== "play") return;
+    paused = false;
+    body.classList.remove("paused");
+    $("#pause").classList.remove("open");
+    unlock();
+}
+
+function togglePause() {
+    if (!game || game.phase !== "play") return;
+    if (paused) resume();
+    else showPause("pause");
+}
+
+// ---- Frame ---------------------------------------------------------------------------------------
+
+function info(g: Game, cell: number) {
+    if (cell < 0) return "";
+    const w = g.world;
+    const b = g.at[cell];
+    if (b)
+        return `${TRIBES[b.tribe].name} ${LEVELS[b.level].name.toLowerCase()} · ${Math.floor(b.pop)} / ${LEVELS[b.level].cap} people`;
+    const k = g.walkers.find((k) => Math.floor(k.x) + Math.floor(k.y) * N === cell);
+    if (k)
+        return `${TRIBES[k.tribe].name} ${KINDS[k.kind].name.toLowerCase()} · strength ${Math.ceil(k.str)}${k.kind === HERO ? " · champion" : ""}`;
+    if (w.h[cell] <= w.sea) return "Water";
+    const d = w.deco[cell];
+    const what =
+        d === DECO_TREE
+            ? "Trees"
+            : d === DECO_ROCK
+              ? "Boulders"
+              : d === DECO_SWAMP
+                ? "Swamp"
+                : `Land · level ${w.h[cell]}`;
+    return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
+}
+
+function frame(now: number) {
+    requestAnimationFrame(frame);
+    if (settings.maxFps) {
+        owed += now - lastRender;
+        lastRender = now;
+        const min = 1000 / settings.maxFps;
+        if (owed < min - 1) return;
+        owed = Math.min(owed - min, min);
+    }
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    if (game && !paused) governor.frame(now - last);
+    last = now;
+    if (game && !paused) {
+        const c = readCamera();
+        view.pan(c.pan[0] * dt * PAN_SPEED * 0.6, c.pan[1] * dt * PAN_SPEED * 0.6);
+        view.rotate(c.turn * dt * TURN_SPEED);
+        view.zoom(Math.exp(c.zoom * dt * ZOOM_SPEED));
+        game.update(dt);
+        if (useCentre || isTouch) {
+            if (useCentre) cursor = centreCell();
+            else if (now > cursorUntil) cursor = -1;
+        } else cursor = hoverX >= 0 ? view.pick(hoverX, hoverY) : -1;
+        const ok = cursor >= 0 && !game.castBlock(0, POWERS[selected].id, cursor % N, (cursor / N) | 0);
+        drawHud(game, selected, info(game, cursor));
+        mapT -= dt;
+        if (mapT <= 0) {
+            mapT = 0.25;
+            const [cx, cy] = view.centre();
+            drawMap(game, cx, cy);
+        }
+        setWar(Math.min(1, clashes / 6) + (game.tribes[0].behaviour === "fight" ? 0.3 : 0));
+        clashes *= Math.exp(-dt * 0.5);
+        view.sync(game, dt, cursor, ok, false);
+    } else if (game) {
+        pollPads();
+        view.sync(game, 0, cursor, false, false);
+    } else {
+        pollPads();
+        attract.update(dt * 2);
+        if (attract.phase !== "play" || attract.time > 600)
+            attract = new Game(1 + Math.floor(Math.random() * 7), { demo: true });
+        view.sync(attract, dt, -1, false, true);
+    }
+}
+
+function inMenu() {
+    return !game || paused || sheetOpen();
+}
+
+function wireEvents() {
+    buildToolbar(
+        (i) => handlers.power(i),
+        (b) => handlers.behaviour(b)
+    );
+    setupMap((x, y) => view.focus(x, y));
+    addEventListener("keydown", (e) => {
+        if (e.repeat) return;
+        if (e.code === "Escape") {
+            if (menuBack()) return;
+            if (game && game.phase === "play") togglePause();
+            return;
+        }
+        if (e.code === "KeyM") {
+            toggleMute();
+            if (game && paused) showPause(($("#pause").dataset.state ?? "pause") as "pause" | "won" | "lost");
+            else if (!game) showMenu();
+        }
+        if (game && paused && e.code === "KeyR" && game.phase === "play") startRun(game.n);
+        if (game && paused && e.code === "KeyQ") showMenu();
+        const arrow = ARROWS[e.code];
+        if (inMenu() && arrow) {
+            e.preventDefault();
+            menuNav(...arrow);
+        }
+    });
+    setPadHandler((b) => {
+        if (b === "pause") return togglePause();
+        if (!inMenu()) return;
+        if (b in PAD_DIRS) menuNav(...PAD_DIRS[b]);
+        else if (b === "select") menuSelect();
+        else if (b === "back" && !menuBack() && game && paused) resume();
+    });
+    $("#t-pause").addEventListener("click", togglePause);
+    addEventListener("blur", clearInput);
+    document.addEventListener("visibilitychange", () => {
+        governor?.reset();
+        if (document.hidden && game && !paused && game.phase === "play") showPause("pause");
+    });
+    $(".ls-controls").textContent = isTouch
+        ? "Tap a menu item to begin"
+        : HELP.slice(0, 4)
+              .map(([k, a]) => `${k}: ${a}`)
+              .join("   ·   ");
+    Object.defineProperty(window, "__game", { get: () => game });
+}
+
+wireEvents();
+startup().catch((err) => {
+    console.error(err);
+    bootError(`Couldn't start: ${err?.message ?? err}`, "Try ?tier=low in the address bar.");
+});

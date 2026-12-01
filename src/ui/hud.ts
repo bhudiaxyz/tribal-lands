@@ -1,0 +1,190 @@
+/**
+ * HUD — the world banner, the balance of the tribes, mana, the power and behaviour toolbar,
+ * the hover info line, status messages and the overview map.
+ *
+ * Purpose
+ *   Shows the game state over the canvas as plain DOM (and one small canvas for the map), and
+ *   turns toolbar presses into commands.
+ *
+ * Operations
+ *   - buildToolbar(onPower, onBehaviour): the eight power buttons (pixel-art icons from ICONS,
+ *     cost, key number) and the three behaviour buttons.
+ *   - drawHud(game, selected, info): writes each field only when its text changed (identical DOM
+ *     writes still cost a style recalculation every frame on phones). Unaffordable powers dim.
+ *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
+ *     and walkers as dots; clicking it calls onMapPick(x, y).
+ *   - message(text, ms): a fading status line.
+ *   - pixelIcon(rows, colour): an 8 × 8 pixel-art SVG from a string grid ('#' = filled, '+' = accent).
+ *
+ * See also: main.ts, index.html (#hud), styles.css.
+ */
+import { POWERS, type Behaviour, type Game } from "../core/game";
+import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
+import { DECO_SWAMP, N } from "../core/world";
+
+const $ = (id: string) => document.getElementById(id)!;
+const last = new Map<string, string>();
+let msgTimer = 0;
+
+function put(id: string, text: string) {
+    if (last.get(id) === text) return;
+    last.set(id, text);
+    $(id).textContent = text;
+}
+
+export function pixelIcon(rows: string[], color = "currentColor", accent = "var(--gold)") {
+    let rects = "";
+    rows.forEach((r, y) =>
+        [...r].forEach((ch, x) => {
+            if (ch === "#") rects += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+            if (ch === "+") rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${accent}"/>`;
+        })
+    );
+    return `<svg viewBox="0 0 8 8" width="22" height="22" fill="${color}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+}
+
+export const ICONS: Record<string, string[]> = {
+    raise: ["...++...", "..++++..", ".++++++.", "...++...", "........", "########", "########", "########"],
+    lower: ["########", "########", "########", "........", "...++...", ".++++++.", "..++++..", "...++..."],
+    totem: ["..+++...", ".+++++..", "..+++...", "...#....", ".#####..", "...#....", "...#....", "..###..."],
+    quake: ["...#....", "...##...", "....#...", "...##...", "..##....", "...#+...", "....++..", "#######."],
+    swamp: [".+...+..", "+.+.+.+.", ".+...+..", "...#....", ".#.#.#..", ".#.#.#..", "########", "#.#.#.#."],
+    volcano: ["..+.+...", "...+....", "..+++...", "..###...", ".#####..", ".##+##..", "###+###.", "#######."],
+    flood: ["........", "+.+.+.+.", ".+.+.+.+", "........", "#.#.#.#.", ".#.#.#.#", "........", "########"],
+    hero: [".....++.", "....+++.", "...+++..", "..+++...", "#+++....", ".##.....", "#.##....", "....#..."],
+    settle: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.##.#.", ".#.##.#.", ".######."],
+    gather: ["#......#", ".#....#.", "..#++#..", "...++...", "...++...", "..#++#..", ".#....#.", "#......#"],
+    fight: ["#......#", ".#....#.", "..#..#..", "...##...", "...##...", "..#..#..", "+#....#+", "+......+"],
+};
+
+export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: string }[] = [
+    { id: "settle", name: "Settle", key: "F", blurb: "Spread out and build on flat land." },
+    { id: "gather", name: "Gather", key: "G", blurb: "March to the totem and join into one strong walker." },
+    { id: "fight", name: "Fight", key: "H", blurb: "Seek out the enemy's walkers and settlements." },
+];
+
+export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Behaviour) => void) {
+    const host = $("tb-powers");
+    host.replaceChildren(
+        ...POWERS.map((p, i) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.dataset.power = p.id;
+            b.title = `${p.name} (${i + 1})${p.cost ? ` · ${p.cost} mana` : ""}`;
+            b.setAttribute("aria-label", b.title);
+            b.innerHTML = `${pixelIcon(ICONS[p.id])}<small>${p.cost || ""}</small><kbd>${i + 1}</kbd>`;
+            b.addEventListener("click", () => onPower(i));
+            return b;
+        })
+    );
+    $("tb-behave").replaceChildren(
+        ...BEHAVIOURS.map((m) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.dataset.behave = m.id;
+            b.title = `${m.name} (${m.key}): ${m.blurb}`;
+            b.setAttribute("aria-label", b.title);
+            b.innerHTML = `${pixelIcon(ICONS[m.id])}<small>${m.name}</small>`;
+            b.addEventListener("click", () => onBehaviour(m.id));
+            return b;
+        })
+    );
+}
+
+export function drawHud(g: Game, selected: number, info: string) {
+    put("h-name", `World ${g.n + 1} · ${g.world.name}`);
+    const [a, b] = g.tribes;
+    const total = Math.max(1, a.pop + b.pop);
+    const share = `${((a.pop / total) * 100).toFixed(1)}%`;
+    if (last.get("share") !== share) {
+        last.set("share", share);
+        $("h-balance-a").style.width = share;
+    }
+    put("h-pop-a", String(Math.round(a.pop)));
+    put("h-pop-b", String(Math.round(b.pop)));
+    put("h-mana", String(Math.floor(a.mana)));
+    const mw = `${Math.min(100, a.mana / 5).toFixed(1)}%`;
+    if (last.get("mw") !== mw) {
+        last.set("mw", mw);
+        $("h-mana-bar").style.width = mw;
+    }
+    put("h-info", info);
+    const state = `${selected}/${a.behaviour}/${POWERS.map((p) => (a.mana >= p.cost ? 1 : 0)).join("")}`;
+    if (last.get("tb") === state) return;
+    last.set("tb", state);
+    document.querySelectorAll<HTMLElement>("#tb-powers button").forEach((el, i) => {
+        el.classList.toggle("on", i === selected);
+        el.classList.toggle("poor", a.mana < POWERS[i].cost);
+        el.setAttribute("aria-pressed", String(i === selected));
+    });
+    document.querySelectorAll<HTMLElement>("#tb-behave button").forEach((el) => {
+        el.classList.toggle("on", el.dataset.behave === a.behaviour);
+        el.setAttribute("aria-pressed", String(el.dataset.behave === a.behaviour));
+    });
+}
+
+export function message(text: string, ms = 2000) {
+    const el = $("h-msg");
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(msgTimer);
+    msgTimer = window.setTimeout(() => el.classList.remove("show"), ms);
+}
+
+// ---- Overview map -------------------------------------------------------------------------------
+
+const MAP_PX = 2;
+let mapVersion = -1;
+let mapGame: Game | null = null;
+const terrainImg = document.createElement("canvas");
+terrainImg.width = terrainImg.height = N * MAP_PX;
+
+export function setupMap(onPick: (x: number, y: number) => void) {
+    const cv = $("h-map") as HTMLCanvasElement;
+    cv.width = cv.height = N * MAP_PX;
+    cv.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        const r = cv.getBoundingClientRect();
+        onPick(Math.floor(((e.clientX - r.left) / r.width) * N), Math.floor(((e.clientY - r.top) / r.height) * N));
+    });
+}
+
+export function drawMap(g: Game, camX: number, camY: number) {
+    const cv = $("h-map") as HTMLCanvasElement;
+    const x = cv.getContext("2d")!;
+    const w = g.world;
+    if (g !== mapGame || w.version !== mapVersion) {
+        mapGame = g;
+        mapVersion = w.version;
+        const p = BIOME_PALETTES[w.biome];
+        const tx = terrainImg.getContext("2d")!;
+        const img = tx.createImageData(N * MAP_PX, N * MAP_PX);
+        for (let i = 0; i < N * N; i++) {
+            const c = w.h[i] <= w.sea ? p.sea : w.deco[i] === DECO_SWAMP ? p.swamp : topColor(p, w.h[i], w.sea);
+            const cx = i % N,
+                cy = (i / N) | 0;
+            for (let dy = 0; dy < MAP_PX; dy++)
+                for (let dx = 0; dx < MAP_PX; dx++) {
+                    const o = ((cy * MAP_PX + dy) * N * MAP_PX + cx * MAP_PX + dx) * 4;
+                    img.data[o] = c >> 16;
+                    img.data[o + 1] = (c >> 8) & 255;
+                    img.data[o + 2] = c & 255;
+                    img.data[o + 3] = 255;
+                }
+        }
+        tx.putImageData(img, 0, 0);
+    }
+    x.drawImage(terrainImg, 0, 0);
+    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+    for (const b of g.buildings) {
+        x.fillStyle = hex(TRIBES[b.tribe].primary);
+        x.fillRect(b.x * MAP_PX - 1, b.y * MAP_PX - 1, MAP_PX + 2, MAP_PX + 2);
+    }
+    for (const k of g.walkers) {
+        x.fillStyle = k.tribe ? "#ffb0a0" : "#ffffff";
+        x.fillRect(Math.floor(k.x) * MAP_PX, Math.floor(k.y) * MAP_PX, MAP_PX, MAP_PX);
+    }
+    x.strokeStyle = "#ffe070";
+    x.lineWidth = 1;
+    x.strokeRect(camX * MAP_PX - 8, camY * MAP_PX - 8, 16, 16);
+}

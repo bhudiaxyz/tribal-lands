@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e2235"/>
+      <stop offset=".6" stop-color="#2d5a7a"/>
+      <stop offset="1" stop-color="#e8a060"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="12"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#sky)"/>
+    <g fill="#ffd25a">
+      <rect x="28" y="6" width="8" height="12"/><rect x="26" y="8" width="12" height="8"/>
+      <rect x="31" y="1" width="2" height="4"/><rect x="31" y="19" width="2" height="3"/>
+      <rect x="21" y="11" width="4" height="2"/><rect x="39" y="11" width="4" height="2"/>
+    </g>
+    <path d="M29 22h6l4 12h-14z" fill="#fff2b0" opacity=".45"/>
+    <!-- isometric voxel island: sea, sand, grass, summit -->
+    <path d="M32 36l22 11-22 11-22-11z" fill="#3a8ad8"/>
+    <path d="M10 47l22 11v5L10 52z" fill="#2a6ab0"/><path d="M54 47L32 58v5l22-11z" fill="#1f5590"/>
+    <path d="M32 34l16 8-16 8-16-8z" fill="#e8d590"/>
+    <path d="M16 42l16 8v4l-16-8z" fill="#b8a060"/><path d="M48 42l-16 8v4l16-8z" fill="#9a8450"/>
+    <path d="M32 30l10 5-10 5-10-5z" fill="#62b440"/>
+    <path d="M22 35l10 5v4l-10-5z" fill="#3f8a32"/><path d="M42 35l-10 5v4l10-5z" fill="#2f6a28"/>
+    <path d="M32 27l4 2-4 2-4-2z" fill="#8c8478"/>
+    <path d="M28 29l4 2v3l-4-2z" fill="#6a625c"/><path d="M36 29l-4 2v3l4-2z" fill="#554e48"/>
+    <rect x="31" y="17" width="2" height="12" fill="#7a4e2a"/>
+    <rect x="33" y="17" width="7" height="4" fill="#2a66d8"/><rect x="33" y="19" width="7" height="1" fill="#f4c430"/>
+  </g>
+</svg>

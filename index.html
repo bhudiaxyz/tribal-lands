@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" style="background: #0e2235">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta
+            name="description"
+            content="A voxel god game. Shape the land, grow your tribe, work miracles and humble your rivals."
+        />
+        <title>Tribal Lands</title>
+        <meta name="theme-color" content="#0e2235" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="Tribal Lands" />
+        <meta
+            property="og:description"
+            content="Raise the earth, lower the seas, guide the Dawn tribe across floating voxel worlds."
+        />
+        <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700&family=Pixelify+Sans:wght@400;600&display=swap"
+            rel="stylesheet"
+        />
+        <!-- Before styles.css arrives (it loads with the JS): the dawn sky, the emblem, no dialogs. -->
+        <style>
+            body {
+                margin: 0;
+                color: #fff6e0;
+                font-family: system-ui, sans-serif;
+                text-align: center;
+                background: linear-gradient(#0e2235, #2d5a7a 60%, #e8a060);
+                min-height: 100vh;
+            }
+            #pause,
+            #sheet,
+            #touch,
+            .ls-menu {
+                display: none;
+            }
+            .ls-emblem svg {
+                width: 180px;
+                height: 180px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="app"></div>
+
+        <div id="hud" hidden>
+            <div class="h-top">
+                <canvas id="h-map" aria-label="Overview map: tap to look there"></canvas>
+                <div class="h-panel">
+                    <div id="h-name"></div>
+                    <div class="h-balance" aria-label="Balance of the tribes">
+                        <span id="h-pop-a" class="h-pop a"></span>
+                        <span class="h-bar"><span id="h-balance-a"></span></span>
+                        <span id="h-pop-b" class="h-pop b"></span>
+                    </div>
+                    <div class="h-mana" aria-label="Mana">
+                        <span class="h-label">Mana</span>
+                        <span class="h-bar mana"><span id="h-mana-bar"></span></span>
+                        <span id="h-mana"></span>
+                    </div>
+                </div>
+                <button id="t-pause" aria-label="Pause">❚❚</button>
+            </div>
+            <div id="h-info" role="status"></div>
+            <div id="h-msg" role="status" aria-live="polite"></div>
+            <div id="toolbar">
+                <div id="tb-powers" role="toolbar" aria-label="Powers"></div>
+                <div id="tb-behave" role="toolbar" aria-label="Behaviour"></div>
+            </div>
+        </div>
+
+        <div id="touch">
+            <div id="t-stick" aria-label="Joystick: look around the land"></div>
+        </div>
+
+        <div id="boot">
+            <div class="ls-bg" aria-hidden="true"><div class="ls-rays"></div><div class="ls-clouds"></div></div>
+            <div class="ls-frame">
+                <div class="ls-emblem" aria-hidden="true"></div>
+                <h1 class="ls-title">Tribal<span>Lands</span></h1>
+                <div class="ls-rule"></div>
+                <p class="ls-sub" role="status" aria-live="polite">Shape the earth. Guide your people. Humble your rivals.</p>
+                <div class="ls-load">
+                    <span>Mana</span>
+                    <span class="ls-gauge"><span></span></span>
+                </div>
+                <p class="ls-tip">Loading&hellip;</p>
+                <p class="ls-best"></p>
+                <nav class="ls-menu" aria-label="Main menu"></nav>
+                <p class="ls-controls"></p>
+            </div>
+        </div>
+
+        <div id="pause" data-kind="pause">
+            <div class="panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+                <h2 id="pause-title">Paused</h2>
+                <p class="p-score"></p>
+                <nav></nav>
+                <div class="controls">
+                    <h3>Controls</h3>
+                    <div class="bindings"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="sheet">
+            <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+                <h2 id="sheet-title"></h2>
+                <div class="sheet-body"></div>
+                <nav class="sheet-actions"></nav>
+            </div>
+        </div>
+
+        <div id="intro" aria-live="polite">
+            <p id="intro-num"></p>
+            <h2 id="intro-name"></h2>
+            <p id="intro-facts"></p>
+        </div>
+
+        <script>
+            // The splash emblem: an isometric voxel island built cube by cube (CSS animates each one
+            // dropping into place, then the island floats under a turning sun). Inline, so it plays
+            // while the game itself is still loading.
+            (function () {
+                var H = [
+                    [0, 1, 1, 1, 0],
+                    [1, 2, 2, 1, 1],
+                    [1, 2, 3, 2, 1],
+                    [1, 1, 2, 2, 1],
+                    [0, 1, 1, 1, 0],
+                ];
+                var TOP = ["#3a8ad8", "#e8d590", "#62b440", "#8c8478"],
+                    LEFT = ["#2a6ab0", "#b8a060", "#3f8a32", "#6a625c"],
+                    RIGHT = ["#1f5590", "#9a8450", "#2f6a28", "#554e48"];
+                var W = 14,
+                    S = W / 2,
+                    D = 12;
+                var out = "",
+                    cubes = [];
+                for (var gy = 0; gy < 5; gy++)
+                    for (var gx = 0; gx < 5; gx++)
+                        for (var gz = 0; gz <= Math.max(H[gy][gx], 0); gz++) cubes.push([gx, gy, gz, H[gy][gx]]);
+                cubes.sort(function (a, b) {
+                    return a[0] + a[1] - (b[0] + b[1]) || a[2] - b[2];
+                });
+                cubes.forEach(function (c) {
+                    var x = 90 + (c[0] - c[1]) * W,
+                        y = 104 + (c[0] + c[1]) * S - c[2] * D;
+                    var k = c[2] === 0 ? 0 : c[2] === c[3] ? (c[3] >= 3 ? 3 : c[3] === 1 ? 1 : 2) : c[2] >= 2 ? 3 : 1;
+                    if (c[2] === 0) k = 0;
+                    var cls = c[2] === 0 ? "w" : "c";
+                    var delay = (c[0] + c[1]) * 0.07 + c[2] * 0.22;
+                    out +=
+                        '<g class="' + cls + '" style="animation-delay:' + delay.toFixed(2) + 's">' +
+                        '<path fill="' + TOP[k] + '" d="M' + x + " " + (y - S) + "l" + W + " " + S + "l-" + W + " " + S + "l-" + W + "-" + S + 'z"/>' +
+                        '<path fill="' + LEFT[k] + '" d="M' + (x - W) + " " + y + "l" + W + " " + S + "v" + D + "l-" + W + "-" + S + 'z"/>' +
+                        '<path fill="' + RIGHT[k] + '" d="M' + (x + W) + " " + y + "l-" + W + " " + S + "v" + D + "l" + W + "-" + S + 'z"/>' +
+                        "</g>";
+                });
+                // Summit: the totem pole and the tribe's banner, then the beam of light from the sun.
+                var tx = 90,
+                    ty = 104 + 4 * S - 3 * D - S;
+                out +=
+                    '<g class="flag" style="animation-delay:1.5s"><rect x="' + (tx - 1.5) + '" y="' + (ty - 26) + '" width="3" height="26" fill="#7a4e2a"/>' +
+                    '<rect class="cloth" x="' + (tx + 1.5) + '" y="' + (ty - 26) + '" width="13" height="8" fill="#2a66d8"/>' +
+                    '<rect x="' + (tx + 1.5) + '" y="' + (ty - 22) + '" width="13" height="2" fill="#f4c430"/></g>';
+                var sun =
+                    '<g class="sun"><g class="rays">' +
+                    Array.from({ length: 12 }, function (_, i) {
+                        return '<rect x="88" y="-2" width="4" height="12" fill="#ffd25a" transform="rotate(' + i * 30 + ' 90 22)"/>';
+                    }).join("") +
+                    '</g><rect x="78" y="10" width="24" height="24" fill="#ffd25a"/><rect x="82" y="6" width="16" height="32" fill="#ffd25a"/><rect x="74" y="14" width="32" height="16" fill="#ffd25a"/><rect x="82" y="14" width="8" height="8" fill="#fff2b0"/></g>' +
+                    '<path class="beam" d="M84 34h12l8 ' + (ty - 60) + 'h-28z" fill="#fff2b0"/>';
+                document.querySelector(".ls-emblem").innerHTML =
+                    '<svg viewBox="0 0 180 190" shape-rendering="crispEdges">' + sun + '<g class="isle">' + out + "</g></svg>";
+            })();
+        </script>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>
