@@ -10,7 +10,15 @@
  *   - KINDS: forager, farmer, hunter, spearman, knight, lord, champion (+ the totem's shaman).
  *   - walkerModel(kind, tribe, variant): clones a cached template (geometry and materials are
  *     shared; only the joint transforms are per walker) and returns { group, pose }.
- *   - pose(s): idle / walk / fight / cheer / dance, eased by dt (frozen when dt is 0).
+ *   - pose(s): eased by dt (frozen when dt is 0), every walker offset in time so crowds never
+ *     move in lockstep:
+ *       idle   breathing, weight shift, looking about, a periodic scratch, wave or stretch;
+ *       walk   legs and arms from distance walked, shoulder counter-twist, head bob, a forward
+ *              lean (heavier for champions), shields half raised;
+ *       fight  a braced stance, shield up, and the kind's style: chop (wind-up then strike),
+ *              jab (alternating fists), thrust (spear driven forward), wave (sceptre);
+ *       cheer  arms up and jumping (gathered at the totem);
+ *       dance  the shaman's spin; die: a backward topple with flung arms (u = 0..1).
  *
  * Highlights
  *   - Models stand on the origin and face +x; z runs across the body.
@@ -179,13 +187,17 @@ function buildTemplate(kind: number, tribe: number, variant: number) {
 
 const templates = new Map<string, THREE.Group>();
 
-export type Mode = "idle" | "walk" | "fight" | "cheer" | "dance";
+export type Mode = "idle" | "walk" | "fight" | "cheer" | "dance" | "die";
 export interface PoseState {
+    /** Seconds since the last frame (0 while paused: the pose freezes). */
     dt: number;
+    /** Seconds, for idle, fight and dance cycles. */
     t: number;
-    /** Walk cycle in radians, from distance walked. */
+    /** Walk cycle in radians, from distance walked (so feet match the ground). */
     phase: number;
     mode: Mode;
+    /** Death progress 0..1 (mode "die"). */
+    u?: number;
 }
 export interface Character {
     group: THREE.Group;
@@ -194,16 +206,30 @@ export interface Character {
 
 const blend = (dt: number, rate: number) => 1 - Math.exp(-Math.max(0, dt) * rate);
 
+/** How each kind fights: overhead chop, alternating jabs, spear thrust, sceptre wave. */
+type Style = "chop" | "jab" | "thrust" | "wave";
+const STYLE: Style[] = ["chop", "chop", "jab", "thrust", "chop", "wave", "chop", "wave"];
+/** Kinds with a shield on the left arm, held up to guard while fighting. */
+const SHIELD = new Set([3, 4, 6]);
+
+/**
+ * A walker: a clone of the cached template for (kind, tribe, variant) and its pose function.
+ * Every joint eases toward the mode's target pose, so idle → walk → fight → cheer blend.
+ */
 export function walkerModel(kind: number, tribe: number, variant: number): Character {
-    const k = `${kind}/${tribe}/${variant % 4}`;
-    let tpl = templates.get(k);
-    if (!tpl) templates.set(k, (tpl = buildTemplate(kind, tribe, variant)));
+    const key = `${kind}/${tribe}/${variant % 4}`;
+    let tpl = templates.get(key);
+    if (!tpl) templates.set(key, (tpl = buildTemplate(kind, tribe, variant)));
     const root = tpl.clone(true);
     const group = new THREE.Group();
     group.add(root);
     const get = (n: string) => root.getObjectByName(n)!;
     const [legL, legR, armL, armR, torso, head] = ["legL", "legR", "armL", "armR", "torso", "head"].map(get);
-    const seed = variant * 1.7;
+    const style = STYLE[kind];
+    const shield = SHIELD.has(kind);
+    // Per-walker offsets, so a crowd never moves in lockstep.
+    const seed = (variant * 1.7) % 10;
+    const fidget = 6 + (variant % 5);
     const pose = (s: PoseState) => {
         const k = blend(s.dt, 16);
         let l0 = 0,
@@ -211,9 +237,13 @@ export function walkerModel(kind: number, tribe: number, variant: number): Chara
             a0 = 0.1,
             a1 = 0.1,
             lean = 0,
+            twist = 0,
+            sway = 0,
             bob = 0,
+            reach = 0,
             look = 0,
-            spin = 0;
+            nod = 0,
+            fall = 0;
         const t = s.t + seed;
         if (s.mode === "walk") {
             const w = Math.sin(s.phase);
@@ -221,19 +251,45 @@ export function walkerModel(kind: number, tribe: number, variant: number): Chara
             l1 = -w * 0.8;
             a0 = -w * 0.8;
             a1 = w * 0.8;
-            lean = -0.1;
+            lean = kind === 6 ? -0.18 : -0.1;
+            twist = w * 0.12; // shoulders counter the hips
             bob = Math.abs(Math.cos(s.phase)) * 0.6;
+            nod = Math.cos(s.phase * 2) * 0.05;
+            if (shield) a0 = 0.6 - w * 0.2; // the shield arm stays half raised on the march
         } else if (s.mode === "fight") {
-            const f = Math.sin(t * 14);
-            a1 = 1.6 + f * 1.1;
-            a0 = 0.9;
-            lean = -0.25 - f * 0.08;
-            l0 = 0.5;
-            l1 = -0.4;
+            // A braced stance: front foot forward, back foot behind.
+            l0 = 0.45;
+            l1 = -0.35;
+            if (shield) a0 = 1.3; // shield up
+            const f = (t * (kind === 6 ? 1.6 : 2.2)) % 1;
+            if (style === "chop") {
+                // Wind up for 70% of the beat, then strike down fast.
+                const strike = f < 0.7 ? f / 0.7 : 1 - (f - 0.7) / 0.3;
+                a1 = 0.3 + strike * 2.6;
+                lean = -0.1 - (1 - strike) * 0.2;
+                twist = (strike - 0.5) * 0.4;
+            } else if (style === "jab") {
+                const j = Math.sin(t * 12);
+                a0 = 1.5 + Math.max(0, j) * 0.3;
+                a1 = 1.5 + Math.max(0, -j) * 0.3;
+                twist = j * 0.3;
+                bob = Math.abs(Math.sin(t * 6)) * 0.4;
+            } else if (style === "thrust") {
+                const th = Math.max(0, Math.sin(t * 9));
+                a1 = 1.55;
+                reach = th * 2.5;
+                lean = -0.1 - th * 0.15;
+            } else {
+                a1 = 2.6 + Math.sin(t * 7) * 0.4;
+                a0 = 0.6;
+                twist = Math.sin(t * 7) * 0.2;
+            }
         } else if (s.mode === "cheer") {
             const f = Math.sin(t * 8);
             a0 = a1 = 2.8 + f * 0.2;
-            bob = Math.max(0, f) * 1.2;
+            bob = Math.max(0, f) * 1.4;
+            l0 = l1 = Math.max(0, f) * 0.3;
+            nod = -0.15;
         } else if (s.mode === "dance") {
             const f = Math.sin(t * 5);
             a0 = 2.2 + f * 0.6;
@@ -241,20 +297,43 @@ export function walkerModel(kind: number, tribe: number, variant: number): Chara
             l0 = Math.max(0, f) * 0.7;
             l1 = Math.max(0, -f) * 0.7;
             bob = Math.abs(f) * 0.8;
-            spin = t * 1.2;
+            sway = f * 0.15;
+        } else if (s.mode === "die") {
+            const u = Math.min(1, s.u ?? 1);
+            const e = 1 - (1 - u) * (1 - u);
+            fall = e * 1.45;
+            a0 = a1 = 0.6 + e * 2;
+            l0 = e * 0.4;
+            l1 = -e * 0.2;
+            nod = -e * 0.3;
         } else {
+            // Idle: breathe, shift weight, look about; now and then scratch the head or stretch.
             const b = Math.sin(t * 2.2);
             bob = b * 0.15;
-            look = Math.sin(t * 0.7) * 0.4;
+            sway = Math.sin(t * 0.8) * 0.05;
+            look = Math.sin(t * 0.7) * 0.5 + Math.sin(t * 1.9) * 0.15;
+            const cycle = t % fidget;
+            if (cycle < 1.2) {
+                const g = Math.sin((cycle / 1.2) * Math.PI);
+                if (variant % 2) a1 = 0.1 + g * 2.9; // scratch / wave
+                else ((a0 = a1 = 0.1 + g * 0.6), (lean = 0.12 * g)); // stretch back
+            }
+            if (shield) a0 = 0.4;
         }
         legL.rotation.z += (l0 - legL.rotation.z) * k;
         legR.rotation.z += (l1 - legR.rotation.z) * k;
         armL.rotation.z += (a0 - armL.rotation.z) * k;
         armR.rotation.z += (a1 - armR.rotation.z) * k;
+        armR.position.x += (reach * VOX - armR.position.x) * k;
         torso.rotation.z += (lean - torso.rotation.z) * k;
+        torso.rotation.y += (twist - torso.rotation.y) * k;
+        torso.rotation.x += (sway - torso.rotation.x) * k;
         torso.position.y += ((5 + bob) * VOX - torso.position.y) * k;
         head.rotation.y += (look - head.rotation.y) * blend(s.dt, 4);
-        if (s.mode === "dance") root.rotation.y = spin;
+        head.rotation.z += (nod - head.rotation.z) * k;
+        // Topple backwards on death (the view sinks and removes the model).
+        root.rotation.z += (fall - root.rotation.z) * blend(s.dt, 10);
+        if (s.mode === "dance") root.rotation.y = t * 1.2;
     };
     return { group, pose };
 }

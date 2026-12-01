@@ -19,19 +19,17 @@
  *   - SOLID / GLOW: the two shared materials.
  *
  * Highlights
- *   - Macro sizes: walkers VOX = 1/28 (characters.ts), buildings and props BV = 1/12
- *     (models.ts), terrain one cell (terrain.ts, MICRO = 4 tiles per edge).
+ *   - Macro / micro sizes in world units (CONTRIBUTING.md "9. Look and feel" has the table):
+ *     terrain 1 cell / 1/4 (terrain.ts MICRO); water and lava 1 cell / 1/4 texels (view.ts);
+ *     buildings, trees, rocks, totem and cursor 1/12 / 1/36 (models.ts BV); walkers 1/28 / 1/84
+ *     (characters.ts VOX); birds 0.14 / 0.047 before flock scale (fx/birds.ts); clouds 0.48 /
+ *     0.16 (fx/clouds.ts, shader-sampled); sparks are loose 1/8 chips (fx/effects.ts).
  *
  * See also: render/characters.ts, render/models.ts, render/terrain.ts; CONTRIBUTING.md "9. Look and feel".
  */
 import * as THREE from "three";
 
-/**
- * The micro-voxel model: micro-voxels per (macro) model voxel along each axis. Boxes are
- * designed in macro voxels (the chunky shape); each is meshed as SUB³ micro-voxels. A macro
- * voxel keeps its own shade and its micro-voxels add a finer jitter on top, so models read as
- * chunky blocks made of finely-cut stone, wood and cloth.
- */
+/** Micro voxels per macro voxel along each axis. */
 export const SUB = 3;
 
 /** [x, y, z, w, h, d, colour, glow?] in voxels. */

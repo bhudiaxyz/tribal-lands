@@ -165,6 +165,8 @@ export interface GameEvent {
     x: number;
     y: number;
     power?: Power;
+    /** The walker, for die / drown / sink. */
+    id?: number;
 }
 
 export class Game {
@@ -216,8 +218,8 @@ export class Game {
         this.alpha = this.acc / TICK;
     }
 
-    private emit(type: GameEventType, tribe: Tribe, x: number, y: number, power?: Power) {
-        this.onEvent({ type, tribe, x, y, power });
+    private emit(type: GameEventType, tribe: Tribe, x: number, y: number, power?: Power, id?: number) {
+        this.onEvent({ type, tribe, x, y, power, id });
     }
 
     private addWalker(tribe: Tribe, x: number, y: number, str: number, kind: number) {
@@ -425,7 +427,7 @@ export class Game {
 
     private die(w: Walker, type: "die" | "drown" | "sink") {
         w.dead = true;
-        this.emit(type, w.tribe, w.x, w.y);
+        this.emit(type, w.tribe, w.x, w.y, undefined, w.id);
     }
 
     private stepWalker(w: Walker) {

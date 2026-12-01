@@ -10,24 +10,30 @@
  * Operations
  *   - new View(host, tier): renderer (ACES, sRGB), composer (RenderPass → UnrealBloomPass →
  *     OutputPass on a HalfFloat multisampled target, after mayhem-miner), hemisphere + sun
- *     (shadows on capable tiers), sparks (fx/effects.ts), clouds and birds (fx/, from voxel-planet).
- *   - sync(game, dt, cursor): builds the world on a new Game; rebuilds only dirty terrain chunks
+ *     (shadows on capable tiers), micro-voxel chips (fx/effects.ts), clouds and birds (fx/, from
+ *     voxel-planet).
+ *   - sync(game, dt, cursor, cursorOk, attract): builds the world on a new Game; rebuilds only dirty terrain chunks
  *     and the decor instances when World.version changes; poses buildings (instanced per level and
- *     tribe), walkers (rigged voxel models, interpolated between ticks), totems with their
- *     dancing shamans, the cursor; moves the camera; renders.
+ *     tribe), walkers (rigged voxel models, interpolated between ticks; see syncWalkers), totems with their
+ *     dancing shamans, the cursor (a glowing voxel rim); moves the camera; renders.
  *   - Camera: pan(dx, dy) in screen-aligned ground units, rotate(da), zoom(k), focus(x, y).
  *     attract mode orbits slowly. shake(s) for earthquakes and volcanoes.
  *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1.
- *   - burst(x, y, color, n): sparks at a cell position (main.ts, on game events).
+ *   - burst(x, y, color, n): chips at a cell position (main.ts, on game events).
+ *   - fall(id): the walker died (main.ts, on die / drown / sink), so its model topples and sinks.
  *   - warmup(), degrade() (Governor), resize().
  *
  * Highlights
  *   - Cell (x, y) → world (x - N/2 + 0.5, h * STEP, y - N/2 + 0.5).
  *   - Lava seas (ember biome) are HDR, so they bloom; so do windows, the totem's sun and champions.
+ *   - Water and lava are textured on the terrain's micro grid (one texel per micro voxel, a shade
+ *     per cell) and drift in whole micro-voxel steps.
  *   - Walker models come from cached templates (characters.ts): geometry is shared, so a new
- *     walker only costs a clone of joint transforms.
+ *     walker only costs a clone of joint transforms. Each walker pops in at its doorway, faces
+ *     where it walks (or its foe in a fight), hops between terrace levels, and when it falls,
+ *     topples and sinks into the ground before the model goes.
  *
- * See also: render/terrain.ts, render/models.ts, render/characters.ts, fx/clouds.ts, fx/birds.ts;
+ * See also: render/voxel.ts, render/terrain.ts, render/models.ts, render/characters.ts, fx/;
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
@@ -75,7 +81,16 @@ interface WalkerView {
     y: number;
     face: number;
     lastWalked: number;
+    /** Seconds since the model appeared (the pop-in). */
+    age: number;
+    /** Frame it was last seen in the game. */
+    seen: number;
 }
+/** Seconds a fallen walker topples, then sinks into the ground. */
+const DIE_S = 0.5,
+    SINK_S = 0.6;
+/** Seconds a walker who settles, goes home or merges takes to shrink away. */
+const SHRINK_S = 0.3;
 
 export class View {
     readonly renderer: THREE.WebGLRenderer;
@@ -107,6 +122,11 @@ export class View {
     private buildings: THREE.InstancedMesh[][] = [];
     private buildCounts = new Int32Array(12);
     private walkers = new Map<number, WalkerView>();
+    /** Models leaving the scene: fallen ones topple and sink, the rest shrink away. */
+    private dying: { c: Character; t: number; fell: boolean }[] = [];
+    private fallen = new Set<number>();
+    private byId = new Map<number, Walker>();
+    private frame = 0;
     private totems: { mesh: THREE.Group; shaman: Character }[] = [];
     private cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
     private dprScale = 1;
@@ -252,6 +272,10 @@ export class View {
     centre(): [number, number] {
         return [this.target.x + H0, this.target.z + H0];
     }
+    /** Mark a walker as fallen (die / drown / sink), so its model topples instead of shrinking. */
+    fall(id: number) {
+        this.fallen.add(id);
+    }
     shake(s: number) {
         if (!REDUCED_MOTION) this.shakeAmt = Math.max(this.shakeAmt, s);
     }
@@ -335,7 +359,10 @@ export class View {
         if (this.water) (this.water.material as THREE.Material).dispose();
         (this.scene.background as THREE.Texture | null)?.dispose();
         for (const wv of this.walkers.values()) this.scene.remove(wv.c.group);
+        for (const d of this.dying) this.scene.remove(d.c.group);
         this.walkers.clear();
+        this.dying = [];
+        this.fallen.clear();
         this.effects.clear();
 
         this.scene.background = skyTexture(p.sky);
@@ -530,9 +557,11 @@ export class View {
 
     private syncWalkers(g: Game, dt: number, t: number) {
         const w = g.world;
-        const live = new Set<number>();
+        this.frame++;
+        const byId = this.byId;
+        byId.clear();
+        for (const k of g.walkers) byId.set(k.id, k);
         for (const k of g.walkers) {
-            live.add(k.id);
             let wv = this.walkers.get(k.id);
             if (wv && wv.kind !== k.kind) {
                 this.scene.remove(wv.c.group);
@@ -540,17 +569,24 @@ export class View {
             }
             if (!wv) {
                 const c = walkerModel(k.kind, k.tribe, k.id);
-                wv = { c, kind: k.kind, y: this.cellTop(w, k), face: 0, lastWalked: k.walked };
+                wv = { c, kind: k.kind, y: this.cellTop(w, k), face: 0, lastWalked: k.walked, age: 0, seen: 0 };
                 this.scene.add(c.group);
                 this.walkers.set(k.id, wv);
             }
+            wv.seen = this.frame;
+            wv.age += dt;
             const a = g.alpha;
             const x = k.px + (k.x - k.px) * a,
                 z = k.py + (k.y - k.py) * a;
-            wv.y += (this.cellTop(w, k) - wv.y) * (1 - Math.exp(-dt * 14));
-            wv.c.group.position.set(x - H0, wv.y, z - H0);
-            const mx = k.x - k.px,
-                mz = k.y - k.py;
+            // Ease onto the column underfoot, with a little hop while the step closes.
+            const ground = this.cellTop(w, k);
+            wv.y += (ground - wv.y) * (1 - Math.exp(-dt * 12));
+            const hop = Math.min(0.5, Math.abs(ground - wv.y)) * 0.6;
+            wv.c.group.position.set(x - H0, wv.y + hop, z - H0);
+            // Face the way they walk; in a fight, face the foe.
+            const foe = k.foe ? byId.get(k.foe) : undefined;
+            const mx = foe ? foe.x - k.x : k.x - k.px,
+                mz = foe ? foe.y - k.y : k.y - k.py;
             if (Math.abs(mx) + Math.abs(mz) > 1e-4) wv.face = Math.atan2(-mz, mx);
             const r = wv.c.group.rotation;
             r.y += angleDiff(wv.face, r.y) * (1 - Math.exp(-dt * 10));
@@ -563,14 +599,28 @@ export class View {
                 phase: k.walked * 9,
                 mode: k.foe ? "fight" : moving ? "walk" : atTotem ? "cheer" : "idle",
             });
-            const s = k.kind === HERO ? 1 : 0.92 + Math.min(0.5, k.str / 120);
+            // Stronger walkers stand a little taller; new ones pop out of their doorway.
+            const s = (k.kind === HERO ? 1 : 0.92 + Math.min(0.5, k.str / 120)) * Math.min(1, 0.3 + wv.age * 3);
             wv.c.group.scale.setScalar(s);
         }
+        // Gone from the game. Fallen walkers topple, then sink into the ground; walkers who
+        // settled, went home or merged shrink away into the doorway or the crowd.
         for (const [id, wv] of this.walkers)
-            if (!live.has(id)) {
-                this.scene.remove(wv.c.group);
+            if (wv.seen !== this.frame) {
                 this.walkers.delete(id);
+                this.dying.push({ c: wv.c, t: 0, fell: this.fallen.delete(id) });
             }
+        this.dying = this.dying.filter((d) => {
+            d.t += dt;
+            if (d.fell) {
+                d.c.pose({ dt, t, phase: 0, mode: "die", u: d.t / DIE_S });
+                if (d.t > DIE_S) d.c.group.position.y -= dt * 0.8;
+            } else d.c.group.scale.multiplyScalar(Math.exp(-dt * 12));
+            if (d.t < (d.fell ? DIE_S + SINK_S : SHRINK_S)) return true;
+            this.scene.remove(d.c.group);
+            return false;
+        });
+        this.fallen.clear();
     }
 
     private cellTop(w: World, k: Walker) {

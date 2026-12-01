@@ -2,8 +2,8 @@
  * Models — voxel buildings (six levels per tribe), trees and rocks per biome, and the totem.
  *
  * Purpose
- *   Everything on the land that isn't a walker, as box lists meshed by characters.ts's voxel
- *   mesher into shared geometry, so the view can draw each kind as one InstancedMesh.
+ *   Everything on the land that isn't a walker, as macro-voxel box lists meshed by
+ *   render/voxel.ts into shared micro-voxel geometry, so the view can draw each kind as one InstancedMesh.
  *
  * Operations
  *   - buildingGeo(level, tribe): tent, hut, cottage, longhouse, keep, castle; roofs, banners
@@ -14,16 +14,17 @@
  *   Each returns { solid, glow? } BufferGeometries, centred on the cell, standing on y = 0.
  *
  * Highlights
- *   - BV = 1/12: twelve voxels per cell, coarser than the walkers (characters.ts VOX), like
- *     the chunky tiles of the era.
+ *   - BV = 1/12: twelve macro voxels per cell (each SUB³ micro voxels), coarser than the
+ *     walkers (characters.ts VOX), like the chunky tiles of the era.
  *
- * See also: render/characters.ts (voxelFaces), render/view.ts (instancing); CONTRIBUTING.md "10. Characters".
+ * See also: render/voxel.ts (mesher), render/view.ts (instancing); CONTRIBUTING.md "10. Characters".
  */
 import * as THREE from "three";
 import { shadeHex as shade, TRIBES } from "../core/palette";
 import type { Biome } from "../core/world";
 import { faceGeometry, voxelFaces, type Box } from "./voxel";
 
+/** Building, prop and cursor macro-voxel size in world units. */
 export const BV = 1 / 12;
 export interface Geo {
     solid: THREE.BufferGeometry;

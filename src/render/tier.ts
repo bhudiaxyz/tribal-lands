@@ -3,13 +3,14 @@
  *
  * Purpose
  *   Scales visual cost to the device so older phones and laptops stay smooth while current
- *   desktops get the full look. A single screen of voxels is cheap, so the tiers only trade
- *   resolution, anti-aliasing, bloom and particle count.
+ *   desktops get the full look. One small island is cheap, so the tiers only trade resolution,
+ *   anti-aliasing, bloom, sun shadows and particle (and cloud) count.
  *     high         desktop discrete GPU / Apple Silicon: DPR 2, 4x MSAA, bloom, soft shadows,
- *                  torch shadows, AO, uncapped frame rate
+ *                  uncapped frame rate
  *     mobile-high  flagship phone / tablet, any WebGL2 iPad / iPhone: DPR 2 (≤ 3.7 MP), 2x MSAA,
  *                  bloom, soft shadows, 60 fps cap
- *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, 60 fps
+ *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, no
+ *                  shadows, 60 fps
  *     low          older Intel UHD/HD, budget phones, software GL: DPR 1, no MSAA, no bloom, 60 fps
  *
  * Operations
@@ -24,7 +25,7 @@
  * Usage
  *   main.ts: const tier = detectTier(); new View(el, TIER_SETTINGS[tier]).
  *
- * See also: render/view.ts, main.ts; CONTRIBUTING.md "12. Quality tiers".
+ * See also: render/view.ts, main.ts; CONTRIBUTING.md "8. Rendering".
  */
 export type Tier = "high" | "mobile-high" | "mid" | "low";
 
@@ -33,19 +34,17 @@ export interface TierSettings {
     dprCap: number;
     /** Drawing-buffer pixel budget: DPR drops further on big screens (iPad Pro, 4K) to stay under it. */
     maxPixels: number;
-    /** Render-rate cap (0 = the display's rate). The game ticks at 40 Hz, so 60 fps is plenty on phones. */
+    /** Render-rate cap (0 = the display's rate). The game ticks at 20 Hz, so 60 fps is plenty on phones. */
     maxFps: number;
-    /** Soft (PCF) shadow edges, and the helmet torch casting shadows too. */
+    /** Soft (PCF) shadow edges. */
     softShadows: boolean;
-    torchShadow: boolean;
     /** MSAA samples on the post-processing render target (0 = off). */
     msaa: number;
     bloom: boolean;
-    /** Lamp shadow map edge in px (0 = no shadows). */
+    /** Sun shadow map edge in px (0 = no shadows). */
     shadowMap: number;
+    /** Spark budget; the cloud count follows it (view.ts). */
     particles: number;
-    /** Ground-truth ambient occlusion (GTAOPass): contact shadows where blocks meet. */
-    ao: boolean;
 }
 
 const MP = 1e6;
@@ -58,9 +57,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: true,
         shadowMap: 2048,
         softShadows: true,
-        torchShadow: true,
         particles: 600,
-        ao: true,
     },
     "mobile-high": {
         dprCap: 2,
@@ -70,9 +67,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: true,
         shadowMap: 1024,
         softShadows: true,
-        torchShadow: false,
         particles: 400,
-        ao: false,
     },
     mid: {
         dprCap: 1.5,
@@ -82,9 +77,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: true,
         shadowMap: 0,
         softShadows: false,
-        torchShadow: false,
         particles: 400,
-        ao: false,
     },
     low: {
         dprCap: 1,
@@ -94,9 +87,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         bloom: false,
         shadowMap: 0,
         softShadows: false,
-        torchShadow: false,
         particles: 200,
-        ao: false,
     },
 };
 
@@ -164,7 +155,7 @@ export function detectTier(): Tier | "none" {
  * waits a fresh window before judging again. Steps never go back up, so quality can't
  * oscillate. SLOW_MS sits below iOS Low Power Mode's 30 fps cap, which must not count as slow.
  * Frames over 250 ms are clamped to 250, so one stall can't trigger a step on its own.
- * reset() after a pause, a hidden tab or a cavern build (shader and texture uploads hitch).
+ * reset() after a pause, a hidden tab or a world build (shader and texture uploads hitch).
  */
 export class Governor {
     static SLOW_MS = 38;
@@ -181,7 +172,7 @@ export class Governor {
 
     frame(ms: number) {
         if (ms <= 0) return;
-        // Clamp, don't drop, long frames: one stall (GC, a cavern build) barely moves the average,
+        // Clamp, don't drop, long frames: one stall (GC, a world build) barely moves the average,
         // but a device that is simply very slow (several hundred ms a frame) must still count.
         ms = Math.min(ms, 250);
         this.sum += ms;

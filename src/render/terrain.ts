@@ -5,7 +5,7 @@
  *   Turns a World's heightmap into geometry that reads like the chunky tiles of the era, in 3D
  *   and at fine voxel detail. A cell is one macro column; its faces are built from MICRO × MICRO
  *   micro-voxel tiles (a level is MICRO / 2 tiles tall), each jittered in colour, with a cell's
- *   own shade under that (the same two-level model as render/characters.ts). A few micro-voxels
+ *   own shade under that (the same two-level model as render/voxel.ts). A few micro-voxels
  *   stand proud of the tops as tufts and pebbles. Exposed sides show bands of turf, earth and
  *   stone level by level; the island's outer wall falls to a strata-banded underside, so it
  *   floats in the sky like a diorama.

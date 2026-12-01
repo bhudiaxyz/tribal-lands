@@ -15,7 +15,7 @@
  *   Preload it: `node --import ./scripts/ts-resolve.mjs scripts/check.ts`. The package.json
  *   `check` script does exactly this.
  *
- * See also: package.json (`check`); CONTRIBUTING.md "Checks and tooling".
+ * See also: package.json (`check`); CONTRIBUTING.md "12. Checks and tooling".
  */
 import { registerHooks } from 'node:module';
 registerHooks({

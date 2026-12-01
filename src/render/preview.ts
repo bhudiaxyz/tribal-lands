@@ -9,7 +9,8 @@
  *   - animatePreviews(root): animates every canvas[data-preview] under root with ONE small
  *     WebGL renderer. Ids: "w0".."w6" walker kinds, "shaman", "b0".."b5" settlements, "totem",
  *     "tree", "rock". Each frame reads the canvas's current data-preview (a carousel just changes
- *     the attribute), poses / turns the model, renders, and copies the image into the canvas.
+ *     the attribute), poses / turns the model (walkers cycle walk, fight, idle and cheer every
+ *     2.5 s; the shaman dances), renders, and copies the image into the canvas.
  *     Returns stop(), which ends the loop and frees the renderer and its context.
  *
  * Highlights
@@ -26,6 +27,7 @@ import { GLOW, SOLID } from "./voxel";
 import { buildingGeo, decoGeos, totemGeo, type Geo } from "./models";
 
 const SIZE = 192;
+const CYCLE: Mode[] = ["walk", "fight", "idle", "cheer"];
 
 function still(g: Geo): Character {
     const group = new THREE.Group();
@@ -90,7 +92,9 @@ export function animatePreviews(root: HTMLElement): () => void {
             const m = modelFor(cv.dataset.preview ?? "w0");
             m.c.group.visible = true;
             m.c.group.rotation.y = -0.5 + Math.sin(t * 0.6) * 0.8;
-            m.c.pose({ dt, t, phase: t * 6, mode: m.mode });
+            // Walkers cycle through their moves: walk, fight, idle, cheer.
+            const mode = m.mode === "walk" ? CYCLE[Math.floor(t / 2.5) % CYCLE.length] : m.mode;
+            m.c.pose({ dt, t, phase: t * 6, mode });
             renderer.render(scene, camera);
             const ctx = cv.getContext("2d")!;
             ctx.clearRect(0, 0, cv.width, cv.height);

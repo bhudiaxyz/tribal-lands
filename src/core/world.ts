@@ -9,7 +9,8 @@
  *
  * Operations
  *   - makeWorld(n): fbm value noise shaped into an island, sea level chosen as a quantile so
- *     every world is 45-65% land, relaxed to the one-step rule, then trees and rocks, two start
+ *     every world is 45-65% land, relaxed to the one-step rule, then trees, rocks and undergrowth
+ *     (DECO_FLORA, which never blocks building), two start
  *     points far apart (player west, rival east), a biome (meadow, dunes, frost, ember in turn)
  *     and a name (worldName).
  *   - raise / lower(w, x, y, changed): one level up / down, then spread outward so no
@@ -34,7 +35,11 @@ export const MAX_SEA = 3;
 export const DECO_NONE = 0,
     DECO_TREE = 1,
     DECO_ROCK = 2,
-    DECO_SWAMP = 3;
+    DECO_SWAMP = 3,
+    /** Undergrowth: flowers, ferns, shrubs. Decoration only: it never blocks building. */
+    DECO_FLORA = 4;
+/** Decor a settlement may stand on (or count as flat, free land). */
+export const openDeco = (d: number) => d === DECO_NONE || d === DECO_FLORA;
 
 export type Biome = "meadow" | "dunes" | "frost" | "ember";
 export const BIOMES: Biome[] = ["meadow", "dunes", "frost", "ember"];
@@ -147,6 +152,7 @@ export function makeWorld(n: number): World {
         version: 0,
     };
     const trees = { meadow: 0.55, dunes: 0.12, frost: 0.35, ember: 0.18 }[biome];
+    const flora = { meadow: 0.3, dunes: 0.1, frost: 0.14, ember: 0.12 }[biome];
     const rocks = { meadow: 0.025, dunes: 0.05, frost: 0.04, ember: 0.08 }[biome];
     const tn = noise2(seed ^ 0x5eed);
     for (let i = 0; i < N * N; i++) {
@@ -155,6 +161,7 @@ export function makeWorld(n: number): World {
             y = (i / N) | 0;
         if (h[i] >= 2 && tn(x / 5, y / 5) > 0.15 && r() < trees) w.deco[i] = DECO_TREE;
         else if (r() < rocks * (h[i] >= 5 ? 2.5 : 1)) w.deco[i] = DECO_ROCK;
+        else if (h[i] < MAX_H && r() < flora) w.deco[i] = DECO_FLORA;
     }
     w.starts = [startNear(w, 0.27, 0.32, r), startNear(w, 0.73, 0.68, r)];
     for (const s of w.starts) clearAround(w, s);
@@ -181,7 +188,8 @@ function clearAround(w: World, i: number) {
     const x = i % N,
         y = (i / N) | 0;
     for (let dy = -2; dy <= 2; dy++)
-        for (let dx = -2; dx <= 2; dx++) if (inside(x + dx, y + dy)) w.deco[idx(x + dx, y + dy)] = DECO_NONE;
+        for (let dx = -2; dx <= 2; dx++)
+            if (inside(x + dx, y + dy) && !openDeco(w.deco[idx(x + dx, y + dy)])) w.deco[idx(x + dx, y + dy)] = DECO_NONE;
 }
 
 // ---- Terraforming --------------------------------------------------------------------------------

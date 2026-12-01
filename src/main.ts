@@ -117,7 +117,7 @@ async function startup() {
     };
     setupInput(view.renderer.domElement, handlers);
     await step(2);
-    attract = new Game(1 + Math.floor(Math.random() * 7), { demo: true });
+    attract = attractGame();
     view.sync(attract, 0, -1, false, true);
     await step(3);
     await view.warmup();
@@ -126,6 +126,15 @@ async function startup() {
     await step(STEPS.length);
     requestAnimationFrame(frame);
     showMenu();
+}
+
+/** The world behind the menu: two AI gods at war on a random early world. */
+function attractGame() {
+    const g = new Game(1 + Math.floor(Math.random() * 7), { demo: true });
+    g.onEvent = (e) => {
+        if (e.id) view.fall(e.id);
+    };
+    return g;
 }
 
 function showMenu() {
@@ -296,7 +305,10 @@ function onEvent(e: GameEvent) {
     if (e.type === "build" || e.type === "grow")
         view.burst(e.x, e.y, mine ? 0xffe070 : col, e.type === "grow" ? 18 : 10, 2);
     if (e.type === "clash") (view.burst(e.x, e.y, 0xffffff, 8, 2), clashes++);
-    if (e.type === "die" || e.type === "drown" || e.type === "sink") view.burst(e.x, e.y, col, 12, 2);
+    if (e.type === "die" || e.type === "drown" || e.type === "sink") {
+        view.burst(e.x, e.y, col, 12, 2);
+        view.fall(e.id!);
+    }
     if (e.type === "conquer") {
         view.burst(e.x, e.y, col, 30, 3);
         message(mine ? "A settlement taken!" : "The Dusk tribe takes a settlement!");
@@ -425,7 +437,7 @@ function frame(now: number) {
         pollPads();
         attract.update(dt * 2);
         if (attract.phase !== "play" || attract.time > 600)
-            attract = new Game(1 + Math.floor(Math.random() * 7), { demo: true });
+            attract = attractGame();
         view.sync(attract, dt, -1, false, true);
     }
 }
