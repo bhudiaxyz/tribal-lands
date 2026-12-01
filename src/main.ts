@@ -23,7 +23,7 @@
  * See also: core/game.ts, render/view.ts, ui/menu.ts, ui/hud.ts, player/input.ts, fx/audio.ts.
  */
 import "./styles.css";
-import { HERO, LEVELS, POWERS, powerInfo, type Behaviour, type GameEvent, type Power } from "./core/game";
+import { capOf, HERO, LEVELS, POWERS, ROLES, roleOf, type Building, powerInfo, type Behaviour, type GameEvent, type Power } from "./core/game";
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
 import { markHelpSeen, recordWin, save } from "./core/save";
@@ -375,12 +375,19 @@ function togglePause() {
 
 // ---- Frame ---------------------------------------------------------------------------------------
 
+/** "Cottage", or for a specialist "Temple (keep)". */
+function buildingName(b: Building) {
+    const r = roleOf(b);
+    const level = LEVELS[b.level].name;
+    return r === "home" ? level : `${ROLES.find((x) => x.id === r)!.name} (${level.toLowerCase()})`;
+}
+
 function info(g: Game, cell: number) {
     if (cell < 0) return "";
     const w = g.world;
     const b = g.at[cell];
     if (b)
-        return `${TRIBES[b.tribe].name} ${LEVELS[b.level].name.toLowerCase()} · ${Math.floor(b.pop)} / ${LEVELS[b.level].cap} people`;
+        return `${TRIBES[b.tribe].name} ${buildingName(b).toLowerCase()} · ${Math.floor(b.pop)} / ${Math.floor(capOf(b))} people`;
     const k = g.walkers.find((k) => Math.floor(k.x) + Math.floor(k.y) * N === cell);
     if (k)
         return `${TRIBES[k.tribe].name} ${KINDS[k.kind].name.toLowerCase()} · strength ${Math.ceil(k.str)}${k.kind === HERO ? " · champion" : ""}`;

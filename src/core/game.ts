@@ -16,7 +16,9 @@
  *     into one strong walker), fight (seek the nearest enemy).
  *   - Settlements: a walker on buildable land founds a building there. Its level (tent .. castle)
  *     comes from the flat, free land in the 5 × 5 square around it (FLAT_FOR), which sets how many
- *     people it holds and how fast they grow. Full buildings send out a walker with half their
+ *     people it holds and how fast they grow. From cottage level, about half become specialist
+ *     buildings (ROLES: temple, armoury, house of healing, granary, watchtower), each with a small
+ *     effect (roleOf, capOf). Full buildings send out a walker with half their
  *     people, the kind of walker matching the level. Changing the height under a building ruins
  *     it and its people spill out as a walker.
  *   - Combat: enemy walkers that meet fight until one falls; a walker on an enemy building lays
@@ -30,7 +32,7 @@
  *
  * See also: core/world.ts (terrain), render/view.ts, main.ts; CONTRIBUTING.md "6. Rules" and "7. Rival AI".
  */
-import { rng } from "./random";
+import { hash2, rng } from "./random";
 import {
     DECO_NONE,
     DECO_SWAMP,
@@ -103,6 +105,31 @@ export const LEVELS: Level[] = [
     { name: "Keep", cap: 56, grow: 1.1 },
     { name: "Castle", cap: 90, grow: 1.4 },
 ];
+/**
+ * Specialist buildings: from ROLE_LEVEL (cottage) up, about half of all settlements take a role
+ * (fixed per cell, see roleFor) with its own look and a small effect. "home" is the plain kind.
+ */
+export type Role = "home" | "temple" | "armoury" | "healer" | "granary" | "tower";
+export interface RoleInfo {
+    id: Role;
+    name: string;
+    blurb: string;
+}
+export const ROLES: RoleInfo[] = [
+    { id: "home", name: "Home", blurb: "An ordinary settlement." },
+    { id: "temple", name: "Temple", blurb: "Its people's prayers make double mana." },
+    { id: "armoury", name: "Armoury", blurb: "Walkers leave it 30% stronger." },
+    { id: "healer", name: "House of healing", blurb: "Its people grow 50% faster." },
+    { id: "granary", name: "Granary", blurb: "Holds 25% more people." },
+    { id: "tower", name: "Watchtower", blurb: "Your reach to raise and lower land extends 3 cells further around it." },
+];
+export const ROLE_LEVEL = 2;
+/** The role a settlement on cell i takes once it reaches ROLE_LEVEL: half are homes. */
+export function roleFor(i: number, seed: number): Role {
+    const r = hash2(i % N, (i / N) | 0, seed ^ 0x701e);
+    return r < 0.5 ? "home" : ROLES[1 + Math.floor((r - 0.5) * 2 * (ROLES.length - 1))].id;
+}
+
 /** Flat free cells (of the 24 around) needed for each level. */
 export const FLAT_FOR = [0, 4, 9, 14, 19, 24];
 export function levelFor(flat: number) {
@@ -127,7 +154,14 @@ export interface Building {
     y: number;
     level: number;
     pop: number;
+    /** Its specialism, in effect from ROLE_LEVEL up (roleOf). */
+    role: Role;
 }
+
+/** A building's working role: its specialism once it has grown to ROLE_LEVEL, else home. */
+export const roleOf = (b: Building): Role => (b.level >= ROLE_LEVEL ? b.role : "home");
+/** People a building holds: its level's capacity, a quarter more for a granary. */
+export const capOf = (b: Building) => LEVELS[b.level].cap * (roleOf(b) === "granary" ? 1.25 : 1);
 
 export interface Walker {
     id: number;
@@ -280,12 +314,13 @@ export class Game {
         return true;
     }
 
-    /** Within INFLUENCE of one of the tribe's buildings, walkers or its totem. */
+    /** Within INFLUENCE of one of the tribe's buildings (watchtowers reach 3 further), walkers or its totem. */
     inInfluence(t: Tribe, x: number, y: number) {
-        const near = (cx: number, cy: number) => Math.max(Math.abs(cx - x), Math.abs(cy - y)) <= INFLUENCE;
+        const near = (cx: number, cy: number, r = INFLUENCE) => Math.max(Math.abs(cx - x), Math.abs(cy - y)) <= r;
         const tt = this.tribes[t].totem;
         if (near(tt % N, (tt / N) | 0)) return true;
-        for (const b of this.buildings) if (b.tribe === t && near(b.x, b.y)) return true;
+        for (const b of this.buildings)
+            if (b.tribe === t && near(b.x, b.y, INFLUENCE + (roleOf(b) === "tower" ? 3 : 0))) return true;
         for (const w of this.walkers) if (w.tribe === t && near(Math.floor(w.x), Math.floor(w.y))) return true;
         return false;
     }
@@ -379,9 +414,16 @@ export class Game {
 
     private count() {
         for (const t of this.tribes) t.pop = 0;
-        for (const b of this.buildings) this.tribes[b.tribe].pop += b.pop;
+        const prayer = [0, 0];
+        for (const b of this.buildings) {
+            this.tribes[b.tribe].pop += b.pop;
+            if (roleOf(b) === "temple") prayer[b.tribe] += b.pop;
+        }
         for (const w of this.walkers) this.tribes[w.tribe].pop += w.str;
-        for (const t of this.tribes) t.mana = Math.min(MAX_MANA, t.mana + TICK * Math.min(8, 1 + t.pop * 0.01));
+        // Mana from people; a temple's people count twice.
+        this.tribes.forEach((t, i) => {
+            t.mana = Math.min(MAX_MANA, t.mana + TICK * Math.min(8, 1 + (t.pop + prayer[i]) * 0.01));
+        });
     }
 
     private checkEnd() {
@@ -395,27 +437,37 @@ export class Game {
         const lv = levelFor(this.flatAround(b.i));
         if (lv > b.level) this.emit("grow", b.tribe, b.x + 0.5, b.y + 0.5);
         b.level = lv;
-        b.pop = Math.min(b.pop, LEVELS[lv].cap);
+        b.pop = Math.min(b.pop, capOf(b));
     }
 
     private grow(b: Building) {
         const L = LEVELS[b.level];
-        b.pop = Math.min(L.cap, b.pop + L.grow * TICK);
+        const cap = capOf(b);
+        b.pop = Math.min(cap, b.pop + L.grow * TICK * (roleOf(b) === "healer" ? 1.5 : 1));
         const beh = this.tribes[b.tribe].behaviour;
         // Gathering empties the settlements faster (half-full ones send people to the totem).
-        const full = beh === "gather" ? L.cap * 0.5 : L.cap;
+        const full = beh === "gather" ? cap * 0.5 : cap;
         if (b.pop < full - 1e-6 || this.walking[b.tribe] >= MAX_WALKERS) return;
         const str = Math.max(1, Math.floor(b.pop / 2));
         b.pop -= str;
         this.walking[b.tribe]++;
-        this.addWalker(b.tribe, b.x + 0.5, b.y + 0.5, str, b.level);
+        this.addWalker(b.tribe, b.x + 0.5, b.y + 0.5, str * (roleOf(b) === "armoury" ? 1.3 : 1), b.level);
         this.emit("spawn", b.tribe, b.x + 0.5, b.y + 0.5);
     }
 
     private found(w: Walker, i: number) {
         const level = levelFor(this.flatAround(i));
-        const pop = Math.min(w.str, LEVELS[level].cap);
-        const b: Building = { id: this.nextId++, tribe: w.tribe, i, x: i % N, y: (i / N) | 0, level, pop };
+        const b: Building = {
+            id: this.nextId++,
+            tribe: w.tribe,
+            i,
+            x: i % N,
+            y: (i / N) | 0,
+            level,
+            pop: 0,
+            role: roleFor(i, this.world.seed),
+        };
+        b.pop = Math.min(w.str, capOf(b));
         // Undergrowth is cleared to build.
         if (this.world.deco[i] !== DECO_NONE) ((this.world.deco[i] = DECO_NONE), this.world.version++);
         this.at[i] = b;
@@ -476,14 +528,14 @@ export class Game {
             // A garrison stays; any strength to spare marches on.
             const left = w.str - b.pop / (w.kind === HERO ? 2 : 1);
             b.tribe = w.tribe;
-            b.pop = Math.min(LEVELS[b.level].cap, left);
+            b.pop = Math.min(capOf(b), left);
             w.str = left - b.pop;
             if (w.str < 1) w.dead = true;
             this.emit("conquer", w.tribe, b.x + 0.5, b.y + 0.5);
             return;
         }
         const beh = w.kind === HERO ? "fight" : this.tribes[w.tribe].behaviour;
-        if (b && b.tribe === w.tribe && beh === "settle" && w.age > 3 && b.pop + w.str <= LEVELS[b.level].cap) {
+        if (b && b.tribe === w.tribe && beh === "settle" && w.age > 3 && b.pop + w.str <= capOf(b)) {
             b.pop += w.str;
             w.dead = true;
             return;
