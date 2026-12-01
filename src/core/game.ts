@@ -41,6 +41,7 @@ import {
     lower,
     makeWorld,
     N,
+    MAX_SEA,
     quake,
     raise,
     swamp,
@@ -183,6 +184,8 @@ export class Game {
     private nextId = 1;
     private ticks = 0;
     private rivals: Rival[] = [];
+    /** Walkers per tribe, counted once per tick (and bumped as walkers are sent out). */
+    private walking = [0, 0];
 
     constructor(n: number, opts: { demo?: boolean } = {}) {
         this.n = n;
@@ -288,7 +291,7 @@ export class Game {
 
     /** Why a cast would fail, or "" if it can go ahead. */
     castBlock(t: Tribe, p: Power, x: number, y: number): string {
-        if (this.phase !== "play") return "over";
+        if (this.phase !== "play") return "The world is decided";
         if (!inside(x, y)) return "Off the map";
         if (this.tribes[t].mana < powerInfo(p).cost) return "Not enough mana";
         if ((p === "raise" || p === "lower" || p === "totem") && !this.inInfluence(t, x, y))
@@ -296,7 +299,7 @@ export class Game {
         if (p === "totem" && !isLand(this.world, idx(x, y))) return "The totem needs dry land";
         if (p === "hero" && !this.walkers.some((w) => w.tribe === t && w.kind !== HERO))
             return "No walker to make a champion";
-        if (p === "flood" && this.world.sea >= 3) return "The sea can rise no higher";
+        if (p === "flood" && this.world.sea >= MAX_SEA) return "The sea can rise no higher";
         return "";
     }
 
@@ -358,7 +361,8 @@ export class Game {
         this.ticks++;
         for (const rv of this.rivals) rv.tick();
         if (this.ticks % 20 === 0) for (const b of this.buildings) this.relevel(b);
-        for (const b of [...this.buildings]) this.grow(b);
+        this.walking = [this.walkerCount(0), this.walkerCount(1)];
+        for (const b of this.buildings) this.grow(b);
         for (const w of this.walkers) {
             w.px = w.x;
             w.py = w.y;
@@ -397,9 +401,10 @@ export class Game {
         const beh = this.tribes[b.tribe].behaviour;
         // Gathering empties the settlements faster (half-full ones send people to the totem).
         const full = beh === "gather" ? L.cap * 0.5 : L.cap;
-        if (b.pop < full - 1e-6 || this.walkerCount(b.tribe) >= MAX_WALKERS) return;
+        if (b.pop < full - 1e-6 || this.walking[b.tribe] >= MAX_WALKERS) return;
         const str = Math.max(1, Math.floor(b.pop / 2));
         b.pop -= str;
+        this.walking[b.tribe]++;
         this.addWalker(b.tribe, b.x + 0.5, b.y + 0.5, str, b.level);
         this.emit("spawn", b.tribe, b.x + 0.5, b.y + 0.5);
     }
@@ -573,6 +578,8 @@ export const skillFor = (n: number) => Math.min(1, 0.15 + n * 0.06);
  */
 export class Rival {
     private next = 2;
+    /** Earliest time the behaviour may change again. */
+    private until = 0;
     private g: Game;
     private t: Tribe;
     private skill: number;
@@ -636,6 +643,4 @@ export class Rival {
             this.until = g.time + 30 - this.skill * 15;
         }
     }
-    /** Earliest time the behaviour may change again. */
-    private until = 0;
 }

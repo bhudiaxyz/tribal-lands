@@ -97,8 +97,13 @@ export class View {
     private water!: THREE.Mesh;
     private waterTex: THREE.CanvasTexture;
     private lavaTex: THREE.CanvasTexture;
+    /** Decor meshes (each kind's solid, then its glow if any); decoStart[kind] is its first index. */
     private deco: THREE.InstancedMesh[] = [];
-    private buildings = new Map<string, THREE.InstancedMesh[]>();
+    private decoStart: number[] = [];
+    private decoParts: number[] = [];
+    /** Building meshes per level * 2 + tribe (solid, then glow if any), and this frame's counts. */
+    private buildings: THREE.InstancedMesh[][] = [];
+    private buildCounts = new Int32Array(12);
     private walkers = new Map<number, WalkerView>();
     private totems: { mesh: THREE.Group; shaman: Character }[] = [];
     private cursor: THREE.LineSegments;
@@ -319,15 +324,17 @@ export class View {
         this.world = w;
         this.pal = BIOME_PALETTES[w.biome];
         const p = this.pal;
+        // Free the previous world: its own geometry (chunks, underside, water), the water material
+        // and the sky. Instanced and model geometry is shared from the model caches and stays.
         for (const o of [...this.land.children]) {
             this.land.remove(o);
-            const m = o as THREE.Mesh;
-            if (m.isMesh && !(o instanceof THREE.InstancedMesh)) m.geometry.dispose();
             if (o instanceof THREE.InstancedMesh) o.dispose();
+            else if (o instanceof THREE.Mesh) o.geometry.dispose();
         }
+        if (this.water) (this.water.material as THREE.Material).dispose();
+        (this.scene.background as THREE.Texture | null)?.dispose();
         for (const wv of this.walkers.values()) this.scene.remove(wv.c.group);
         this.walkers.clear();
-        this.buildings.clear();
         this.effects.clear();
 
         this.scene.background = skyTexture(p.sky);
@@ -375,16 +382,24 @@ export class View {
 
         // Decor: tree variants and rock, one InstancedMesh (+ glow) each.
         this.deco = [];
-        for (const geo of decoGeos(w.biome, p.rock)) for (const m of instanced(geo, DECO_CAP)) this.deco.push(m);
+        this.decoStart = [];
+        this.decoParts = [];
+        for (const geo of decoGeos(w.biome, p.rock)) {
+            const ms = instanced(geo, DECO_CAP);
+            this.decoStart.push(this.deco.length);
+            this.decoParts.push(ms.length);
+            this.deco.push(...ms);
+        }
         for (const m of this.deco) this.land.add(m);
-        this.decoGeoCount = decoGeos(w.biome, p.rock).map((g) => (g.glow ? 2 : 1));
 
-        // Buildings: one InstancedMesh (+ glow) per level and tribe.
-        for (let t = 0; t < 2; t++)
-            for (let l = 0; l < 6; l++) {
+        // Buildings: one InstancedMesh (+ glow) per level and tribe. They move every frame, so
+        // they skip frustum culling rather than recomputing bounds each frame.
+        this.buildings = [];
+        for (let l = 0; l < 6; l++)
+            for (let t = 0; t < 2; t++) {
                 const ms = instanced(buildingGeo(l, t), BUILD_CAP);
-                for (const m of ms) this.land.add(m);
-                this.buildings.set(`${l}/${t}`, ms);
+                for (const m of ms) ((m.frustumCulled = false), this.land.add(m));
+                this.buildings[l * 2 + t] = ms;
             }
 
         this.totems = [0, 1].map((t) => {
@@ -407,12 +422,11 @@ export class View {
         const s = w.starts[0];
         this.focus(s % N, (s / N) | 0);
     }
-    private decoGeoCount: number[] = [];
 
     private layDecor() {
         const w = this.world!;
         const counts = new Array(this.deco.length).fill(0);
-        const trees = this.decoGeoCount.length - 1;
+        const trees = this.decoStart.length - 1;
         for (let i = 0; i < N * N; i++) {
             const d = w.deco[i];
             if (d !== DECO_TREE && d !== DECO_ROCK) continue;
@@ -424,10 +438,8 @@ export class View {
             const sc = 0.8 + 0.35 * voxelHash(y, 5, x);
             this.s.set(sc, sc, sc);
             this.m4.compose(this.v.set(cellX(x), w.h[i] * STEP, cellZ(y)), this.q, this.s);
-            // The kind's mesh(es) start at this offset in this.deco.
-            let at = 0;
-            for (let k = 0; k < kind; k++) at += this.decoGeoCount[k];
-            for (let j = 0; j < this.decoGeoCount[kind]; j++) this.deco[at + j].setMatrixAt(counts[at + j]++, this.m4);
+            const at = this.decoStart[kind];
+            for (let j = at; j < at + this.decoParts[kind]; j++) this.deco[j].setMatrixAt(counts[j]++, this.m4);
         }
         this.deco.forEach((m, k) => {
             m.count = counts[k];
@@ -467,23 +479,23 @@ export class View {
         this.placeWater(this.camT);
 
         // Buildings.
-        const counts = new Map<string, number>();
+        const counts = this.buildCounts.fill(0);
+        this.s.set(1, 1, 1);
         for (const b of g.buildings) {
-            const key = `${b.level}/${b.tribe}`;
-            const n = counts.get(key) ?? 0;
+            const k = b.level * 2 + b.tribe;
+            const n = counts[k];
             if (n >= BUILD_CAP) continue;
-            counts.set(key, n + 1);
+            counts[k]++;
             this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(voxelHash(b.x, 9, b.y) * 4) * (Math.PI / 2));
-            this.s.set(1, 1, 1);
             this.m4.compose(this.v.set(cellX(b.x), w.h[b.i] * STEP, cellZ(b.y)), this.q, this.s);
-            for (const m of this.buildings.get(key)!) m.setMatrixAt(n, this.m4);
+            for (const m of this.buildings[k]) m.setMatrixAt(n, this.m4);
         }
-        for (const [key, ms] of this.buildings)
+        this.buildings.forEach((ms, k) => {
             for (const m of ms) {
-                m.count = counts.get(key) ?? 0;
+                m.count = counts[k];
                 m.instanceMatrix.needsUpdate = true;
-                m.computeBoundingSphere();
             }
+        });
 
         // Totems and their shamans.
         g.tribes.forEach((tr, i) => {
