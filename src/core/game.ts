@@ -42,6 +42,7 @@ import {
     makeWorld,
     N,
     MAX_SEA,
+    openDeco,
     quake,
     raise,
     swamp,
@@ -254,7 +255,7 @@ export class Game {
     /** Free and flat at i's height: what counts towards a building's level. */
     private flatFree(i: number, h: number) {
         const w = this.world;
-        return isLand(w, i) && w.h[i] === h && w.deco[i] === DECO_NONE && !this.at[i];
+        return isLand(w, i) && w.h[i] === h && openDeco(w.deco[i]) && !this.at[i];
     }
 
     flatAround(i: number) {
@@ -271,7 +272,7 @@ export class Game {
     /** Land a walker may found a settlement on: empty, and no building within two cells. */
     canBuild(i: number) {
         const w = this.world;
-        if (!isLand(w, i) || w.deco[i] !== DECO_NONE) return false;
+        if (!isLand(w, i) || !openDeco(w.deco[i])) return false;
         const x = i % N,
             y = (i / N) | 0;
         for (let dy = -2; dy <= 2; dy++)
@@ -415,6 +416,8 @@ export class Game {
         const level = levelFor(this.flatAround(i));
         const pop = Math.min(w.str, LEVELS[level].cap);
         const b: Building = { id: this.nextId++, tribe: w.tribe, i, x: i % N, y: (i / N) | 0, level, pop };
+        // Undergrowth is cleared to build.
+        if (this.world.deco[i] !== DECO_NONE) ((this.world.deco[i] = DECO_NONE), this.world.version++);
         this.at[i] = b;
         this.buildings.push(b);
         // Extra people wait outside rather than vanish.

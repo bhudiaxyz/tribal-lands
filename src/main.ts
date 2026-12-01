@@ -27,7 +27,7 @@ import { HERO, LEVELS, POWERS, powerInfo, type Behaviour, type GameEvent, type P
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
 import { markHelpSeen, recordWin, save } from "./core/save";
-import { DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
+import { DECO_FLORA, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
 import { isMuted, setWar, sfx, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
 import { KINDS } from "./render/characters";
@@ -393,7 +393,9 @@ function info(g: Game, cell: number) {
               ? "Boulders"
               : d === DECO_SWAMP
                 ? "Swamp"
-                : `Land · level ${w.h[cell]}`;
+                : d === DECO_FLORA
+                  ? `Undergrowth · level ${w.h[cell]}`
+                  : `Land · level ${w.h[cell]}`;
     return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
 }
 
