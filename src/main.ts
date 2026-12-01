@@ -13,12 +13,12 @@
  *   - castAt(cell, alt): the selected power at a cell (alt: raise ↔ lower, anything else lowers),
  *     with the game's refusal reason shown as a message.
  *   - onEvent(e): Game events → sfx, sparks, camera shake, messages, war music, win / loss.
- *   - frame(): rAF loop — camera motion from held inputs, the hover cursor, the game update, the
+ *   - frame(): rAF loop — camera motion (pan, turn, tilt, zoom) from held inputs and the view buttons, the hover cursor, the game update, the
  *     HUD, the overview map (4 Hz), view.sync().
  *
  * Highlights
  *   - A hidden tab or lost focus pauses a run and releases held keys.
- *   - window.__game exposes the live Game read-only for browser smoke tests.
+ *   - window.__game and window.__view expose the live Game and View read-only for browser smoke tests.
  *
  * See also: core/game.ts, render/view.ts, ui/menu.ts, ui/hud.ts, player/input.ts, fx/audio.ts.
  */
@@ -73,6 +73,7 @@ const ARROWS: Record<string, [number, number]> = {
 };
 const PAN_SPEED = 16,
     TURN_SPEED = 1.6,
+    TILT_SPEED = 0.9,
     ZOOM_SPEED = 1.4;
 
 let view: View;
@@ -254,7 +255,9 @@ const handlers = {
     },
     pan: (dx: number, dy: number) => view.pan(dx, dy),
     turn: (da: number) => view.rotate(da),
+    tilt: (da: number) => view.tilt(da),
     zoom: (k: number) => view.zoom(k),
+    resetView: () => view.resetView(),
     power(i: number | "next" | "prev") {
         selected =
             i === "next"
@@ -434,6 +437,7 @@ function frame(now: number) {
         const c = readCamera();
         view.pan(c.pan[0] * dt * PAN_SPEED * 0.6, c.pan[1] * dt * PAN_SPEED * 0.6);
         view.rotate(c.turn * dt * TURN_SPEED);
+        view.tilt(c.tilt * dt * TILT_SPEED);
         view.zoom(Math.exp(c.zoom * dt * ZOOM_SPEED));
         game.update(dt);
         if (useCentre || isTouch) {
@@ -511,6 +515,7 @@ function wireEvents() {
               .map(([k, a]) => `${k}: ${a}`)
               .join("   ·   ");
     Object.defineProperty(window, "__game", { get: () => game });
+    Object.defineProperty(window, "__view", { get: () => view });
 }
 
 wireEvents();

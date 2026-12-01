@@ -8,14 +8,19 @@
  * Operations
  *   - Worlds 0..39: land share, the one-step rule, two separate land starts.
  *   - Terraforming: raise / lower / quake / volcano keep the one-step rule; raise then lower restores.
- *   - Rules: settlement levels from flat land, ruin on height change, combat, influence and mana.
- *   - Games: replays are deterministic; AI vs AI games grow both tribes; a strong rival beats an idle player.
+ *   - Rules: settlement levels from flat land, ruin on height change, combat, influence and mana,
+ *     undergrowth (never blocks building), specialist roles, fighters' pathfinding round water.
+ *   - Games: replays are deterministic; AI vs AI games grow both tribes; a strong rival beats an
+ *     idle player on at least 6 of 8 worlds within 30 minutes.
  *   - Tiers: classifyGpu against real renderer strings.
  *
  * See also: CONTRIBUTING.md "12. Checks and tooling".
  */
-import { Game, LEVELS, levelFor, TICK } from "../src/core/game.ts";
+import { capOf, Game, LEVELS, levelFor, roleFor, roleOf, ROLES, TICK } from "../src/core/game.ts";
 import {
+    DECO_FLORA,
+    DECO_NONE,
+    DECO_TREE,
     idx,
     lower,
     makeWorld,
@@ -128,6 +133,54 @@ ok(levelFor(0) === 0 && levelFor(4) === 1 && levelFor(24) === 5 && levelFor(13) 
     ok(b.dead && !a.dead && a.str < 20, `stronger walker wins (a ${a.str.toFixed(1)}, b dead ${b.dead})`);
 }
 
+{
+    // Undergrowth never blocks building; trees do. Founding clears the undergrowth.
+    const g = new Game(0);
+    g.world.h.fill(3);
+    g.world.deco.fill(DECO_FLORA);
+    g.walkers = [];
+    const i = idx(20, 20);
+    ok(g.canBuild(i) && g.flatAround(i) === 24, "undergrowth counts as open, flat land");
+    g.world.deco[i] = DECO_TREE;
+    ok(!g.canBuild(i), "trees block building");
+    g.world.deco[i] = DECO_FLORA;
+    (g as any).addWalker(0, 20.5, 20.5, 10, 0);
+    (g as any).addWalker(1, 40.5, 40.5, 10, 0);
+    for (let k = 0; k < 40; k++) g.update(TICK);
+    const built = g.buildings.find((b) => b.tribe === 0);
+    ok(built && g.world.deco[built.i] === DECO_NONE, "founding clears the undergrowth");
+}
+{
+    // Specialist roles: half homes, every role appears, effects apply from ROLE_LEVEL.
+    const roles = new Map<string, number>();
+    for (let i = 0; i < N * N; i++) roles.set(roleFor(i, 99), (roles.get(roleFor(i, 99)) ?? 0) + 1);
+    ok((roles.get("home") ?? 0) > N * N * 0.4 && roles.size === ROLES.length, `role spread ${[...roles].join(" ")}`);
+    const b = { id: 1, tribe: 0 as const, i: 0, x: 0, y: 0, level: 1, pop: 0, role: "granary" as const };
+    ok(roleOf(b) === "home" && capOf(b) === LEVELS[1].cap, "roles wait for ROLE_LEVEL");
+    const big = { ...b, level: 3 };
+    ok(roleOf(big) === "granary" && capOf(big) === LEVELS[3].cap * 1.25, "a granary holds a quarter more");
+}
+{
+    // Fighters path round water to reach the enemy; with no land route they report being stuck.
+    const g = new Game(0);
+    g.world.h.fill(3);
+    g.world.deco.fill(0);
+    for (let y = 0; y < N; y++) if (y !== 5) g.world.h[idx(24, y)] = 0; // a channel with one ford
+    g.walkers = [];
+    const a = (g as any).addWalker(0, 20.5, 30.5, 30, 3);
+    const e = (g as any).addWalker(1, 28.5, 30.5, 5, 0);
+    a.age = e.age = -100;
+    g.setBehaviour(0, "fight");
+    g.setBehaviour(1, "fight");
+    for (let k = 0; k < 6000 && !e.dead; k++) g.update(TICK);
+    ok(e.dead && !a.dead, "a fighter walks round by the ford to reach its foe");
+    g.world.h[idx(24, 5)] = 0;
+    const e2 = (g as any).addWalker(1, a.x < 24 ? 28.5 : 20.5, 30.5, 5, 0); // across the water from the fighter
+    e2.age = -100;
+    for (let k = 0; k < 100; k++) g.update(TICK);
+    ok(g.stuck[0] > 0, "no land route: the fighter reports it");
+}
+
 // ---- Games ----
 function play(n: number, demo: boolean, seconds: number) {
     const g = new Game(n, { demo });
@@ -158,9 +211,14 @@ for (const n of [0, 1, 2, 3, 5, 8]) {
     );
 }
 {
-    const g = play(20, false, 1800);
-    console.log(`strong rival vs idle player, 30 min: phase ${g.phase}, t ${g.time.toFixed(0)} s`);
-    ok(g.phase === "lost", "a strong rival eventually beats an idle player");
+    // A strong rival must be able to finish a war (pathfinding fighters, causeways over water).
+    const worlds = [14, 16, 18, 19, 20, 21, 23, 25];
+    const times = worlds.map((n) => {
+        const g = play(n, false, 1800);
+        return g.phase === "lost" ? Math.round(g.time) : -1;
+    });
+    console.log(`strong rival vs idle player (worlds ${worlds.join(", ")}), seconds to win: ${times.join(", ")}`);
+    ok(times.filter((t) => t > 0).length >= 6, "a strong rival beats an idle player on most worlds within 30 min");
 }
 
 // ---- Tiers ----

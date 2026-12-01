@@ -9,6 +9,8 @@ Checks, on desktop (1280 x 720), a portrait phone (412 x 860, touch) and a lands
   - How to play opens with its carousel preview and pages; New game starts a run;
   - casting Raise at the land under the start changes the terrain (world.version) and spends mana;
   - the camera pans (keys on desktop, the joystick on touch);
+  - the view buttons sit on screen clear of the toolbar; holding tilt changes the angle and the
+    reset button brings it back;
   - pause opens and resumes.
 Screenshots of every step go to out_dir (default: shots/). Software GL is slow, so checks poll
 window.__game rather than sleeping fixed times. After mayhem-miner's smoke test.
@@ -65,6 +67,24 @@ def run(p, name, viewport, touch):
         page.keyboard.down("KeyW")
         page.wait_for_timeout(800)
         page.keyboard.up("KeyW")
+
+    # View controls: on screen, clear of the toolbar; holding tilt changes the angle, reset restores it.
+    tb = page.locator("#toolbar").bounding_box()
+    for b in page.query_selector_all("#view-ctl button"):
+        box = b.bounding_box()
+        assert box and box["x"] >= 0 and box["y"] >= 0, f"{name}: view button off screen"
+        assert box["x"] + box["width"] <= viewport["width"] and box["y"] + box["height"] <= viewport["height"], f"{name}: view button off screen"
+        overlap = not (box["x"] + box["width"] <= tb["x"] or tb["x"] + tb["width"] <= box["x"] or box["y"] + box["height"] <= tb["y"] or tb["y"] + tb["height"] <= box["y"])
+        assert not overlap, f"{name}: view button overlaps the toolbar"
+    p0 = page.evaluate("window.__view.pitch")
+    up = page.locator('#view-ctl [data-view="up"]').bounding_box()
+    page.mouse.move(up["x"] + up["width"] / 2, up["y"] + up["height"] / 2)
+    page.mouse.down()
+    page.wait_for_function(f"window.__view.pitch > {p0} + 0.1", timeout=30_000)
+    page.mouse.up()
+    page.screenshot(path=OUT / f"{name}-tilted.png")
+    page.click('#view-ctl [data-view="reset"]')
+    page.wait_for_function(f"Math.abs(window.__view.pitch - {p0}) < 0.01", timeout=30_000)
 
     page.click("#t-pause")
     page.wait_for_selector("#pause.open", timeout=10_000)

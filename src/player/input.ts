@@ -9,14 +9,18 @@
  * Operations
  *   - setupInput(canvas, handlers): listeners.
  *       Mouse: hover moves the cursor; left click casts the selected power, right click casts
- *       its alternative (lower for raise, and back); drag pans, right-drag turns; wheel zooms.
+ *       its alternative (lower for raise, and back); drag pans; right- (or middle-) drag turns
+ *       sideways and tilts up / down; wheel zooms.
  *       Touch: tap casts, long-press casts the alternative; one-finger drag pans; two fingers
- *       pinch to zoom and twist to turn. The #t-stick joystick pans.
- *       Keys: WASD / arrows pan, Q E turn, Z X (or + −) zoom, 1-8 pick a power, Space casts at
- *       the screen centre, Shift + Space the alternative, F G H settle / gather / fight.
- *       Gamepad: left stick pans, right stick turns and zooms, A casts at the centre, B the
- *       alternative, LB / RB cycle powers, X / Y cycle behaviour, Start pauses.
- *   - readCamera(): this frame's held motion { pan: [x, y], turn, zoom } (per second).
+ *       pinch to zoom, twist to turn, and slide up / down to tilt. The #t-stick joystick pans.
+ *       Keys: WASD / arrows pan, Q E turn, R V (or PgUp PgDn) tilt, Z X (or + −) zoom, 0 / Home
+ *       resets the view, 1-8 pick a power, Space casts at the screen centre, Shift + Space the
+ *       alternative, F G H settle / gather / fight.
+ *       Gamepad: left stick pans, right stick turns and tilts, triggers zoom, R3 resets the view,
+ *       A casts at the centre, B the alternative, LB / RB cycle powers, X / Y cycle behaviour,
+ *       Start pauses.
+ *       View buttons (#view-ctl, desktop and touch): hold to turn, tilt or zoom; ⌂ resets.
+ *   - readCamera(): this frame's held motion { pan: [x, y], turn, tilt, zoom } (per second).
  *   - pollPads(): edge-detected pad buttons, also used for menus (setPadHandler).
  *   - clearInput(): releases everything (blur, pause).
  *   - HELP: [key, action] rows for this device type.
@@ -39,7 +43,10 @@ export interface Handlers {
     hover(x: number, y: number): void;
     pan(dx: number, dy: number): void;
     turn(da: number): void;
+    /** Tilt the view: + looks more from above, − more across the land. */
+    tilt(da: number): void;
     zoom(k: number): void;
+    resetView(): void;
     power(i: number | "next" | "prev"): void;
     behaviour(b: "settle" | "gather" | "fight" | "next"): void;
 }
@@ -48,12 +55,16 @@ const DRAG_PX = 10;
 const LONG_PRESS_MS = 450;
 const held = new Set<string>();
 const stick = { x: 0, y: 0 };
-const pad = { x: 0, y: 0, turn: 0, zoom: 0 };
+const pad = { x: 0, y: 0, turn: 0, tilt: 0, zoom: 0 };
+/** On-screen view buttons held down (#view-ctl [data-view]): left, right, up, down, in, out. */
+const viewHeld = new Set<string>();
 
 const KEY_HELP = [
     ["Click", "Use the selected power (right click: lower / raise)"],
     ["Drag · WASD · arrows", "Look around the land"],
-    ["Right-drag · Q E", "Turn the view"],
+    ["Right-drag · Q E", "Turn the view (right-drag up / down tilts)"],
+    ["R V · PgUp PgDn", "Tilt the view"],
+    ["0 · Home", "Reset the view"],
     ["Wheel · Z X", "Zoom"],
     ["1 - 8", "Pick a power"],
     ["F G H", "Settle · Gather · Fight"],
@@ -65,6 +76,8 @@ const TOUCH_HELP = [
     ["Long-press", "Lower (or raise) instead"],
     ["Drag · stick", "Look around the land"],
     ["Pinch · twist", "Zoom · turn the view"],
+    ["Two-finger slide", "Tilt the view (up: from above)"],
+    ["View buttons", "Turn, tilt, zoom · ⌂ resets"],
     ["Toolbar", "Powers and behaviours"],
     ["❚❚", "Pause"],
 ];
@@ -88,7 +101,20 @@ const PAN_KEYS: Record<string, [number, number]> = {
     KeyD: [1, 0],
     ArrowRight: [1, 0],
 };
-const OTHER_KEYS = new Set(["KeyQ", "KeyE", "KeyZ", "KeyX", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"]);
+const OTHER_KEYS = new Set([
+    "KeyQ",
+    "KeyE",
+    "KeyR",
+    "KeyV",
+    "PageUp",
+    "PageDown",
+    "KeyZ",
+    "KeyX",
+    "Equal",
+    "Minus",
+    "NumpadAdd",
+    "NumpadSubtract",
+]);
 
 const playing = () => document.body.classList.contains("playing") && !document.body.classList.contains("paused");
 
@@ -107,6 +133,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         if (e.code === "KeyF") h.behaviour("settle");
         if (e.code === "KeyG") h.behaviour("gather");
         if (e.code === "KeyH") h.behaviour("fight");
+        if (e.code === "Digit0" || e.code === "Numpad0" || e.code === "Home") h.resetView();
     });
     addEventListener("keyup", (e) => held.delete(e.code));
 
@@ -160,7 +187,9 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
             const t = two();
             if (pinch > 0) h.zoom(pinch / Math.max(20, t.d));
             h.turn(t.a - angle);
-            h.pan(-(t.mx - before.mx) * 0.05, (t.my - before.my) * 0.05);
+            // Both fingers sliding: sideways pans, up / down tilts (as in map apps).
+            h.pan(-(t.mx - before.mx) * 0.05, 0);
+            h.tilt((t.my - before.my) * 0.006);
             pinch = t.d;
             angle = t.a;
             return;
@@ -169,7 +198,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         p.y = e.clientY;
         if (!moved && Math.hypot(p.x - p.sx, p.y - p.sy) > DRAG_PX) moved = true;
         if (!moved) return;
-        if (p.button === 2) h.turn(-dx * 0.008);
+        if (p.button === 2 || p.button === 1) (h.turn(-dx * 0.008), h.tilt(dy * 0.006));
         else h.pan(-dx * 0.05, dy * 0.05);
     });
     const up = (e: PointerEvent) => {
@@ -187,6 +216,35 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         passive: false,
     });
     setupStick(document.querySelector<HTMLElement>("#t-stick")!);
+    setupViewButtons();
+}
+
+/**
+ * The on-screen view buttons: holding one turns, tilts or zooms continuously (readCamera); a
+ * keyboard press (click with no pointer) takes one step; ⌂ resets the view.
+ */
+function setupViewButtons() {
+    for (const b of document.querySelectorAll<HTMLButtonElement>("#view-ctl [data-view]")) {
+        const v = b.dataset.view!;
+        const release = () => (viewHeld.delete(v), b.classList.remove("on"));
+        b.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            if (v === "reset") return;
+            b.setPointerCapture(e.pointerId);
+            viewHeld.add(v);
+            b.classList.add("on");
+        });
+        b.addEventListener("pointerup", release);
+        b.addEventListener("pointercancel", release);
+        b.addEventListener("lostpointercapture", release);
+        b.addEventListener("click", (e) => {
+            if (v === "reset") return h.resetView();
+            if (e.detail !== 0) return; // pointer clicks were handled as holds
+            if (v === "left" || v === "right") h.turn(v === "left" ? 0.4 : -0.4);
+            else if (v === "up" || v === "down") h.tilt(v === "up" ? 0.15 : -0.15);
+            else h.zoom(v === "in" ? 0.85 : 1.18);
+        });
+    }
 }
 
 /** The joystick fills #t-stick; rebuilt whenever the zone resizes (shown, rotated). */
@@ -216,12 +274,13 @@ function setupStick(zone: HTMLElement) {
 
 export function clearInput() {
     held.clear();
+    viewHeld.clear();
     stick.x = stick.y = 0;
 }
 
 /** Edge-detected gamepad buttons, and the sticks into `pad`. */
 export function pollPads() {
-    pad.x = pad.y = pad.turn = pad.zoom = 0;
+    pad.x = pad.y = pad.turn = pad.tilt = pad.zoom = 0;
     for (const gp of navigator.getGamepads?.() ?? []) {
         if (!gp) continue;
         const b = gp.buttons.map((x) => x.pressed || x.value > 0.5);
@@ -244,12 +303,15 @@ export function pollPads() {
         if (edge(0)) h.castCentre(false);
         if (edge(1)) h.castCentre(true);
         if (edge(4)) h.power("prev");
+        if (edge(11)) h.resetView();
         if (edge(5)) h.power("next");
         if (edge(2) || edge(3)) h.behaviour("next");
         pad.x += ax(0);
         pad.y -= ax(1);
         pad.turn += ax(2);
-        pad.zoom += ax(3);
+        pad.tilt -= ax(3);
+        // Triggers zoom: right in, left out.
+        pad.zoom += (gp.buttons[6]?.value ?? 0) - (gp.buttons[7]?.value ?? 0);
     }
 }
 
@@ -262,12 +324,11 @@ export function readCamera() {
         const d = PAN_KEYS[k];
         if (d) ((px += d[0]), (py += d[1]));
     }
-    const turn = (held.has("KeyQ") ? 1 : 0) - (held.has("KeyE") ? 1 : 0) - pad.turn;
-    const zoom =
-        (held.has("KeyX") || held.has("Minus") || held.has("NumpadSubtract") ? 1 : 0) -
-        (held.has("KeyZ") || held.has("Equal") || held.has("NumpadAdd") ? 1 : 0) +
-        pad.zoom;
+    const on = (...keys: string[]) => (keys.some((k) => held.has(k) || viewHeld.has(k)) ? 1 : 0);
+    const turn = on("KeyQ", "left") - on("KeyE", "right") - pad.turn;
+    const tilt = on("KeyR", "PageUp", "up") - on("KeyV", "PageDown", "down") + pad.tilt;
+    const zoom = on("KeyX", "Minus", "NumpadSubtract", "out") - on("KeyZ", "Equal", "NumpadAdd", "in") + pad.zoom;
     const len = Math.hypot(px, py);
     if (len > 1) ((px /= len), (py /= len));
-    return { pan: [px, py] as [number, number], turn, zoom };
+    return { pan: [px, py] as [number, number], turn, tilt, zoom };
 }

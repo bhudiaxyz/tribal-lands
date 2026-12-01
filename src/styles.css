@@ -2,6 +2,9 @@
  * Styles — theme, layout for desktop / tablet / phone, HUD and toolbar, touch joystick, the
  * splash (with its animated voxel emblem) and main menu, dialogs, How to play, intro card.
  *
+ * HUD furniture: overview map and tribe panel (top), toolbar (bottom; right on touch), view
+ * controls (#view-ctl: right edge, or bottom centre in touch landscape), joystick (touch).
+ *
  * Theme: an illuminated "book of worlds" — parchment panels with dark ink, gold-leaf trims and
  * a dawn sky behind; carved-capital titles (Cinzel Decorative) over pixel-era UI text
  * (Pixelify Sans). The canvas fills the screen; the HUD floats over it.
@@ -276,6 +279,41 @@ kbd {
     width: 58px;
 }
 
+/* ---- View controls ------------------------------------------------------------------------- */
+/* Turn, tilt, zoom and reset. Desktop: a column on the right edge. Touch: a 2-column grid under
+   the pause button (portrait) or a row along the bottom centre (landscape). */
+#view-ctl {
+    position: absolute;
+    right: max(8px, env(safe-area-inset-right));
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    gap: 4px;
+    padding: 4px;
+    background: var(--parchment);
+    border-radius: var(--radius);
+    box-shadow: var(--frame);
+}
+#view-ctl button {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 2px solid #8a6430;
+    border-radius: 4px;
+    background: linear-gradient(#f8ecc8, #e0c890);
+    color: var(--ink);
+    touch-action: none;
+}
+#view-ctl button:hover,
+#view-ctl button.on {
+    background: linear-gradient(#ffe08a, #e0a92a);
+}
+#view-ctl [data-view="reset"] {
+    border-color: #5a3a14;
+}
+
 /* ---- Touch ---------------------------------------------------------------------------------- */
 #touch {
     display: none;
@@ -326,8 +364,30 @@ kbd {
         bottom: auto;
         top: calc(max(8px, env(safe-area-inset-top)) + 96px);
     }
+    #view-ctl {
+        top: calc(max(8px, env(safe-area-inset-top)) + 64px);
+        transform: none;
+        grid-template-columns: repeat(2, 40px);
+    }
+    #view-ctl [data-view="reset"] {
+        grid-column: span 2;
+        width: auto;
+    }
 }
 @media (pointer: coarse) and (orientation: landscape) {
+    #view-ctl {
+        top: auto;
+        right: auto;
+        left: 50%;
+        bottom: calc(8px + var(--safe-b));
+        transform: translateX(-50%);
+        grid-template-columns: none;
+        grid-auto-flow: column;
+    }
+    #view-ctl [data-view="reset"] {
+        grid-column: auto;
+        width: 40px;
+    }
     #tb-powers {
         grid-template-columns: repeat(2, 1fr);
     }

@@ -12,12 +12,16 @@ same on the far side of the island. Wipe them out to claim the world and move on
 ## Play
 
 - **Desktop:** click to use the selected power (right click lowers or raises instead). Drag or use
-  WASD / arrows to look around, right-drag or Q / E to turn, wheel or Z / X to zoom. Keys 1-8 pick a
-  power, F / G / H set Settle / Gather / Fight. Esc pauses, M toggles sound.
+  WASD / arrows to look around, Q / E to turn, R / V to tilt (or right-drag: sideways turns, up /
+  down tilts), wheel or Z / X to zoom, and 0 or Home to reset the view. Keys 1-8 pick a power,
+  F / G / H set Settle / Gather / Fight. Esc pauses, M toggles sound.
 - **Phone and tablet:** tap to use a power, long-press for the opposite. Drag or use the joystick
-  to look around, pinch to zoom, twist to turn. Powers and behaviours are on the toolbar.
-- **Gamepad:** left stick looks around, right stick turns and zooms, A / B cast, LB / RB pick a
-  power, X / Y change behaviour, Start pauses.
+  to look around, pinch to zoom, twist with two fingers to turn, and slide two fingers up or down
+  to tilt. Powers and behaviours are on the toolbar.
+- **View buttons** (every device): hold to turn, tilt or zoom; the house button returns to the
+  normal view.
+- **Gamepad:** left stick looks around, right stick turns and tilts, triggers zoom, R3 resets the
+  view, A / B cast, LB / RB pick a power, X / Y change behaviour, Start pauses.
 
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a

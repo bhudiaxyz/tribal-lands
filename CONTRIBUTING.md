@@ -140,8 +140,12 @@ In attract mode both tribes are AI.
   its glow voxels. Buildings are refilled every frame and skip frustum culling; decor is
   refilled when the terrain changes.
 - **Walkers:** rigged models cloned from cached templates (§10).
-- **Camera:** orbits at pitch ≈ 53° and distance 10-62, with a slow sway in yaw and pitch (off
-  under reduced motion). Attract mode turns slowly. Quakes and volcanoes shake it.
+- **Camera:** orbits the target cell. The player turns it (any angle), tilts it from 18°
+  (`PITCH_MIN`, low across the land) to 81° (`PITCH_MAX`, nearly top-down; default 53°) and zooms
+  from distance 10 to 62. `resetView()` eases all three back to the defaults, turning the
+  shortest way round; any real input takes over. A slow sway in yaw and pitch keeps the land
+  reading in 3D (off under reduced motion). The camera never sinks below the ground beneath it.
+  Attract mode turns slowly and returns to the default tilt. Quakes and volcanoes shake it.
 - **Sky:** clouds drift below the island (`createClouds(…, scale 0.24, lift −30)`) and birds cross
   above it (`scale 0.13`).
 - **Post:** RenderPass → UnrealBloomPass (bloom tiers) → OutputPass on a HalfFloat MSAA target.
@@ -226,7 +230,20 @@ The view adds the rest (`syncWalkers`):
 
 ## 11. Input and UI
 
-See `player/input.ts` for every binding. Menus are plain buttons (`ui/menu.ts`) driven by mouse,
+See `player/input.ts` for every binding.
+
+The view controls work on every device:
+
+| Action | Desktop | Touch | Gamepad |
+| --- | --- | --- | --- |
+| Turn | Q / E, right- or middle-drag sideways | two-finger twist | right stick sideways |
+| Tilt | R / V, PgUp / PgDn, right-drag up / down | two-finger slide up / down | right stick up / down |
+| Zoom | wheel, Z / X, + / − | pinch | triggers |
+| Reset | 0 / Home | ⌂ button | R3 |
+
+The `#view-ctl` buttons (turn, tilt, zoom; hold to repeat; ⌂ resets) are shown on desktop and
+touch alike: a column on the right edge on desktop, a 2-column grid under the pause button in
+touch portrait, a row along the bottom centre in touch landscape. Menus are plain buttons (`ui/menu.ts`) driven by mouse,
 touch, arrows and gamepad.
 
 How to play has six pages: rules, powers, controls, then three carousels with live voxel
@@ -248,5 +265,6 @@ landscape.
     8 worlds within 30 minutes
   - the GPU tiers
 - `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop and
-  on phones in portrait and landscape.
+  on phones in portrait and landscape. It checks the menu, How to play, casting, panning, the
+  view buttons (on screen, clear of the toolbar, tilt and reset working) and pause.
 - `npm run typecheck`, `npm run build`, `npm run format`.

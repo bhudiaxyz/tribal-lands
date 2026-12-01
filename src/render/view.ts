@@ -16,7 +16,9 @@
  *     and the decor instances when World.version changes; poses buildings (instanced per level and
  *     tribe), walkers (rigged voxel models, interpolated between ticks; see syncWalkers), totems with their
  *     dancing shamans, the cursor (a glowing voxel rim); moves the camera; renders.
- *   - Camera: pan(dx, dy) in screen-aligned ground units, rotate(da), zoom(k), focus(x, y).
+ *   - Camera: pan(dx, dy) in screen-aligned ground units, rotate(da), tilt(da) (PITCH_MIN ..
+ *     PITCH_MAX, from low across the land to nearly top-down), zoom(k), focus(x, y), and
+ *     resetView(), which eases turn, tilt and zoom back to the defaults (the shortest way round).
  *     attract mode orbits slowly. shake(s) for earthquakes and volcanoes.
  *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1.
  *   - burst(x, y, color, n): chips at a cell position (main.ts, on game events).
@@ -66,7 +68,12 @@ import {
 import type { TierSettings } from "./tier";
 
 const FOV = 38;
-const PITCH = 0.92;
+/** Camera tilt above the horizon (radians): the default, and the range the player can tilt through. */
+const PITCH = 0.92,
+    PITCH_MIN = 0.32,
+    PITCH_MAX = 1.42;
+const YAW = 0.7,
+    DIST = 28;
 const DIST_MIN = 10,
     DIST_MAX = 62;
 const BLOOM_STRENGTH = 0.5;
@@ -144,8 +151,11 @@ export class View {
     private origin = new THREE.Vector3(0, 0.001, 0);
     // Camera state.
     private target = new THREE.Vector3();
-    private yaw = 0.7;
-    private dist = 28;
+    private yaw = YAW;
+    private pitch = PITCH;
+    private dist = DIST;
+    /** Easing back to the default view (resetView) until it gets there. */
+    private resetting = false;
     private shakeAmt = 0;
     private camT = 0;
     onContextLost = () => {};
@@ -262,10 +272,23 @@ export class View {
         this.target.x = clamp(this.target.x + (c * dx - s * dy) * k, -H0, H0);
         this.target.z = clamp(this.target.z + (-s * dx - c * dy) * k, -H0, H0);
     }
+    // Real input (not the frame loop's zero motion) takes over from an eased reset.
     rotate(da: number) {
+        if (da) this.resetting = false;
         this.yaw += da;
     }
+    /** Tilt: + looks more from above (toward top-down), − more across the land. */
+    tilt(da: number) {
+        if (da) this.resetting = false;
+        this.pitch = clamp(this.pitch + da, PITCH_MIN, PITCH_MAX);
+    }
+    /** Ease back to the normal view: default turn (the nearest way round), tilt and zoom. */
+    resetView() {
+        this.resetting = true;
+        this.yaw = YAW + angleDiff(this.yaw, YAW);
+    }
     zoom(k: number) {
+        if (k !== 1) this.resetting = false;
         this.dist = clamp(this.dist * k, DIST_MIN, DIST_MAX);
     }
     focus(x: number, y: number) {
@@ -290,12 +313,20 @@ export class View {
         if (attract) {
             this.yaw += dt * 0.07;
             this.dist += (46 - this.dist) * Math.min(1, dt);
+            this.pitch += (PITCH - this.pitch) * Math.min(1, dt);
             this.target.lerp(this.v.set(0, 0, 0), Math.min(1, dt * 0.5));
+        } else if (this.resetting) {
+            const k = 1 - Math.exp(-dt * 5);
+            this.yaw += (YAW - this.yaw) * k;
+            this.pitch += (PITCH - this.pitch) * k;
+            this.dist += (DIST - this.dist) * k;
+            if (Math.abs(YAW - this.yaw) + Math.abs(PITCH - this.pitch) + Math.abs(DIST - this.dist) < 1e-3)
+                this.resetting = false;
         }
         // The subtle sway: the god's view breathes a little, so the terraces always read in 3D.
         const sway = REDUCED_MOTION ? 0 : 1;
         const yaw = this.yaw + Math.sin(t * 0.13) * 0.05 * sway;
-        const pitch = PITCH + Math.sin(t * 0.09) * 0.035 * sway;
+        const pitch = this.pitch + Math.sin(t * 0.09) * 0.035 * sway;
         const ty = this.world ? this.groundAt(this.target.x, this.target.z) : 0;
         const tx = this.target.x,
             tz = this.target.z;
@@ -310,6 +341,11 @@ export class View {
             this.camera.position.x += (Math.random() - 0.5) * a;
             this.camera.position.y += (Math.random() - 0.5) * a;
             this.shakeAmt *= Math.exp(-dt * 3);
+        }
+        // Low tilts over high hills: never let the camera sink into the land beneath it.
+        if (this.world) {
+            const cp = this.camera.position;
+            cp.y = Math.max(cp.y, this.groundAt(clamp(cp.x, -H0, H0 - 0.01), clamp(cp.z, -H0, H0 - 0.01)) + 1);
         }
         this.camera.lookAt(tx, ty, tz);
     }

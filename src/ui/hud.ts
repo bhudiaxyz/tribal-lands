@@ -8,7 +8,8 @@
  *
  * Operations
  *   - buildToolbar(onPower, onBehaviour): the eight power buttons (pixel-art icons from ICONS,
- *     cost, key number) and the three behaviour buttons.
+ *     cost, key number), the three behaviour buttons, and the view buttons' icons (#view-ctl:
+ *     turn, tilt, zoom, reset; player/input.ts wires them).
  *   - drawHud(game, selected, info): writes each field only when its text changed (identical DOM
  *     writes still cost a style recalculation every frame on phones). Unaffordable powers dim.
  *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
@@ -52,6 +53,13 @@ export const ICONS: Record<string, string[]> = {
     volcano: ["..+.+...", "...+....", "..+++...", "..###...", ".#####..", ".##+##..", "###+###.", "#######."],
     flood: ["........", "+.+.+.+.", ".+.+.+.+", "........", "#.#.#.#.", ".#.#.#.#", "........", "########"],
     hero: [".....++.", "....+++.", "...+++..", "..+++...", "#+++....", ".##.....", "#.##....", "....#..."],
+    left: ["..##....", ".##.....", "########", ".##....#", "..##...#", "......#.", "....##..", "........"],
+    right: ["....##..", ".....##.", "########", "#....##.", "#...##..", ".#......", "..##....", "........"],
+    up: ["...##...", "..####..", ".##++##.", "##.++.##", "...++...", "...++...", "...++...", "........"],
+    down: ["...++...", "...++...", "...++...", "##.++.##", ".##++##.", "..####..", "...##...", "........"],
+    in: ["..###...", ".#...#..", "#..+..#.", "#.+++.#.", "#..+..#.", ".#...#..", "..###.#.", "......##"],
+    out: ["..###...", ".#...#..", "#.....#.", "#.+++.#.", "#.....#.", ".#...#..", "..###.#.", "......##"],
+    reset: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.++.#.", ".#.++.#.", ".######."],
     settle: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.##.#.", ".#.##.#.", ".######."],
     gather: ["#......#", ".#....#.", "..#++#..", "...++...", "...++...", "..#++#..", ".#....#.", "#......#"],
     fight: ["#......#", ".#....#.", "..#..#..", "...##...", "...##...", "..#..#..", "+#....#+", "+......+"],
@@ -64,6 +72,8 @@ export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: stri
 ];
 
 export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Behaviour) => void) {
+    for (const b of document.querySelectorAll<HTMLElement>("#view-ctl [data-view]"))
+        b.innerHTML = pixelIcon(ICONS[b.dataset.view!]);
     const host = $("tb-powers");
     host.replaceChildren(
         ...POWERS.map((p, i) => {
