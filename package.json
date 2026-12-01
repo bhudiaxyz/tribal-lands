@@ -1,7 +1,7 @@
 {
     "name": "tribal-lands",
     "version": "1.0.0",
-    "description": "A browser clone of the classic Populous: shape the land, grow your tribe, wield divine powers, conquer your rivals.",
+    "description": "A browser clone of the classic Populous: shape the land, guide your people, conquer rival gods.",
     "license": "MIT",
     "private": true,
     "type": "module",
