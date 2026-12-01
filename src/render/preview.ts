@@ -8,7 +8,8 @@
  * Operations
  *   - animatePreviews(root): animates every canvas[data-preview] under root with ONE small
  *     WebGL renderer. Ids: "w0".."w6" walker kinds, "shaman", "b:<model>" buildings
- *     (render/buildings.ts BUILDING_MODELS), "totem", "n:<biome>:<trees|flora|rocks>:<i>" nature.
+ *     (render/buildings.ts BUILDING_MODELS), "totem", "wonder", "banner",
+ *     "n:<biome>:<trees|flora|rocks>:<i>" nature, "f:<biome>:<i>" food.
  *     Each frame reads the canvas's current data-preview (a carousel just changes the attribute), poses / turns the model (walkers cycle walk, fight, idle and cheer every
  *     2.5 s; the shaman dances), renders, and copies the image into the canvas.
  *     Returns stop(), which ends the loop and frees the renderer and its context.
@@ -18,14 +19,16 @@
  *     (that would also evict them from the main renderer); it only drops this renderer.
  *   - No spare WebGL context: the canvas stays blank and the text still describes the model.
  *
- * See also: render/characters.ts, render/buildings.ts, render/nature.ts, ui/menu.ts (carousels).
+ * See also: render/characters.ts, render/buildings.ts, render/nature.ts, render/food.ts,
+ * ui/menu.ts (carousels).
  */
 import * as THREE from "three";
 import { BIOME_PALETTES } from "../core/palette";
 import { SHAMAN, walkerModel, type Character, type Mode } from "./characters";
 import { GLOW, SOLID, type Geo } from "./voxel";
 import type { Biome } from "../core/world";
-import { buildingGeo, totemGeo, type BuildingModel } from "./buildings";
+import { bannerGeo, buildingGeo, totemGeo, WONDER_STAGES, wonderGeo, type BuildingModel } from "./buildings";
+import { foodGeos } from "./food";
 import { natureGeos, type NatureGeos } from "./nature";
 
 const SIZE = 192;
@@ -44,6 +47,12 @@ function make(id: string): { c: Character; scale: number; mode: Mode } {
     if (id.startsWith("b:"))
         return { c: still(buildingGeo(id.slice(2) as BuildingModel, 0)), scale: 1.9, mode: "idle" };
     if (id === "totem") return { c: still(totemGeo(0)), scale: 1.2, mode: "idle" };
+    if (id === "wonder") return { c: still(wonderGeo(0, WONDER_STAGES - 1)), scale: 0.55, mode: "idle" };
+    if (id === "banner") return { c: still(bannerGeo(0)), scale: 1.3, mode: "idle" };
+    if (id.startsWith("f:")) {
+        const [, biome, i] = id.split(":") as [string, Biome, string];
+        return { c: still(foodGeos(biome)[+i]), scale: 3.4, mode: "idle" };
+    }
     // "n:<biome>:<trees|flora|rocks>:<i>"
     const [, biome, group, i] = id.split(":") as [string, Biome, keyof NatureGeos, string];
     const g = natureGeos(biome, BIOME_PALETTES[biome].rock)[group][+i];

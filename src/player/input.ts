@@ -11,10 +11,11 @@
  *       Mouse: hover moves the cursor; left click casts the selected power, right click casts
  *       its alternative (lower for raise, and back); drag pans; right- (or middle-) drag turns
  *       sideways and tilts up / down; wheel zooms.
- *       Touch: tap casts, long-press casts the alternative; one-finger drag pans; two fingers
+ *       Touch: tap casts, long-press casts the alternative; one-finger drag pans (with Flatten
+ *       selected it sculpts instead, as does a left-button drag on desktop: dragCasts / drag); two fingers
  *       pinch to zoom, twist to turn, and slide up / down to tilt. The #t-stick joystick pans.
  *       Keys: WASD / arrows pan, Q E turn, R V (or PgUp PgDn) tilt, Z X (or + −) zoom, 0 / Home
- *       resets the view, 1-8 pick a power, Space casts at the screen centre, Shift + Space the
+ *       resets the view, 1-9 and J K L pick a power (POWERS[].key), O cycles the overlay, Space casts at the screen centre, Shift + Space the
  *       alternative, F G H settle / gather / fight.
  *       Gamepad: left stick pans, right stick turns and tilts, triggers zoom, R3 resets the view,
  *       A casts at the centre, B the alternative, LB / RB cycle powers, X / Y cycle behaviour,
@@ -32,6 +33,7 @@
  * See also: main.ts (commands, pause), render/view.ts (camera, pick), index.html (#touch).
  */
 import nipplejs from "nipplejs";
+import { POWERS } from "../core/game";
 
 export const isTouch = matchMedia("(pointer: coarse)").matches;
 
@@ -48,6 +50,13 @@ export interface Handlers {
     zoom(k: number): void;
     resetView(): void;
     power(i: number | "next" | "prev"): void;
+    /** Cycle the planning overlay. */
+    overlay(): void;
+    /** Does a drag cast the selected power along its path (the Flatten brush) instead of panning? */
+    dragCasts(): boolean;
+    /** A sculpting drag passed over a screen point; dragEnd() when it lifts. */
+    drag(x: number, y: number): void;
+    dragEnd(): void;
     behaviour(b: "settle" | "gather" | "fight" | "next"): void;
 }
 
@@ -66,13 +75,17 @@ const KEY_HELP = [
     ["R V · PgUp PgDn", "Tilt the view"],
     ["0 · Home", "Reset the view"],
     ["Wheel · Z X", "Zoom"],
-    ["1 - 8", "Pick a power"],
+    ["1 - 9 · J K L", "Pick a power"],
+    ["Drag (Flatten)", "Sculpt: flatten the land along the drag"],
+    ["O", "Planning overlay: flat land · reach · territory"],
     ["F G H", "Settle · Gather · Fight"],
     ["Space", "Use the power at the centre"],
     ["Esc · M", "Pause · Sound"],
 ];
 const TOUCH_HELP = [
     ["Tap", "Use the selected power"],
+    ["Swipe (Flatten)", "Sculpt: flatten the land along your finger"],
+    ["Overlay button", "Flat land · reach · territory"],
     ["Long-press", "Lower (or raise) instead"],
     ["Drag · stick", "Look around the land"],
     ["Pinch · twist", "Zoom · turn the view"],
@@ -127,8 +140,11 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
             e.preventDefault();
         }
         if (e.repeat) return;
-        const digit = /^Digit([1-8])$/.exec(e.code);
-        if (digit) h.power(+digit[1] - 1);
+        // Power keys: each power's key (core/game.ts POWERS: 1-9, then J K L).
+        const key = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] ?? /^Key([A-Z])$/.exec(e.code)?.[1];
+        const pi = key ? POWERS.findIndex((p) => p.key === key) : -1;
+        if (pi >= 0) h.power(pi);
+        if (e.code === "KeyO") h.overlay();
         if (e.code === "Space") (e.preventDefault(), h.castCentre(e.shiftKey));
         if (e.code === "KeyF") h.behaviour("settle");
         if (e.code === "KeyG") h.behaviour("gather");
@@ -140,6 +156,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
     // Pointers: one = tap / drag, two = pinch and twist.
     const pts = new Map<number, { x: number; y: number; sx: number; sy: number; button: number }>();
     let moved = false,
+        sculpting = false,
         pinch = 0,
         angle = 0,
         longTimer = 0,
@@ -169,6 +186,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
                 }, LONG_PRESS_MS);
         } else if (pts.size === 2) {
             moved = true;
+            if (sculpting) ((sculpting = false), h.dragEnd());
             const t = two();
             pinch = t.d;
             angle = t.a;
@@ -196,8 +214,10 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         }
         p.x = e.clientX;
         p.y = e.clientY;
-        if (!moved && Math.hypot(p.x - p.sx, p.y - p.sy) > DRAG_PX) moved = true;
+        if (!moved && Math.hypot(p.x - p.sx, p.y - p.sy) > DRAG_PX)
+            ((moved = true), (sculpting = p.button === 0 && h.dragCasts()));
         if (!moved) return;
+        if (sculpting) return h.drag(e.clientX, e.clientY);
         if (p.button === 2 || p.button === 1) (h.turn(-dx * 0.008), h.tilt(dy * 0.006));
         else h.pan(-dx * 0.05, dy * 0.05);
     });
@@ -206,6 +226,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         if (!p) return;
         pts.delete(e.pointerId);
         clearTimeout(longTimer);
+        if (sculpting) ((sculpting = false), h.dragEnd());
         if (!moved && !longFired && pts.size === 0 && e.type === "pointerup")
             h.cast(e.clientX, e.clientY, p.button === 2 || e.shiftKey);
         if (pts.size < 2) pinch = 0;
@@ -227,9 +248,10 @@ function setupViewButtons() {
     for (const b of document.querySelectorAll<HTMLButtonElement>("#view-ctl [data-view]")) {
         const v = b.dataset.view!;
         const release = () => (viewHeld.delete(v), b.classList.remove("on"));
+        const toggle = v === "reset" || v === "overlay";
         b.addEventListener("pointerdown", (e) => {
             e.preventDefault();
-            if (v === "reset") return;
+            if (toggle) return;
             b.setPointerCapture(e.pointerId);
             viewHeld.add(v);
             b.classList.add("on");
@@ -239,6 +261,7 @@ function setupViewButtons() {
         b.addEventListener("lostpointercapture", release);
         b.addEventListener("click", (e) => {
             if (v === "reset") return h.resetView();
+            if (v === "overlay") return h.overlay();
             if (e.detail !== 0) return; // pointer clicks were handled as holds
             if (v === "left" || v === "right") h.turn(v === "left" ? 0.4 : -0.4);
             else if (v === "up" || v === "down") h.tilt(v === "up" ? 0.15 : -0.15);

@@ -1,6 +1,6 @@
 /**
  * Buildings — every settlement model: six levels, their cosmetic variants, the specialist
- * buildings, and the tribe's totem.
+ * buildings, the tribe's totem and war banner, the Wonder, and the god's hand.
  *
  * Purpose
  *   Box lists in macro voxels (BV, twelve per cell), meshed once per (model, tribe) into shared
@@ -13,8 +13,11 @@
  *     granary, tower (watchtower).
  *   - buildingModel(b): which model a building shows: its role's once it has one (roleOf), else
  *     its level's, about 40% of tents and huts showing their variant (fixed per cell).
- *   - buildingGeo(model, tribe): roofs, banners and flags in the tribe's colours. Cached.
- *   - totemGeo(tribe): the carved totem pole with its sun disc.
+ *   - buildingGeo(model, tribe, era): roofs, banners and flags in the tribe's colours; walls,
+ *     roofs and metal in the era's materials. Cached.
+ *   - totemGeo(tribe, mood): the carved totem pole; its sun disc shows the tribe's alignment.
+ *   - bannerGeo(tribe): the war banner. wonderGeo(tribe, stage): a Wonder in WONDER_STAGES
+ *     construction stages. handGeo(fist): the god's hand cursor, open or clenched.
  *
  * Highlights
  *   - Footprints stay inside the cell's 12 × 12 voxels; +x is the front (doors face it).
@@ -28,6 +31,7 @@ import { shadeHex as shade, TRIBES } from "../core/palette";
 import {
     DARKWOOD,
     DOOR,
+    forEra,
     gable,
     geo,
     GOLD,
@@ -267,38 +271,151 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
 }
 
 const buildingCache = new Map<string, Geo>();
-export function buildingGeo(model: BuildingModel, tribe: number): Geo {
-    const k = `${model}/${tribe}`;
+/** A building in the tribe's colours and the era's materials (render/voxel.ts forEra). Cached. */
+export function buildingGeo(model: BuildingModel, tribe: number, era = 0): Geo {
+    const k = `${model}/${tribe}/${era}`;
     let g = buildingCache.get(k);
     if (!g) {
         const { primary: p, accent: a } = TRIBES[tribe];
         const level = LEVEL_MODELS.indexOf(model);
-        buildingCache.set(k, (g = geo(level >= 0 ? levelBoxes(level, p, a) : specialBoxes(model, p, a))));
+        const boxes = level >= 0 ? levelBoxes(level, p, a) : specialBoxes(model, p, a);
+        buildingCache.set(k, (g = geo(forEra(boxes, era))));
     }
     return g;
 }
 
 // ---- Totem ---------------------------------------------------------------------------------------
 
-const totemCache = new Map<number, Geo>();
-export function totemGeo(tribe: number): Geo {
-    let g = totemCache.get(tribe);
+/** The totem's sun disc by alignment mood: 0 neutral gold, 1 benevolent white-gold, 2 wrathful red. */
+const SUN = [
+    [0xf2c23a, 0xffe080],
+    [0xfff4c0, 0xffffff],
+    [0xc0201a, 0xff5030],
+];
+const totemCache = new Map<string, Geo>();
+/** The carved totem pole; its sun disc shows the tribe's alignment (mood, see SUN). */
+export function totemGeo(tribe: number, mood = 0): Geo {
+    const k = `${tribe}/${mood}`;
+    let g = totemCache.get(k);
     if (!g) {
         const { primary: p, accent: a } = TRIBES[tribe];
+        const [disc, crown] = SUN[mood];
         g = geo([
             [4, 0, 4, 4, 1, 4, STONE],
             [5, 1, 5, 2, 15, 2, WOOD],
             [4, 2, 4, 4, 3, 4, shade(p, 0.9)],
-            [8, 3, 5, 1, 1, 1, 0xfff0c0, 2],
-            [8, 3, 6, 1, 1, 1, 0xfff0c0, 2],
+            [8, 3, 5, 1, 1, 1, mood === 2 ? 0xff4020 : 0xfff0c0, 2],
+            [8, 3, 6, 1, 1, 1, mood === 2 ? 0xff4020 : 0xfff0c0, 2],
             [4, 6, 4, 4, 3, 4, 0x9a6a3a],
             [8, 7, 5, 1, 1, 2, a],
             [1, 10, 5, 10, 1, 2, p],
             [2, 11, 5, 8, 1, 2, a],
-            [4, 12, 5, 4, 4, 2, 0xf2c23a, 1.6],
-            [5, 16, 5, 2, 1, 2, 0xffe080, 2.2],
+            [4, 12, 5, 4, 4, 2, disc, mood === 1 ? 2.2 : 1.6],
+            [5, 16, 5, 2, 1, 2, crown, 2.2],
         ]);
-        totemCache.set(tribe, g);
+        totemCache.set(k, g);
     }
     return g;
+}
+
+// ---- War banner ----------------------------------------------------------------------------------
+
+const bannerCache = new Map<number, Geo>();
+/** A tall war banner on a pole: the tribe's colours, a gold finial, a stone foot. */
+export function bannerGeo(tribe: number): Geo {
+    let g = bannerCache.get(tribe);
+    if (!g) {
+        const { primary: p, accent: a } = TRIBES[tribe];
+        g = geo([
+            [5, 0, 5, 2, 1, 2, STONE],
+            [6, 1, 6, 1, 18, 1, DARKWOOD],
+            [7, 11, 6, 5, 7, 1, p],
+            [7, 13, 6, 5, 1, 1, a],
+            [8, 14, 6, 3, 2, 1, a],
+            [7, 10, 6, 1, 1, 1, p],
+            [11, 10, 6, 1, 1, 1, p],
+            [6, 19, 6, 1, 1, 1, GOLD, 1.8],
+        ]);
+        bannerCache.set(tribe, g);
+    }
+    return g;
+}
+
+// ---- Wonder --------------------------------------------------------------------------------------
+
+/** Construction stages a wonder shows (0 = just founded, 4 = all but the capstone, 5 = complete). */
+export const WONDER_STAGES = 6;
+const wonderCache = new Map<string, Geo>();
+/**
+ * A wonder: a stepped ziggurat filling its 3 × 3 site (36 × 36 macro voxels), rising tier by tier
+ * with timber scaffolding round the tier being built, crowned by a golden shrine and a flame.
+ */
+export function wonderGeo(tribe: number, stage: number): Geo {
+    const k = `${tribe}/${stage}`;
+    let g = wonderCache.get(k);
+    if (!g) {
+        const { primary: p, accent: a } = TRIBES[tribe];
+        const boxes: Box[] = [];
+        const tiers: [number, number, number][] = [
+            [1, 34, 5],
+            [5, 26, 5],
+            [9, 18, 5],
+            [13, 10, 5],
+        ];
+        tiers.forEach(([o, w, h], i) => {
+            const y = i * 5;
+            if (i <= stage - 1 || stage >= 5) {
+                boxes.push([o, y, o, w, h, w, i % 2 ? shade(STONE, 1.06) : STONE]);
+                boxes.push([o, y + h - 1, o, w, 1, w, shade(STONE, 0.82)]);
+                // A stair up the front, and banners on the corners.
+                boxes.push([o + w - 1, y, 16, 1, h, 4, shade(STONE, 0.9)]);
+                boxes.push([o, y + 1, o, 1, 3, 1, p], [o, y + 1, o + w - 1, 1, 3, 1, a]);
+            } else if (i === stage) {
+                // Scaffolding round the tier being built.
+                for (const [sx, sz] of [
+                    [o, o],
+                    [o + w - 1, o],
+                    [o, o + w - 1],
+                    [o + w - 1, o + w - 1],
+                ])
+                    boxes.push([sx, y, sz, 1, h + 2, 1, WOOD]);
+                boxes.push([o, y + 2, o, w, 1, 1, DARKWOOD], [o, y + 2, o + w - 1, w, 1, 1, DARKWOOD]);
+                boxes.push([o + 2, y, o + 2, w - 4, 2, w - 4, shade(STONE, 0.95)]);
+            }
+        });
+        if (stage >= 5) {
+            boxes.push(...pyramid(14, 20, 14, 8, 3, GOLD, shade(GOLD, 0.85)));
+            boxes.push([17, 23, 17, 2, 2, 2, 0xffd060, 2.6]);
+        }
+        g = geo(boxes, 18, 18);
+        wonderCache.set(k, g);
+    }
+    return g;
+}
+
+// ---- Hand of god (the cursor) --------------------------------------------------------------------
+
+/**
+ * The god's hand, palm down: open (hovering) or clenched (sculpting, striking). Pale gold flesh
+ * with a glowing rim on the knuckles and fingertips.
+ */
+export function handGeo(fist: boolean): Geo {
+    const skin = 0xf2d6a0,
+        rim = 0xffe8a0;
+    const boxes: Box[] = [
+        [3, 4, 3, 6, 2, 6, skin],
+        [4, 6, 4, 4, 3, 4, shade(skin, 0.92)],
+        [5, 9, 5, 2, 3, 2, 0xd8c090],
+    ];
+    if (fist) {
+        boxes.push([3, 2, 3, 6, 2, 6, shade(skin, 0.95)], [3, 2, 9, 6, 1, 1, rim, 1.6]);
+        boxes.push([1, 3, 4, 2, 2, 3, skin], [1, 2, 4, 1, 1, 1, rim, 1.6]);
+    } else {
+        // Four fingers reaching down and forward, and a thumb out to the side.
+        for (const z of [3, 5, 7])
+            boxes.push([3, 1, z, 1, 3, 1, skin], [3, 0, z, 1, 1, 1, rim, 1.6], [8, 1, z, 1, 3, 1, skin]);
+        boxes.push([9, 0, 4, 1, 1, 1, rim, 1.6]);
+        boxes.push([1, 3, 8, 2, 1, 2, skin], [0, 3, 9, 1, 1, 1, rim, 1.6]);
+    }
+    return geo(boxes);
 }

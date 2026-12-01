@@ -10,7 +10,8 @@
  * Operations
  *   - makeWorld(n): fbm value noise shaped into an island, sea level chosen as a quantile so
  *     every world is 45-65% land, relaxed to the one-step rule, then trees, rocks and undergrowth
- *     (DECO_FLORA, which never blocks building), two start
+ *     (DECO_FLORA) and food (DECO_FOOD: mushrooms, berries, herbs), neither of which ever blocks
+ *     building, two start
  *     points far apart (player west, rival east), a biome (meadow, dunes, frost, ember in turn)
  *     and a name (worldName).
  *   - raise / lower(w, x, y, changed): one level up / down, then spread outward so no
@@ -26,6 +27,7 @@
  * See also: core/game.ts (buildings, walkers, powers), render/view.ts (terrain mesh);
  * CONTRIBUTING.md "4. Worlds" and "5. Terraforming".
  */
+import { difficulty } from "./difficulty";
 import { fbm, noise2, rng } from "./random";
 
 export const N = 48;
@@ -37,9 +39,11 @@ export const DECO_NONE = 0,
     DECO_ROCK = 2,
     DECO_SWAMP = 3,
     /** Undergrowth: flowers, ferns, shrubs. Decoration only: it never blocks building. */
-    DECO_FLORA = 4;
+    DECO_FLORA = 4,
+    /** Food: mushrooms, berries, herbs. Never blocks building; feeds settlements nearby (core/game.ts). */
+    DECO_FOOD = 5;
 /** Decor a settlement may stand on (or count as flat, free land). */
-export const openDeco = (d: number) => d === DECO_NONE || d === DECO_FLORA;
+export const openDeco = (d: number) => d === DECO_NONE || d === DECO_FLORA || d === DECO_FOOD;
 
 export type Biome = "meadow" | "dunes" | "frost" | "ember";
 export const BIOMES: Biome[] = ["meadow", "dunes", "frost", "ember"];
@@ -128,7 +132,8 @@ export function makeWorld(n: number): World {
         }
     // Sea level as a quantile: every world gets the same rough share of land.
     const sorted = Float32Array.from(e).sort();
-    const q = sorted[Math.floor(N * N * (0.38 + r() * 0.17))];
+    // The band sets how much of the island lies under the sea, ± a little per world.
+    const q = sorted[Math.floor(N * N * Math.min(0.62, difficulty(n).sea + (r() - 0.5) * 0.06))];
     const top = sorted[N * N - 1];
     const h = new Uint8Array(N * N);
     for (let i = 0; i < N * N; i++) {
@@ -153,6 +158,7 @@ export function makeWorld(n: number): World {
     };
     const trees = { meadow: 0.55, dunes: 0.12, frost: 0.35, ember: 0.18 }[biome];
     const flora = { meadow: 0.3, dunes: 0.1, frost: 0.14, ember: 0.12 }[biome];
+    const food = { meadow: 0.07, dunes: 0.035, frost: 0.045, ember: 0.035 }[biome];
     const rocks = { meadow: 0.025, dunes: 0.05, frost: 0.04, ember: 0.08 }[biome];
     const tn = noise2(seed ^ 0x5eed);
     for (let i = 0; i < N * N; i++) {
@@ -161,6 +167,7 @@ export function makeWorld(n: number): World {
             y = (i / N) | 0;
         if (h[i] >= 2 && tn(x / 5, y / 5) > 0.15 && r() < trees) w.deco[i] = DECO_TREE;
         else if (r() < rocks * (h[i] >= 5 ? 2.5 : 1)) w.deco[i] = DECO_ROCK;
+        else if (h[i] < MAX_H && r() < food) w.deco[i] = DECO_FOOD;
         else if (h[i] < MAX_H && r() < flora) w.deco[i] = DECO_FLORA;
     }
     w.starts = [startNear(w, 0.27, 0.32, r), startNear(w, 0.73, 0.68, r)];

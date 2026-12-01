@@ -1,7 +1,6 @@
 # Tribal Lands
 
-A browser clone of the classic Populous: shape the land, guide your people, conquer rival gods. 
-It's a homage to the classic god games of the 16-bit era, with its own voxel-based worlds, people and art.
+A browser clone of the classic Populous: shape the land, guide your people, conquer rival gods. It is a homage to the classic god games of the 16-bit era, however, with its own voxel-based worlds, people and art.
 
 You are the god of the **Dawn tribe**. Your followers wander a floating island looking for flat
 land to settle. Raise and lower the earth to give them room, and their tents grow into huts,
@@ -23,13 +22,21 @@ same on the far side of the island. Wipe them out to claim the world and move on
 - **Gamepad:** left stick looks around, right stick turns and tilts, triggers zoom, R3 resets the
   view, A / B cast, LB / RB pick a power, X / Y change behaviour, Start pauses.
 
+Level whole patches at once with **Flatten** (swipe to sculpt), plant a **war banner** to choose
+where your fighters gather, and check the **planning overlay** for flat land, your reach and each
+tribe's territory. Build near **food** (mushrooms, berries, herbs, and root crops like carrots,
+potatoes and turnips) and your settlements grow faster. As your tribe grows it advances from the
+Stone to the Bronze and Iron ages. Kind acts make you a benevolent god (faster growth, and small
+enemy villages may join you); cruel miracles make you wrathful (fiercer walkers, cheaper wrath).
+Win by conquest, or by completing a **Wonder**.
+
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a
 **watchtower** (a longer reach for your powers).
 
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
-wastes with their lava seas), each with its own trees, plants and stone, and every world's rival
-is a little sharper than the last. Its fighters find their way round water, and its god will
+wastes with their lava seas), each with its own trees, plants, food and stone. Worlds come in bands
+of ten, from Very easy to Godlike, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
 raise causeways to reach you.
 
 ## Run it
@@ -40,7 +47,8 @@ npm run dev      # http://localhost:5221/tribal-lands/
 npm run build    # production build in dist/
 ```
 
-Add `?tier=high|mobile-high|mid|low` to the URL to force a graphics quality tier.
+The game picks a graphics tier for your device, from high-end desktops down to phones seven or
+eight years old. Add `?tier=high|mobile-high|mid|low|very-low` to the URL to force one.
 
 
 ## License

@@ -12,13 +12,29 @@
  *     undergrowth (never blocks building), specialist roles, fighters' pathfinding round water.
  *   - Games: replays are deterministic; AI vs AI games grow both tribes; a strong rival beats an
  *     idle player on at least 6 of 8 worlds within 30 minutes.
- *   - Tiers: classifyGpu against real renderer strings.
+ *   - New systems: flatten, the war banner, adjacency, eras, wonders, alignment, blessing, food,
+ *     overlays (they match the rules), the difficulty curve.
+ *   - Tiers: classifyGpu against real renderer strings, including 2016-18 phones (very-low).
  *
  * See also: CONTRIBUTING.md "12. Checks and tooling".
  */
-import { capOf, Game, LEVELS, levelFor, roleFor, roleOf, ROLES, TICK } from "../src/core/game.ts";
+import {
+    capOf,
+    ERAS,
+    FOOD_GROWTH,
+    FOOD_MAX,
+    Game,
+    LEVELS,
+    levelFor,
+    powerInfo,
+    roleFor,
+    roleOf,
+    ROLES,
+    TICK,
+} from "../src/core/game.ts";
 import {
     DECO_FLORA,
+    DECO_FOOD,
     DECO_NONE,
     DECO_TREE,
     idx,
@@ -35,7 +51,8 @@ import {
     type World,
 } from "../src/core/world.ts";
 import { rng } from "../src/core/random.ts";
-import { classifyGpu } from "../src/render/tier.ts";
+import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
+import { bandName, difficulty, rivalUses } from "../src/core/difficulty.ts";
 
 let failed = 0;
 function ok(cond: unknown, msg: string) {
@@ -181,6 +198,185 @@ ok(levelFor(0) === 0 && levelFor(4) === 1 && levelFor(24) === 5 && levelFor(13) 
     ok(g.stuck[0] > 0, "no land route: the fighter reports it");
 }
 
+// ---- New systems ----
+/** A level, empty test world with no walkers: a sandbox for one rule at a time. */
+function sandbox(n = 0) {
+    const g = new Game(n);
+    g.world.h.fill(3);
+    g.world.deco.fill(0);
+    g.walkers = [];
+    return g;
+}
+const add = (g: Game, t: 0 | 1, x: number, y: number, str: number, kind = 0) => {
+    const w = (g as any).addWalker(t, x + 0.5, y + 0.5, str, kind);
+    w.age = -100; // never settles by itself
+    return w;
+};
+const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: string, pop = 10) => {
+    const b = { id: 1000 + x * 100 + y, tribe: t, i: idx(x, y), x, y, level, pop, role } as any;
+    g.at[b.i] = b;
+    g.buildings.push(b);
+    return b;
+};
+{
+    // Flatten levels the 3 × 3 to the centre's height, 1 mana a step.
+    const g = sandbox();
+    add(g, 0, 20, 20, 5);
+    for (const [dx, dy] of NEIGH8) g.world.h[idx(20 + dx, 20 + dy)] = dx > 0 ? 4 : 2;
+    relax(g.world.h);
+    g.tribes[0].mana = 100;
+    ok(g.cast(0, "flatten", 20, 20), "flatten casts");
+    ok(
+        NEIGH8.every(([dx, dy]) => g.world.h[idx(20 + dx, 20 + dy)] === 3),
+        "flatten levels the 3 × 3"
+    );
+    ok(g.tribes[0].mana < 100 && g.tribes[0].mana >= 100 - 30, `flatten costs per step (${100 - g.tribes[0].mana})`);
+    ok(oneStep(g.world), "flatten keeps the one-step rule");
+}
+{
+    // The war banner: fighters rally to it before seeking the enemy, then are free to fight.
+    const g = sandbox();
+    const a = add(g, 0, 10, 10, 20, 3);
+    add(g, 1, 10, 40, 5);
+    g.setBehaviour(0, "fight");
+    g.tribes[0].mana = 10;
+    ok(g.cast(0, "banner", 40, 10), "plant a banner");
+    for (let k = 0; k < 600 && a.rally < 0; k++) g.update(TICK);
+    ok(a.rally === idx(40, 10) && Math.hypot(a.x - 40.5, a.y - 10.5) < 4.5, "fighters rally at the banner first");
+    ok(g.cast(0, "banner", 40, 10) && g.tribes[0].banner === -1, "tapping the banner again lowers it");
+}
+{
+    // Adjacency: temples pray harder among homes, rival armouries cancel out, healers speed homes.
+    const g = sandbox();
+    const temple = put(g, 0, 20, 20, 3, "temple", 30);
+    put(g, 0, 22, 20, 3, "home");
+    put(g, 0, 20, 22, 3, "home");
+    const arm1 = put(g, 0, 30, 30, 3, "armoury"),
+        arm2 = put(g, 0, 32, 30, 3, "armoury");
+    put(g, 0, 10, 10, 3, "healer");
+    const tended = put(g, 0, 12, 10, 3, "home");
+    (g as any).neighbours();
+    ok(temple.adj === 2, `a temple counts its homes (${temple.adj})`);
+    ok(arm1.rival && arm2.rival, "two armouries close together quarrel");
+    ok(tended.healed, "a house of healing tends the homes around it");
+    const m0 = g.tribes[0].mana;
+    (g as any).count();
+    const withHomes = g.tribes[0].mana - m0;
+    temple.adj = 0;
+    const m1 = g.tribes[0].mana;
+    (g as any).count();
+    ok(withHomes > g.tribes[0].mana - m1, "homes around a temple raise mana");
+}
+{
+    // Eras rise with the peak population, never fall, and send stronger walkers out.
+    const g = sandbox();
+    add(g, 0, 5, 5, ERAS[1].pop + 10);
+    add(g, 1, 40, 40, 5);
+    (g as any).count();
+    ok(g.tribes[0].era === 1, "Bronze age at its population");
+    g.walkers[0].str = 1;
+    (g as any).count();
+    ok(g.tribes[0].era === 1, "eras never fall back");
+}
+{
+    // A wonder: founded on level 3 × 3 ground, built by gathering walkers, wins the world.
+    const g = sandbox();
+    add(g, 1, 40, 40, 5);
+    for (let k = 0; k < 6; k++) add(g, 0, 18 + k, 22, 150);
+    g.tribes[0].mana = 300;
+    ok(g.cast(0, "wonder", 20, 20), "found a wonder");
+    ok(!g.canBuild(idx(20, 20)) && g.castBlock(0, "wonder", 25, 25) !== "", "one wonder, and no building on it");
+    g.setBehaviour(0, "gather");
+    for (let k = 0; k < 4000 && g.phase === "play"; k++) g.update(TICK);
+    ok(
+        g.phase === "won" && g.victory === "wonder",
+        `a complete wonder wins (${g.phase}, ${g.tribes[0].wonder?.progress})`
+    );
+    const h = sandbox();
+    add(h, 0, 20, 21, 5);
+    add(h, 1, 40, 40, 5);
+    h.tribes[0].mana = 300;
+    h.cast(0, "wonder", 20, 20);
+    h.cast(0, "raise", 21, 21);
+    ok(!h.tribes[0].wonder, "moving the ground under a wonder brings it down");
+}
+{
+    // Alignment: cruel miracles make a god wrathful (cheaper wrath, fiercer walkers); kind ones benevolent.
+    const g = sandbox();
+    add(g, 0, 20, 20, 5);
+    add(g, 1, 40, 40, 5);
+    g.tribes[0].align = -0.5;
+    ok(
+        g.costOf(0, "quake") < powerInfo("quake").cost && g.costOf(0, "raise") === 1,
+        "wrath discounts warlike miracles only"
+    );
+    g.tribes[0].align = 0;
+    g.tribes[0].mana = 500;
+    g.cast(0, "quake", 30, 30);
+    ok(g.tribes[0].align < 0, "an earthquake is a cruel act");
+    g.cast(0, "blessing", 20, 20);
+    ok(g.tribes[0].align > -0.01, "a blessing is a kind act");
+}
+{
+    // Blessing doubles growth nearby for a while.
+    const g = sandbox();
+    const b = put(g, 0, 20, 20, 2, "home", 1);
+    const far = put(g, 0, 40, 40, 2, "home", 1);
+    add(g, 1, 5, 40, 5);
+    g.tribes[0].mana = 200;
+    g.cast(0, "blessing", 20, 20);
+    for (let k = 0; k < 20; k++) ((g as any).grow(b), (g as any).grow(far));
+    ok(b.pop - 1 > (far.pop - 1) * 1.8, "blessed settlements grow faster");
+}
+{
+    // Food: each patch within ADJ adds growth, up to FOOD_MAX.
+    const g = sandbox();
+    const fed = put(g, 0, 20, 20, 2, "home", 1);
+    const plain = put(g, 0, 40, 40, 2, "home", 1);
+    for (let k = 0; k < 8; k++) g.world.deco[idx(18 + k, 22)] = DECO_FOOD;
+    (g as any).neighbours();
+    ok(fed.food === FOOD_MAX && !plain.food, `food patches counted, capped (${fed.food})`);
+    for (let k = 0; k < 20; k++) ((g as any).grow(fed), (g as any).grow(plain));
+    ok(Math.abs(fed.pop - 1 - (plain.pop - 1) * (1 + FOOD_GROWTH * FOOD_MAX)) < 1e-6, "food speeds growth");
+    ok(g.canBuild(idx(25, 22)), "food never blocks building");
+    ok(makeWorld(0).deco.includes(DECO_FOOD), "worlds grow food");
+}
+{
+    // Overlays match the rules they show.
+    const g = new Game(4);
+    for (let k = 0; k < 600; k++) g.update(TICK);
+    const reach = g.influenceMap(0);
+    let agree = true;
+    for (let i = 0; i < N * N; i += 7) if (!!reach[i] !== g.inInfluence(0, i % N, (i / N) | 0)) agree = false;
+    ok(agree, "the reach overlay matches inInfluence");
+    const flat = g.flatMap();
+    ok(
+        flat.every((f, i) => f < 0 === !g.canBuild(i)),
+        "the flat-land overlay matches canBuild"
+    );
+    const terr = g.territoryMap();
+    ok(
+        g.buildings.every((b) => terr[b.i] === b.tribe),
+        "every settlement owns its own cell"
+    );
+}
+{
+    // Difficulty: bands of ten, Very easy to Godlike, never easing.
+    ok(bandName(0) === "Very easy" && bandName(95) === "Godlike", "band names");
+    let eases = false;
+    for (let n = 1; n < 120; n++) if (difficulty(n).skill < difficulty(n - 1).skill) eases = true;
+    ok(!eases, "the rival never gets weaker as worlds go on");
+    ok(difficulty(9).band === 1 && difficulty(10).band === 2, "a new band every ten worlds");
+    ok(
+        !rivalUses(0, "flood") && rivalUses(45, "flood") && !rivalUses(39, "wonder") && rivalUses(40, "wonder"),
+        "rival tools arrive band by band"
+    );
+    ok(
+        difficulty(0).mana[0] > difficulty(0).mana[1] && difficulty(99).mana[1] > difficulty(99).mana[0],
+        "starting mana favours the player early, the rival late"
+    );
+}
+
 // ---- Games ----
 function play(n: number, demo: boolean, seconds: number) {
     const g = new Game(n, { demo });
@@ -225,6 +421,20 @@ for (const n of [0, 1, 2, 3, 5, 8]) {
 ok(classifyGpu({ renderer: "ANGLE (NVIDIA GeForce RTX 3070)", mobile: false, cores: 16 }) === "high", "tier: RTX high");
 ok(classifyGpu({ renderer: "Adreno (TM) 740", mobile: true, cores: 8 }) === "mobile-high", "tier: Adreno 740");
 ok(classifyGpu({ renderer: "Google SwiftShader", mobile: false, cores: 8 }) === "low", "tier: SwiftShader low");
+// Devices seven or eight years old land on very-low (or low), never higher.
+for (const [renderer, cores, tier] of [
+    ["Adreno (TM) 530", 8, "very-low"], // Snapdragon 820, 2016
+    ["Adreno (TM) 540", 8, "very-low"], // Snapdragon 835, 2017
+    ["Mali-G71", 8, "very-low"], // Exynos 8890, 2016
+    ["Mali-G72", 8, "low"], // Exynos 9810, 2018
+    ["PowerVR Rogue GE8320", 8, "very-low"], // Helio budget phones
+    ["Adreno (TM) 618", 8, "low"],
+    ["Adreno (TM) 650", 8, "mid"],
+    ["Adreno (TM) 506", 4, "very-low"],
+] as const)
+    ok(classifyGpu({ renderer, mobile: true, cores }) === tier, `tier: ${renderer} → ${tier}`);
+ok(classifyGpu({ renderer: "Apple GPU", mobile: true, cores: 6, memGB: 2 }) === "mid", "tier: low-memory iPhone mid");
+ok(TIER_SETTINGS["very-low"].sub === 1 && TIER_SETTINGS["very-low"].maxFps === 30, "very-low: macro voxels, 30 fps");
 
 if (failed) {
     console.error(`${failed} check(s) failed`);

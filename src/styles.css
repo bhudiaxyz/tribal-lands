@@ -166,6 +166,48 @@ kbd {
     color: var(--ink-soft);
     min-width: 3ch;
 }
+.h-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--ink-soft);
+    margin-bottom: 2px;
+}
+#h-era {
+    font-weight: 600;
+    color: #7a4a10;
+}
+/* Alignment: a wrathful red → benevolent gold track with a marker. */
+.h-align {
+    position: relative;
+    flex: 0 0 64px;
+    height: 6px;
+    border: 1px solid #5a3a14;
+    background: linear-gradient(90deg, #b8281e, #8a7a6a 50%, #f4c430);
+}
+#h-align-mark {
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 4px;
+    height: 10px;
+    margin-left: -2px;
+    background: #2b1d0e;
+    transition: left 0.4s;
+}
+#h-align-mark[data-mood="kind"] {
+    background: #fff6c0;
+    box-shadow: 0 0 6px #ffe08a;
+}
+#h-align-mark[data-mood="wrath"] {
+    background: #ff4020;
+    box-shadow: 0 0 6px #ff4020;
+}
+#h-wonder {
+    color: #1f5f9a;
+    white-space: nowrap;
+}
 #h-mana {
     min-width: 3ch;
     font-weight: 600;
@@ -389,7 +431,7 @@ kbd {
         width: 40px;
     }
     #tb-powers {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(3, 1fr);
     }
     #tb-behave {
         flex-direction: column;
@@ -413,7 +455,7 @@ kbd {
         bottom: calc(var(--stick) + 22px + var(--safe-b));
     }
     .h-top {
-        right: calc(220px + env(safe-area-inset-right));
+        right: calc(240px + env(safe-area-inset-right));
     }
     .h-panel {
         min-width: 0;

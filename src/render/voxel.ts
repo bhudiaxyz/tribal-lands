@@ -17,6 +17,7 @@
  *   - partMesh(boxes, scale, offset): lit + glow meshes in a Group.
  *   - voxelHash(x, y, z): the stable lattice hash all jitter uses.
  *   - SOLID / GLOW: the two shared materials.
+ *   - setVoxelDetail(sub): the tier's micro voxels per macro voxel (render/tier.ts), before meshing.
  *   - Prop builders (buildings.ts, nature.ts, the cursor): BV, Geo, geo(boxes), pyramid / gable /
  *     ring shapes, and common colours (WOOD, STONE, DOOR, WINDOW, GOLD, STEEL …).
  *
@@ -32,8 +33,15 @@
  */
 import * as THREE from "three";
 
-/** Micro voxels per macro voxel along each axis. */
-export const SUB = 3;
+/**
+ * Micro voxels per macro voxel along each axis: 3 on capable tiers, fewer on old devices
+ * (render/tier.ts; 1 = macro voxels only). Set once at boot, before anything is meshed, because
+ * every model's geometry is cached.
+ */
+export let SUB = 3;
+export function setVoxelDetail(sub: number) {
+    SUB = Math.max(1, Math.round(sub));
+}
 
 /** [x, y, z, w, h, d, colour, glow?] in voxels. */
 export type Box = [number, number, number, number, number, number, number, number?];
@@ -191,3 +199,30 @@ export const WOOD = 0x7a4e2a,
     WINDOW = 0xffd88a,
     GOLD = 0xf2c23a,
     STEEL = 0x9aa2ae;
+
+// ---- Eras ----------------------------------------------------------------------------------------
+
+/**
+ * Era palettes (core/game.ts ERAS): the same models, made of each age's materials. Stone age:
+ * flint for metal, rough stone; Bronze age: bronze, dressed sandstone, terracotta tiles; Iron
+ * age: steel, blue-grey granite, slate.
+ */
+const ERA_MAPS: Record<number, number>[] = [
+    { [STEEL]: 0x7a7a82, [STONE]: 0x8a8478, 0xd8dce4: 0x8a8a92, 0x5a6270: 0x6a5a48, 0x4a525e: 0x5a4a3a },
+    {
+        [STEEL]: 0xc8863a,
+        [STONE]: 0xc0ae8c,
+        0xd8dce4: 0xd8a050,
+        0xd8b050: 0xb8583a,
+        0xc09840: 0xa04a30,
+        0x5a6270: 0xa8603a,
+        0x4a525e: 0x8a4a2a,
+    },
+    { [STONE]: 0x8a8e98, 0xd8b050: 0x5a6070, 0xc09840: 0x4a5060, 0xc8a878: 0xa89880 },
+];
+/** A box list in the materials of the given era. */
+export const forEra = (boxes: Box[], era: number): Box[] =>
+    boxes.map((b): Box => {
+        const c = ERA_MAPS[era]?.[b[6]];
+        return c === undefined ? b : [b[0], b[1], b[2], b[3], b[4], b[5], c, b[7]];
+    });

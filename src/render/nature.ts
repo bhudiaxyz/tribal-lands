@@ -1,5 +1,5 @@
 /**
- * Nature — the voxel trees, undergrowth and boulders of each biome.
+ * Nature — the voxel trees, undergrowth and boulders of each biome (food: render/food.ts).
  *
  * Purpose
  *   Box lists in macro voxels (BV, twelve per cell), meshed once per biome into shared

@@ -14,14 +14,18 @@
  *     voxel-planet).
  *   - sync(game, dt, cursor, cursorOk, attract): builds the world on a new Game; rebuilds only dirty terrain chunks
  *     and the decor instances when World.version changes; poses buildings (instanced per level and
- *     tribe), walkers (rigged voxel models, interpolated between ticks; see syncWalkers), totems with their
- *     dancing shamans, the cursor (a glowing voxel rim); moves the camera; renders.
+ *     tribe and era, created on first use), walkers (rigged voxel models in their era's gear,
+ *     interpolated between ticks; see syncWalkers), totems with their dancing shamans (the sun
+ *     disc shows alignment), war banners, wonders by construction stage, the cursor (a glowing
+ *     voxel rim) and the god's hand above it, the planning overlay; moves the camera; renders.
  *   - Camera: pan(dx, dy) in screen-aligned ground units, rotate(da), tilt(da) (PITCH_MIN ..
  *     PITCH_MAX, from low across the land to nearly top-down), zoom(k), focus(x, y), and
  *     resetView(), which eases turn, tilt and zoom back to the defaults (the shortest way round).
  *     attract mode orbits slowly. shake(s) for earthquakes and volcanoes.
  *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1.
  *   - burst(x, y, color, n): chips at a cell position (main.ts, on game events).
+ *   - strike() / setFist(on): the hand-of-god cursor slams down on a cast, clenches while sculpting.
+ *   - setOverlay(colors): the planning overlay (main.ts builds the colours from the game's maps).
  *   - fall(id): the walker died (main.ts, on die / drown / sink), so its model topples and sinks.
  *   - warmup(), degrade() (Governor), resize().
  *
@@ -43,15 +47,16 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { HERO, type Game, type Walker } from "../core/game";
+import { ALIGN_ON, HERO, WONDER_GOAL, type Game, type Walker } from "../core/game";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
-import { DECO_FLORA, DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
+import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
 import { Effects } from "../fx/effects";
 import { SHAMAN, walkerModel, type Character } from "./characters";
 import { BV, faceGeometry, GLOW, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
-import { BUILDING_MODELS, buildingGeo, buildingModel, totemGeo } from "./buildings";
+import { bannerGeo, buildingGeo, buildingModel, handGeo, totemGeo, WONDER_STAGES, wonderGeo } from "./buildings";
+import { foodGeos } from "./food";
 import { natureGeos } from "./nature";
 import {
     CHUNKS,
@@ -126,12 +131,29 @@ export class View {
     private deco: THREE.InstancedMesh[] = [];
     private decoStart: number[] = [];
     private decoParts: number[] = [];
-    /** Decor variety ranges in decoStart: trees, then rocks, then undergrowth. */
+    /** Decor variety ranges in decoStart: trees, then rocks, then undergrowth, then food. */
     private decoKinds = { trees: 0, rocks: 0, flora: 0 };
-    /** Building meshes per model index * 2 + tribe (solid, then glow if any), and this frame's counts. */
-    private buildings: THREE.InstancedMesh[][] = [];
-    private buildCounts = new Int32Array(BUILDING_MODELS.length * 2);
-    private modelIndex = new Map<string, number>(BUILDING_MODELS.map((m, i) => [m, i]));
+    /**
+     * Building meshes per "model/tribe/era" (solid, then glow if any), created the first time a
+     * building needs them, and this frame's instance counts.
+     */
+    private buildings = new Map<string, THREE.InstancedMesh[]>();
+    private buildCounts = new Map<string, number>();
+    /** Per tribe: the war banner, the wonder (and its shown stage), the totem's shown mood. */
+    private banners: THREE.Group[] = [];
+    private wonders: { group: THREE.Group; stage: number }[] = [];
+    private moods = [-1, -1];
+    /** The hand-of-god cursor: open and clenched meshes, its eased height and its strike timer. */
+    private hand = new THREE.Group();
+    private handOpen = new THREE.Group();
+    private handFist = new THREE.Group();
+    private handY = 0;
+    private handHit = 0;
+    private fist = false;
+    /** Planning overlay: one micro-voxel tile per cell, tinted per cell; null mode = hidden. */
+    private overlay!: THREE.InstancedMesh;
+    private overlayColors: Float32Array | null = null;
+    private overlayDirty = true;
     private walkers = new Map<number, WalkerView>();
     /** Models leaving the scene: fallen ones topple and sink, the rest shrink away. */
     private dying: { c: Character; t: number; fell: boolean }[] = [];
@@ -194,8 +216,8 @@ export class View {
         this.scene.add(this.hemi, this.sun, this.sun.target, this.land);
         this.scene.fog = new THREE.Fog(0xffffff, 80, 190);
         this.effects = new Effects(this.scene, ts.particles);
-        this.clouds = createClouds(this.scene, Math.round(ts.particles / 20), 7, 0.24, -30);
-        this.birds = createBirds(this.scene, ts.particles >= 400 ? 9 : 6, 3, 0.13);
+        this.clouds = createClouds(this.scene, ts.clouds, 7, 0.24, -30);
+        this.birds = createBirds(this.scene, ts.birds, 3, 0.13);
         this.waterTex = waterTexture(false);
         this.lavaTex = waterTexture(true);
 
@@ -205,6 +227,19 @@ export class View {
         );
         this.cursor.renderOrder = 5;
         this.scene.add(this.cursor);
+        for (const [grp, fist] of [
+            [this.handOpen, false],
+            [this.handFist, true],
+        ] as const) {
+            const hg = handGeo(fist);
+            grp.add(new THREE.Mesh(hg.solid, SOLID));
+            if (hg.glow) grp.add(new THREE.Mesh(hg.glow, GLOW));
+            grp.scale.setScalar(1.4);
+            this.hand.add(grp);
+        }
+        this.handFist.visible = false;
+        this.hand.visible = false;
+        this.scene.add(this.hand);
 
         const ext = this.renderer.extensions;
         const hdrOk = ext.has("EXT_color_buffer_float") || ext.has("EXT_color_buffer_half_float");
@@ -393,6 +428,7 @@ export class View {
         // and the sky. Instanced and model geometry is shared from the model caches and stays.
         for (const o of [...this.land.children]) {
             this.land.remove(o);
+            if (o === this.overlay) this.overlay.geometry.dispose(); // the only instanced geometry owned per world
             if (o instanceof THREE.InstancedMesh) o.dispose();
             else if (o instanceof THREE.Mesh) o.geometry.dispose();
         }
@@ -454,7 +490,8 @@ export class View {
         this.decoParts = [];
         const nat = natureGeos(w.biome, p.rock);
         this.decoKinds = { trees: nat.trees.length, rocks: nat.rocks.length, flora: nat.flora.length };
-        for (const geo of [...nat.trees, ...nat.rocks, ...nat.flora]) {
+        // Food patches are their own models (render/food.ts), drawn with the decor.
+        for (const geo of [...nat.trees, ...nat.rocks, ...nat.flora, ...foodGeos(w.biome)]) {
             const ms = instanced(geo, DECO_CAP);
             this.decoStart.push(this.deco.length);
             this.decoParts.push(ms.length);
@@ -462,16 +499,24 @@ export class View {
         }
         for (const m of this.deco) this.land.add(m);
 
-        // Buildings: one InstancedMesh (+ glow) per model and tribe. They change every frame, so
-        // they skip frustum culling rather than recomputing bounds each frame.
-        this.buildings = [];
-        BUILDING_MODELS.forEach((model, mi) => {
-            for (let t = 0; t < 2; t++) {
-                const ms = instanced(buildingGeo(model, t), BUILD_CAP);
-                for (const m of ms) ((m.frustumCulled = false), this.land.add(m));
-                this.buildings[mi * 2 + t] = ms;
-            }
+        // Buildings are instanced per model, tribe and era as they first appear (see sync).
+        this.buildings.clear();
+        this.moods = [-1, -1];
+        this.banners = [0, 1].map((t) => {
+            const grp = propGroup(bannerGeo(t));
+            grp.visible = false;
+            this.land.add(grp);
+            return grp;
         });
+        this.wonders = [0, 1].map(() => {
+            const group = new THREE.Group();
+            group.visible = false;
+            this.land.add(group);
+            return { group, stage: -1 };
+        });
+        this.overlay = overlayMesh();
+        this.land.add(this.overlay);
+        this.overlayDirty = true;
 
         this.totems = [0, 1].map((t) => {
             const mesh = new THREE.Group();
@@ -498,9 +543,12 @@ export class View {
         const w = this.world!;
         const counts = new Array(this.deco.length).fill(0);
         const { trees, rocks, flora } = this.decoKinds;
+        const foods = this.decoStart.length - trees - rocks - flora;
         for (let i = 0; i < N * N; i++) {
             const d = w.deco[i];
-            if (d !== DECO_TREE && d !== DECO_ROCK && d !== DECO_FLORA) continue;
+            if (d !== DECO_TREE && d !== DECO_ROCK && d !== DECO_FLORA && d !== DECO_FOOD) continue;
+            // Old devices draw only part of the undergrowth (render/tier.ts flora).
+            if (d === DECO_FLORA && voxelHash(i, 11, 3) >= this.ts.flora) continue;
             const x = i % N,
                 y = (i / N) | 0;
             const hsh = voxelHash(x, 3, y);
@@ -509,7 +557,9 @@ export class View {
                     ? Math.floor(hsh * trees)
                     : d === DECO_ROCK
                       ? trees + Math.floor(hsh * rocks)
-                      : trees + rocks + Math.floor(hsh * flora);
+                      : d === DECO_FOOD
+                        ? trees + rocks + flora + Math.floor(hsh * foods)
+                        : trees + rocks + Math.floor(hsh * flora);
             this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(hsh * 16) * (Math.PI / 2));
             const sc = (d === DECO_FLORA ? 0.6 : 0.8) + (d === DECO_FLORA ? 0.25 : 0.35) * voxelHash(y, 5, x);
             this.s.set(sc, sc, sc);
@@ -540,6 +590,7 @@ export class View {
 
     private refreshTerrain() {
         const w = this.world!;
+        this.overlayDirty = true;
         for (const c of dirtyChunks(this.snap, w)) {
             const m = this.chunks[c];
             m.geometry.dispose();
@@ -559,28 +610,65 @@ export class View {
         const t = g.time;
         this.placeWater(this.camT);
 
-        // Buildings.
-        const counts = this.buildCounts.fill(0);
+        // Buildings, in their tribe's current era.
+        const counts = this.buildCounts;
+        for (const k of counts.keys()) counts.set(k, 0);
         this.s.set(1, 1, 1);
         for (const b of g.buildings) {
-            const k = this.modelIndex.get(buildingModel(b))! * 2 + b.tribe;
-            const n = counts[k];
+            const model = buildingModel(b),
+                era = g.tribes[b.tribe].era;
+            const k = `${model}/${b.tribe}/${era}`;
+            let ms = this.buildings.get(k);
+            if (!ms) {
+                // Skip frustum culling: they change every frame, so bounds would need recomputing.
+                ms = instanced(buildingGeo(model, b.tribe, era), BUILD_CAP);
+                for (const m of ms) ((m.frustumCulled = false), this.land.add(m));
+                this.buildings.set(k, ms);
+            }
+            const n = counts.get(k) ?? 0;
             if (n >= BUILD_CAP) continue;
-            counts[k]++;
+            counts.set(k, n + 1);
             this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(voxelHash(b.x, 9, b.y) * 4) * (Math.PI / 2));
             this.m4.compose(this.v.set(cellX(b.x), w.h[b.i] * STEP, cellZ(b.y)), this.q, this.s);
-            for (const m of this.buildings[k]) m.setMatrixAt(n, this.m4);
+            for (const m of ms) m.setMatrixAt(n, this.m4);
         }
-        this.buildings.forEach((ms, k) => {
+        for (const [k, ms] of this.buildings)
             for (const m of ms) {
-                m.count = counts[k];
+                m.count = counts.get(k) ?? 0;
                 m.instanceMatrix.needsUpdate = true;
             }
+
+        // War banners and wonders.
+        g.tribes.forEach((tr, i) => {
+            const bn = this.banners[i];
+            bn.visible = tr.banner >= 0;
+            if (bn.visible) bn.position.set(cellX(tr.banner % N), w.h[tr.banner] * STEP, cellZ((tr.banner / N) | 0));
+            const wo = this.wonders[i];
+            wo.group.visible = !!tr.wonder;
+            if (!tr.wonder) return;
+            const stage = Math.min(
+                WONDER_STAGES - 1,
+                Math.floor((tr.wonder.progress / WONDER_GOAL) * (WONDER_STAGES - 1))
+            );
+            if (stage !== wo.stage) {
+                wo.stage = stage;
+                wo.group.clear();
+                wo.group.add(propGroup(wonderGeo(i, stage)));
+            }
+            wo.group.position.set(cellX(tr.wonder.x), w.h[tr.wonder.i] * STEP, cellZ(tr.wonder.y));
         });
 
         // Totems and their shamans.
         g.tribes.forEach((tr, i) => {
             const tm = this.totems[i];
+            // The sun disc shows the tribe's alignment.
+            const mood = tr.align > ALIGN_ON ? 1 : tr.align < -ALIGN_ON ? 2 : 0;
+            if (mood !== this.moods[i]) {
+                this.moods[i] = mood;
+                const tg = totemGeo(i, mood);
+                (tm.mesh.children[0] as THREE.Mesh).geometry = tg.solid;
+                if (tg.glow) (tm.mesh.children[1] as THREE.Mesh).geometry = tg.glow;
+            }
             const x = tr.totem % N,
                 y = (tr.totem / N) | 0;
             tm.mesh.position.set(cellX(x), w.h[tr.totem] * STEP, cellZ(y));
@@ -589,16 +677,28 @@ export class View {
 
         this.syncWalkers(g, dt, t);
 
-        // Cursor over the hovered cell.
+        // Cursor over the hovered cell, and the god's hand above it.
         this.cursor.visible = cursor >= 0 && !attract;
+        this.hand.visible = this.cursor.visible;
         if (this.cursor.visible) {
             const x = cursor % N,
                 y = (cursor / N) | 0;
-            this.cursor.position.set(cellX(x), Math.max(w.h[cursor], w.sea) * STEP + 0.01, cellZ(y));
+            const top = Math.max(w.h[cursor], w.sea) * STEP;
+            this.cursor.position.set(cellX(x), top + 0.01, cellZ(y));
             this.cursor.material.color
                 .setHex(cursorOk ? 0xffe070 : 0xff5040)
                 .multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
+            // Hover and bob; on a strike, slam down and spring back. Clenched while sculpting.
+            this.handHit = Math.max(0, this.handHit - dt * 3);
+            const strike = Math.sin(Math.min(1, this.handHit) * Math.PI);
+            const goal = top + 1.4 + (REDUCED_MOTION ? 0 : Math.sin(this.camT * 2.2) * 0.08) - strike * 1.1;
+            this.handY += (goal - this.handY) * (1 - Math.exp(-dt * 14));
+            this.hand.position.set(cellX(x) + 0.15, this.handY, cellZ(y) + 0.15);
+            this.hand.rotation.y = this.yaw + 0.4;
+            this.handOpen.visible = !(this.fist || this.handHit > 0.3);
+            this.handFist.visible = !this.handOpen.visible;
         }
+        this.syncOverlay(g);
 
         this.effects.update(dt);
         this.clouds.update(dt, this.origin, this.wind);
@@ -606,6 +706,50 @@ export class View {
         this.v.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
         this.birds.update(dt, this.origin, this.v, w.biome === "ember" ? 1 : 0);
         if (!this.lost) this.composer.render();
+    }
+
+    // ---- Hand and overlay ----------------------------------------------------------------------
+
+    /** The hand strikes the ground (a cast). */
+    strike() {
+        this.handHit = 1;
+    }
+    /** Clench the hand (while sculpting with a swipe). */
+    setFist(on: boolean) {
+        this.fist = on;
+    }
+
+    /**
+     * Planning overlay. colors: an RGB triple per cell (0..1, negative red = no tile), or null to
+     * hide it. The tiles follow the terrain; call again whenever the colours change.
+     */
+    setOverlay(colors: Float32Array | null) {
+        this.overlayColors = colors;
+        this.overlayDirty = true;
+    }
+
+    private syncOverlay(g: Game) {
+        const o = this.overlay;
+        o.visible = !!this.overlayColors;
+        if (!o.visible || !this.overlayDirty) return;
+        this.overlayDirty = false;
+        const w = g.world,
+            c = this.overlayColors!,
+            col = new THREE.Color();
+        this.q.identity();
+        for (let i = 0; i < N * N; i++) {
+            const show = c[i * 3] >= 0;
+            this.s.setScalar(show ? 1 : 0);
+            this.m4.compose(
+                this.v.set(cellX(i % N), Math.max(w.h[i], w.sea) * STEP + 0.03, cellZ((i / N) | 0)),
+                this.q,
+                this.s
+            );
+            o.setMatrixAt(i, this.m4);
+            if (show) o.setColorAt(i, col.setRGB(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]));
+        }
+        o.instanceMatrix.needsUpdate = true;
+        if (o.instanceColor) o.instanceColor.needsUpdate = true;
     }
 
     private syncWalkers(g: Game, dt: number, t: number) {
@@ -621,7 +765,7 @@ export class View {
                 wv = undefined;
             }
             if (!wv) {
-                const c = walkerModel(k.kind, k.tribe, k.id);
+                const c = walkerModel(k.kind, k.tribe, k.id, g.tribes[k.tribe].era);
                 wv = { c, kind: k.kind, y: this.cellTop(w, k), face: 0, lastWalked: k.walked, age: 0, seen: 0 };
                 this.scene.add(c.group);
                 this.walkers.set(k.id, wv);
@@ -693,6 +837,38 @@ function instanced(g: Geo, cap: number) {
     out[0].receiveShadow = true;
     for (const m of out) m.count = 0;
     return out;
+}
+
+/** A prop's meshes (lit + glow) in a group, casting shadows. */
+function propGroup(g: Geo) {
+    const grp = new THREE.Group();
+    const m = new THREE.Mesh(g.solid, SOLID);
+    m.castShadow = true;
+    grp.add(m);
+    if (g.glow) grp.add(new THREE.Mesh(g.glow, GLOW));
+    return grp;
+}
+
+/**
+ * The planning overlay: one thin macro-voxel tile per cell (meshed as micro voxels, so it keeps
+ * the grid's look), translucent, tinted per instance.
+ */
+function overlayMesh() {
+    const tile = faceGeometry(voxelFaces([[0, 0, 0, 11, 1, 11, 0xffffff]]).solid, BV).translate(
+        -5.5 * BV,
+        0,
+        -5.5 * BV
+    );
+    const m = new THREE.InstancedMesh(
+        tile,
+        new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false }),
+        N * N
+    );
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * N * 3), 3);
+    m.frustumCulled = false;
+    m.renderOrder = 4;
+    m.visible = false;
+    return m;
 }
 
 /** The cursor: a rim of macro voxels round a cell with taller corner posts, meshed as micro voxels. */

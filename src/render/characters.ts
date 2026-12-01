@@ -8,7 +8,8 @@
  *
  * Operations
  *   - KINDS: forager, farmer, hunter, spearman, knight, lord, champion (+ the totem's shaman).
- *   - walkerModel(kind, tribe, variant): clones a cached template (geometry and materials are
+ *   - walkerModel(kind, tribe, variant, era): clones a cached template (gear in the era's
+ *     materials: flint, bronze or steel) (geometry and materials are
  *     shared; only the joint transforms are per walker) and returns { group, pose }.
  *   - pose(s): eased by dt (frozen when dt is 0), every walker offset in time so crowds never
  *     move in lockstep:
@@ -31,7 +32,7 @@
 import * as THREE from "three";
 import { HERO } from "../core/game";
 import { HAIRS, shadeHex as shade, SKINS, TRIBES } from "../core/palette";
-import { partMesh, type Box } from "./voxel";
+import { forEra, partMesh, type Box } from "./voxel";
 
 /** Walker macro-voxel size in world units (render/voxel.ts meshes each as SUB³ micro-voxels). */
 export const VOX = 1 / 28;
@@ -160,7 +161,7 @@ function outfit(kind: number, l: Look) {
     return { leg, torso, arm, head, gearR, gearL };
 }
 
-function buildTemplate(kind: number, tribe: number, variant: number) {
+function buildTemplate(kind: number, tribe: number, variant: number, era: number) {
     const t = TRIBES[tribe];
     const look: Look = {
         p: kind === SHAMAN ? 0x8a5a3a : t.primary,
@@ -168,7 +169,16 @@ function buildTemplate(kind: number, tribe: number, variant: number) {
         skin: SKINS[variant % SKINS.length],
         hair: HAIRS[(variant * 7 + kind) % HAIRS.length],
     };
-    const o = outfit(kind, look);
+    // The outfit in this era's materials (render/voxel.ts forEra: flint, bronze or steel).
+    const raw = outfit(kind, look);
+    const o = {
+        leg: forEra(raw.leg, era),
+        torso: forEra(raw.torso, era),
+        arm: forEra(raw.arm, era),
+        head: forEra(raw.head, era),
+        gearR: forEra(raw.gearR, era),
+        gearL: forEra(raw.gearL, era),
+    };
     const root = new THREE.Group();
     const legs = [-1, 1].map((s) => joint(s < 0 ? "legL" : "legR", o.leg, [-1, -5, -1], [0, 5, s * 1]));
     const torso = joint("torso", o.torso, [-2, 0, -2], [0, 5, 0]);
@@ -216,10 +226,10 @@ const SHIELD = new Set([3, 4, 6]);
  * A walker: a clone of the cached template for (kind, tribe, variant) and its pose function.
  * Every joint eases toward the mode's target pose, so idle → walk → fight → cheer blend.
  */
-export function walkerModel(kind: number, tribe: number, variant: number): Character {
-    const key = `${kind}/${tribe}/${variant % 4}`;
+export function walkerModel(kind: number, tribe: number, variant: number, era = 0): Character {
+    const key = `${kind}/${tribe}/${variant % 4}/${era}`;
     let tpl = templates.get(key);
-    if (!tpl) templates.set(key, (tpl = buildTemplate(kind, tribe, variant)));
+    if (!tpl) templates.set(key, (tpl = buildTemplate(kind, tribe, variant, era)));
     const root = tpl.clone(true);
     const group = new THREE.Group();
     group.add(root);

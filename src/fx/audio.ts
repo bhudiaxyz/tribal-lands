@@ -7,7 +7,8 @@
  *     and starts the music scheduler; or resumes a suspended context. Call from a user gesture.
  *   - tone() / noise() / drum(): an oscillator with glide and decay; a filtered noise slice;
  *     a pitch-dropping sine "tom".
- *   - sfx: one entry per game event (build, clash, quake, …) plus UI ticks.
+ *   - sfx: one entry per game event and power (build, clash, quake, flatten, banner, blessing,
+ *     wonder, era, donate, defect, …) plus UI ticks.
  *   - Music: an original 8-bar loop in D minor pentatonic: a triangle "flute" lead from MELODY
  *     (scale degrees, 0 = rest), a pulse bass on each bar's root, toms and shaker. setWar(0..1)
  *     raises the tempo (96 → 132 BPM) and the drums as battles rage.
@@ -42,6 +43,16 @@ export const sfx: Record<string, () => void> = {
         [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => tone(f, 0.25, "triangle", 0.1, f, now() + i * 0.14)),
     lost: () => [392, 330, 294, 262, 196].forEach((f, i) => tone(f, 0.45, "triangle", 0.1, f, now() + i * 0.3)),
     deny: () => tone(160, 0.12, "square", 0.05, 120),
+    flatten: () => (noise(0.08, 0.05, 700), tone(220, 0.08, "triangle", 0.05, 260)),
+    banner: () => (drum(130, 0.15, 0.1), tone(392, 0.2, "square", 0.04, 392)),
+    blessing: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.4, "sine", 0.05, f, now() + i * 0.09)),
+    wonder: () => [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, "triangle", 0.08, f, now() + i * 0.12)),
+    era: () =>
+        [262, 330, 392, 523].forEach(
+            (f, i) => (tone(f, 0.3, "square", 0.05, f, now() + i * 0.1), drum(80, 0.2, 0.1, now() + i * 0.1))
+        ),
+    donate: () => tone(660, 0.08, "sine", 0.04, 880),
+    defect: () => [523, 659, 784].forEach((f, i) => tone(f, 0.25, "sine", 0.06, f, now() + i * 0.08)),
     uiMove: () => tone(990, 0.035, "sine", 0.035, 1100),
     uiSelect: () => tone(587, 0.09, "triangle", 0.07, 880),
 };

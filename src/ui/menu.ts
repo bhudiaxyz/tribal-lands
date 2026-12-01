@@ -24,7 +24,9 @@
  *
  * See also: main.ts, render/preview.ts, styles.css.
  */
-import { FLAT_FOR, LEVELS, POWERS, ROLE_LEVEL, ROLES, skillFor } from "../core/game";
+import { bandName, difficulty } from "../core/difficulty";
+import { ADJ, FLAT_FOR, FOOD_GROWTH, FOOD_MAX, LEVELS, POWERS, powerInfo, ROLE_LEVEL, ROLES } from "../core/game";
+import { FOOD_NAMES } from "../render/food";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
 import { KINDS } from "../render/characters";
 import { NATURE_NAMES } from "../render/nature";
@@ -142,10 +144,10 @@ export function menuBack() {
 }
 
 const rivalWord = (n: number) => {
-    const s = skillFor(n);
+    const s = difficulty(n).skill;
     return s < 0.3 ? "timid" : s < 0.5 ? "wary" : s < 0.7 ? "cunning" : s < 0.9 ? "fierce" : "merciless";
 };
-export const worldFacts = (n: number) => `${BIOME_NAMES[BIOMES[n % 4]]} · rival ${rivalWord(n)}`;
+export const worldFacts = (n: number) => `${bandName(n)} · ${BIOME_NAMES[BIOMES[n % 4]]} · rival ${rivalWord(n)}`;
 
 export function worldSelectBody(reached: number, onPick: (n: number) => void) {
     const grid = document.createElement("div");
@@ -167,8 +169,11 @@ const RULES = `
   <li><b>Flat land grows towns.</b> Your walkers settle on free ground. The more flat, empty land around a settlement, the bigger it grows: tent, hut, cottage, longhouse, keep, castle.</li>
   <li><b>Full towns send out walkers.</b> They found new settlements, and their kind matches the town they left.</li>
   <li><b>People make mana.</b> The bigger your tribe, the faster your mana fills. Spend it on miracles.</li>
-  <li><b>Lead them.</b> Settle spreads your people out; Gather marches them to your totem and joins them into one mighty walker; Fight sends them at the enemy.</li>
-  <li><b>Win the land.</b> Wipe out the Dusk tribe to claim the world and open the next. Water drowns walkers and swamps swallow them: yours and theirs.</li>
+  <li><b>Lead them.</b> Settle spreads your people out; Gather marches them to your totem and joins them into one mighty walker; Fight sends them at the enemy, rallying first at your war banner if you plant one.</li>
+  <li><b>Plan with care.</b> Flatten levels whole patches at once (swipe to sculpt). The overlay shows flat land, your reach and each tribe's territory. Food (mushrooms, berries, herbs) near a settlement helps it grow; specialist buildings work better with the right neighbours.</li>
+  <li><b>Advance.</b> As your people multiply your tribe enters the Bronze and then the Iron age: tougher walkers, finer buildings.</li>
+  <li><b>Choose your nature.</b> Kind acts (Blessing, growth) make you benevolent: faster growth, and small enemy villages may join you. Cruel miracles make you wrathful: fiercer walkers and cheaper wrath.</li>
+  <li><b>Win the land.</b> Wipe out the Dusk tribe, or complete a Wonder, to claim the world and open the next. Worlds come in bands of ten, from Very easy to Godlike. Water drowns walkers and swamps swallow them: yours and theirs.</li>
 </ol>`;
 
 function powersPage() {
@@ -211,6 +216,9 @@ const LAND: Slide[] = [
         meta: "a hut, another way",
         blurb: "A timber lean-to with a woodpile and chopping stump, in place of a mud hut.",
     },
+];
+/** Specialist buildings, the Wonder, the war banner and the totem. */
+const BUILDINGS: Slide[] = [
     ...ROLES.slice(1).map((r) => ({
         id: `b:${r.id}`,
         name: r.name,
@@ -218,12 +226,33 @@ const LAND: Slide[] = [
         blurb: `${r.blurb} About half of all settlements take a calling once they grow to a cottage.`,
     })),
     {
+        id: "wonder",
+        name: "Wonder",
+        meta: `${powerInfo("wonder").cost} mana · 3 × 3 level ground`,
+        blurb: "Found it, then Gather: your walkers carry their strength into it, tier by tier. Complete it to win the world. Enemy walkers can storm it, and moving the ground beneath it brings it down.",
+    },
+    {
+        id: "banner",
+        name: "War banner",
+        meta: "free · anywhere",
+        blurb: "Fighters march to your banner before seeking the enemy, so you choose where the battle is. Tap it again to take it down.",
+    },
+    {
         id: "totem",
         name: "Totem",
         meta: "free to move",
-        blurb: "Your tribe's rallying point, kept by a dancing shaman. Gathering walkers march here and merge.",
+        blurb: "Your tribe's rallying point, kept by a dancing shaman. Gathering walkers march here and merge. Its sun shines white for a kind god, red for a wrathful one.",
     },
 ];
+/** Every biome's foods, from render/food.ts. */
+const FOOD: Slide[] = BIOMES.flatMap((b) =>
+    FOOD_NAMES[b].map((name, i) => ({
+        id: `f:${b}:${i}`,
+        name,
+        meta: `food · ${BIOME_NAMES[b].toLowerCase()}`,
+        blurb: `Settlements within ${ADJ} cells grow ${Math.round(FOOD_GROWTH * 100)}% faster for each food patch, up to ${Math.round(FOOD_GROWTH * FOOD_MAX * 100)}%. Food never blocks building; your people clear it when they build on it.`,
+    }))
+);
 /** Every biome's trees, two of its plants and one stone, from render/nature.ts. */
 const NATURE: Slide[] = BIOMES.flatMap((b) => {
     const n = NATURE_NAMES[b];
@@ -263,7 +292,13 @@ const PEOPLE: Slide[] = [
         blurb: "Dances by your totem wherever you plant it, calling the tribe together.",
     },
 ];
-const SETS: Record<string, Slide[]> = { land: LAND, people: PEOPLE, nature: NATURE };
+const SETS: Record<string, Slide[]> = {
+    land: LAND,
+    buildings: BUILDINGS,
+    nature: NATURE,
+    food: FOOD,
+    people: PEOPLE,
+};
 
 function carousel(set: string, title: string, note: string) {
     return `<h3 class="cr-title">${title}</h3>
@@ -276,7 +311,16 @@ function carousel(set: string, title: string, note: string) {
 <p class="cr-note">${note}</p>`;
 }
 
-const PAGES = ["The rules", "Powers", "Controls", "Settlements", "Trees, plants & stones", "The people"];
+const PAGES = [
+    "The rules",
+    "Powers",
+    "Controls",
+    "Settlements",
+    "Buildings",
+    "Trees, plants & stones",
+    "Food",
+    "The people",
+];
 
 export function howToBody(controls: string) {
     const pages = [
@@ -289,10 +333,16 @@ export function howToBody(controls: string) {
             "A settlement counts the flat, empty cells in the 5 × 5 square around it. Ruin one by moving the ground beneath it."
         ),
         carousel(
+            "buildings",
+            "Buildings",
+            "Specialists work best with the right neighbours: temples with homes around them, armouries apart, watchtowers on hilltops, houses of healing among homes."
+        ),
+        carousel(
             "nature",
             "Trees, plants &amp; stones",
             "Every land grows its own trees and undergrowth, and has its own stone."
         ),
+        carousel("food", "Food", "Mushrooms, berries and herbs: build near them and your settlements grow faster."),
         carousel(
             "people",
             "The people",

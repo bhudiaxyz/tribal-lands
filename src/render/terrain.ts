@@ -17,6 +17,7 @@
  *     including neighbours whose side faces depend on a changed cell. snapshot(w) takes one.
  *   - undersideGeometry(p): the island's flat underside.
  *   - cellX / cellZ: world x / z of a cell centre.
+ *   - setTerrainDetail(micro): the tier's micro tiles per cell (render/tier.ts), before meshing.
  *
  * Highlights
  *   - Only dirty chunks rebuild, so raising land stays smooth even at micro-voxel detail.
@@ -30,15 +31,26 @@ import { DECO_SWAMP, idx, inside, N, type World } from "../core/world";
 import { voxelHash } from "./voxel";
 
 export const STEP = 0.5;
-/** Micro-voxel tiles per cell edge (a micro-voxel is 1 / MICRO world units). */
-export const MICRO = 4;
+/**
+ * Micro-voxel tiles per cell edge (a micro-voxel is 1 / MICRO world units): 4 on capable tiers,
+ * 2 on old devices (render/tier.ts). Set once at boot, before any terrain is meshed.
+ */
+export let MICRO = 4;
+let M = 1 / MICRO;
+let ROWS = Math.round(STEP * MICRO);
+/** Micro relief: a tuft or pebble one half-micro-voxel proud of the top. */
+let RELIEF = 0.5 * M;
+export function setTerrainDetail(micro: number) {
+    MICRO = Math.max(2, Math.round(micro));
+    M = 1 / MICRO;
+    ROWS = Math.round(STEP * MICRO);
+    RELIEF = 0.5 * M;
+}
 /** Levels of rock below sea level 0 to the island's underside. */
 export const BASE = 6;
 export const CHUNK = 8;
 export const CHUNKS = N / CHUNK;
 const H0 = N / 2;
-const M = 1 / MICRO;
-const ROWS = Math.round(STEP * MICRO);
 
 export const cellX = (x: number) => x - H0 + 0.5;
 export const cellZ = (y: number) => y - H0 + 0.5;
@@ -108,9 +120,6 @@ class Buf {
         return g;
     }
 }
-
-/** Micro relief: a tuft or pebble one half-micro-voxel proud of the top. */
-const RELIEF = 0.5 * M;
 
 export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number) {
     const b = new Buf();

@@ -1,0 +1,170 @@
+/**
+ * Rival — the rival god's AI. It plays by exactly the player's rules: every action is a
+ * Game.cast() with the same costs, reach and refusals.
+ *
+ * Operations
+ *   - new Rival(game, tribe, skill): skill 0..1 (core/game.ts skillFor) sets how often it thinks,
+ *     how much it does and how bold it is.
+ *   - tick(): every 2.4 − 1.4 × skill seconds:
+ *       1. Flatten around one of its settlements (skipped when dominant: 3 × the enemy's people).
+ *       2. Bless its biggest settlement when rich and not at war.
+ *       3. Found a Wonder (230+ mana) on the first level site near its settlements.
+ *       4. Miracles against the enemy's best settlement (every think when dominant).
+ *       5. A champion (200+ mana).
+ *     Volcano, champion, flood and Wonder each arrive with a difficulty band (RIVAL_UNLOCKS).
+ *       6. Causeways: fighters that can't reach the enemy over land → raise the first water cell
+ *          between its nearest settlement and the nearest enemy.
+ *       7. Behaviour: settle until strong, then (skill > 0.45) gather at the front — or at its
+ *          Wonder, building it — before fighting under a war banner planted on the enemy's
+ *          Wonder (or its nearest settlement).
+ *
+ * See also: core/game.ts; CONTRIBUTING.md "7. Rival AI".
+ */
+import { type Building, type Game, type Power, type Tribe } from "./game";
+import { rivalUses } from "./difficulty";
+import { idx, inside, isLand, N } from "./world";
+
+export class Rival {
+    private next = 2;
+    /** Earliest time the behaviour may change again. */
+    private until = 0;
+    private g: Game;
+    private t: Tribe;
+    private skill: number;
+    // No parameter properties: Node's type stripping (scripts/check.ts) can't run them.
+    constructor(g: Game, t: Tribe, skill: number) {
+        this.g = g;
+        this.t = t;
+        this.skill = skill;
+    }
+
+    tick() {
+        const g = this.g;
+        if (g.time < this.next) return;
+        this.next = g.time + 2.4 - this.skill * 1.4;
+        const r = g.r;
+        const me = g.tribes[this.t],
+            foe = g.tribes[1 - this.t];
+        const mine = g.buildings.filter((b) => b.tribe === this.t);
+        const theirs = g.buildings.filter((b) => b.tribe !== this.t);
+        // Far ahead (3 × the enemy's people): stop building up and spend every think on miracles,
+        // so the war ends instead of grinding on against the last scattered settlements.
+        const dominant = me.pop > foe.pop * 3;
+
+        // 1. Flatten round a settlement, keeping a little mana for miracles (and, once established,
+        // saving up for a Wonder if skilled enough to build one).
+        const saving = rivalUses(g.n, "wonder") && !me.wonder && g.time > 180;
+        if (!dominant && mine.length && me.mana > (saving ? 260 : 12))
+            for (let k = 0; k < 1 + Math.round(this.skill * 2); k++) {
+                const b = mine[Math.floor(r() * mine.length)];
+                g.cast(this.t, "flatten", b.x, b.y);
+            }
+
+        // 2. Bless the biggest settlement when rich and at peace.
+        if (mine.length && me.behaviour === "settle" && me.mana > 160 && r() < 0.15) {
+            const big = mine.reduce((a, b) => (b.level > a.level ? b : a));
+            g.cast(this.t, "blessing", big.x, big.y);
+        }
+
+        // 3. A Wonder, on the first level site found next to one of its settlements.
+        if (rivalUses(g.n, "wonder") && !me.wonder && me.mana >= 230 && mine.length && r() < 0.3)
+            for (let k = 0; k < 12; k++) {
+                const b = mine[Math.floor(r() * mine.length)];
+                const x = b.x + Math.round((r() - 0.5) * 8),
+                    y = b.y + Math.round((r() - 0.5) * 8);
+                if (inside(x, y) && !g.castBlock(this.t, "wonder", x, y)) {
+                    g.cast(this.t, "wonder", x, y);
+                    break;
+                }
+            }
+
+        // 4. Miracles against the enemy's best settlement (any of them, when dominant).
+        if (theirs.length && (dominant || r() < 0.1 + this.skill * 0.3)) {
+            const target = dominant
+                ? theirs[Math.floor(r() * theirs.length)]
+                : theirs.reduce((a, b) => (b.level > a.level ? b : a));
+            const options: Power[] = ["swamp", "quake"];
+            if (rivalUses(g.n, "volcano")) options.push("volcano");
+            if (rivalUses(g.n, "flood") && g.world.sea < 2) options.push("flood");
+            const p = options[Math.floor(r() * options.length)];
+            if (me.mana >= g.costOf(this.t, p) + (dominant ? 0 : 30)) g.cast(this.t, p, target.x, target.y);
+        }
+
+        // 5. A champion.
+        if (rivalUses(g.n, "hero") && me.mana > 200 && r() < 0.2) g.cast(this.t, "hero", 0, 0);
+
+        // 6. Causeways for fighters who can't reach the enemy over land.
+        const targets = [
+            ...theirs.map((o) => ({ x: o.x, y: o.y })),
+            ...g.walkers.filter((k) => k.tribe !== this.t).map((k) => ({ x: Math.floor(k.x), y: Math.floor(k.y) })),
+        ];
+        if (g.stuck[this.t] > 0 && mine.length && targets.length) {
+            let best = Infinity,
+                a = mine[0],
+                b = targets[0];
+            for (const m of mine)
+                for (const o of targets) {
+                    const d = Math.hypot(o.x - m.x, o.y - m.y);
+                    if (d < best) ((best = d), (a = m), (b = o));
+                }
+            const steps = Math.ceil(best);
+            for (let k = 1; k < steps; k++) {
+                const x = Math.round(a.x + ((b.x - a.x) * k) / steps),
+                    y = Math.round(a.y + ((b.y - a.y) * k) / steps);
+                if (!isLand(g.world, idx(x, y))) {
+                    g.cast(this.t, "raise", x, y);
+                    break;
+                }
+            }
+        }
+        g.stuck[this.t] = 0;
+
+        // 7. Behaviour from the balance of power. While fighting, the banner follows the front.
+        if (me.behaviour === "fight") this.plantBanner();
+        if (g.time < this.until) return;
+        // Only an established tribe (4+ settlements, a minute in) goes to war: early numbers are walkers
+        // still looking for land, and sending them to fight throws the tribe away.
+        const strong =
+            me.pop > foe.pop * (1.7 - this.skill * 0.7) &&
+            g.walkerCount(this.t) >= 4 &&
+            mine.length >= 4 &&
+            g.time > 60;
+        if (me.behaviour === "settle" && (strong || (me.wonder && r() < 0.3))) {
+            const gather = this.skill > 0.45 || !!me.wonder;
+            // The totem goes at the settlement nearest the enemy, so the army forms at the front.
+            const front = (b: Building) => Math.min(...theirs.map((o) => Math.hypot(o.x - b.x, o.y - b.y)), Infinity);
+            if (gather && mine.length && !me.wonder) {
+                const f = mine.reduce((a, b) => (front(b) < front(a) ? b : a));
+                g.cast(this.t, "totem", f.x, f.y);
+            }
+            g.setBehaviour(this.t, gather ? "gather" : "fight");
+            this.until = g.time + (gather ? 15 : 40);
+        } else if (me.behaviour === "gather" && (strong || !me.wonder)) {
+            this.plantBanner();
+            g.setBehaviour(this.t, "fight");
+            this.until = g.time + 40;
+        } else if (me.behaviour !== "settle" && me.pop < foe.pop * 2.5) {
+            // Far ahead: keep the pressure on. Otherwise go back to building up.
+            g.setBehaviour(this.t, "settle");
+            this.until = g.time + 30 - this.skill * 15;
+        }
+    }
+
+    /** The war banner goes on the enemy's wonder if it has one, else its settlement nearest ours. */
+    private plantBanner() {
+        const g = this.g;
+        const enemy = g.tribes[1 - this.t];
+        let cell = enemy.wonder ? enemy.wonder.i : -1;
+        if (cell < 0) {
+            const mine = g.buildings.filter((b) => b.tribe === this.t);
+            const theirs = g.buildings.filter((b) => b.tribe !== this.t);
+            let best = Infinity;
+            for (const m of mine)
+                for (const o of theirs) {
+                    const d = Math.hypot(o.x - m.x, o.y - m.y);
+                    if (d < best) ((best = d), (cell = o.i));
+                }
+        }
+        if (cell >= 0 && g.tribes[this.t].banner !== cell) g.cast(this.t, "banner", cell % N, (cell / N) | 0);
+    }
+}

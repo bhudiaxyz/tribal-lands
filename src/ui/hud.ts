@@ -7,11 +7,13 @@
  *   turns toolbar presses into commands.
  *
  * Operations
- *   - buildToolbar(onPower, onBehaviour): the eight power buttons (pixel-art icons from ICONS,
- *     cost, key number), the three behaviour buttons, and the view buttons' icons (#view-ctl:
+ *   - buildToolbar(onPower, onBehaviour): the twelve power buttons (pixel-art icons from ICONS,
+ *     cost, key), the three behaviour buttons, and the view buttons' icons (#view-ctl:
  *     turn, tilt, zoom, reset; player/input.ts wires them).
  *   - drawHud(game, selected, info): writes each field only when its text changed (identical DOM
- *     writes still cost a style recalculation every frame on phones). Unaffordable powers dim.
+ *     writes still cost a style recalculation every frame on phones): the world, the balance of
+ *     the tribes, mana, the era, the alignment marker, both wonders' progress. Unaffordable
+ *     powers dim; costs show the wrathful discount.
  *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
  *     and walkers as dots; clicking it calls onMapPick(x, y).
  *   - message(text, ms): a fading status line.
@@ -19,7 +21,7 @@
  *
  * See also: main.ts, index.html (#hud), styles.css.
  */
-import { POWERS, type Behaviour, type Game } from "../core/game";
+import { ALIGN_ON, ERAS, POWERS, WONDER_GOAL, type Behaviour, type Game } from "../core/game";
 import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
 import { DECO_SWAMP, N } from "../core/world";
 
@@ -45,6 +47,11 @@ export function pixelIcon(rows: string[], color = "currentColor", accent = "var(
 }
 
 export const ICONS: Record<string, string[]> = {
+    flatten: ["........", ".++++++.", "........", "##.##.##", "########", "########", "########", "########"],
+    banner: ["#+++++..", "#++++++.", "#+#####.", "#++++++.", "#+++++..", "#.......", "#.......", "##......"],
+    blessing: ["...+....", ".+.+.+..", "..+++...", "+++#+++.", "..+++...", ".+.+.+..", "...+....", "..###..."],
+    wonder: ["...++...", "..####..", "..####..", ".######.", ".######.", "########", "########", "########"],
+    overlay: ["#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+"],
     raise: ["...++...", "..++++..", ".++++++.", "...++...", "........", "########", "########", "########"],
     lower: ["########", "########", "########", "........", "...++...", ".++++++.", "..++++..", "...++..."],
     totem: ["..+++...", ".+++++..", "..+++...", "...#....", ".#####..", "...#....", "...#....", "..###..."],
@@ -80,9 +87,9 @@ export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Beha
             const b = document.createElement("button");
             b.type = "button";
             b.dataset.power = p.id;
-            b.title = `${p.name} (${i + 1})${p.cost ? ` · ${p.cost} mana` : ""}`;
+            b.title = `${p.name} (${p.key})${p.cost ? ` · ${p.cost} mana${p.id === "flatten" ? " a step" : ""}` : ""}`;
             b.setAttribute("aria-label", b.title);
-            b.innerHTML = `${pixelIcon(ICONS[p.id])}<small>${p.cost || ""}</small><kbd>${i + 1}</kbd>`;
+            b.innerHTML = `${pixelIcon(ICONS[p.id])}<small>${p.cost || ""}</small><kbd>${p.key}</kbd>`;
             b.addEventListener("click", () => onPower(i));
             return b;
         })
@@ -119,12 +126,27 @@ export function drawHud(g: Game, selected: number, info: string) {
         $("h-mana-bar").style.width = mw;
     }
     put("h-info", info);
-    const state = `${selected}/${a.behaviour}/${POWERS.map((p) => (a.mana >= p.cost ? 1 : 0)).join("")}`;
+    // Era, alignment (a marker from wrathful, left, to benevolent, right) and wonder progress.
+    put("h-era", ERAS[a.era].name);
+    const am = `${(50 + a.align * 50).toFixed(0)}%`;
+    if (last.get("am") !== am) {
+        last.set("am", am);
+        $("h-align-mark").style.left = am;
+        $("h-align-mark").dataset.mood = a.align > ALIGN_ON ? "kind" : a.align < -ALIGN_ON ? "wrath" : "";
+    }
+    const pct = (t: number) => `${Math.floor((g.tribes[t].wonder!.progress / WONDER_GOAL) * 100)}%`;
+    put(
+        "h-wonder",
+        [a.wonder ? `Your wonder ${pct(0)}` : "", b.wonder ? `Their wonder ${pct(1)}` : ""].filter(Boolean).join(" · ")
+    );
+    const costs = POWERS.map((p) => g.costOf(0, p.id));
+    const state = `${selected}/${a.behaviour}/${costs.map((c) => (a.mana >= c ? 1 : 0)).join("")}`;
     if (last.get("tb") === state) return;
     last.set("tb", state);
     document.querySelectorAll<HTMLElement>("#tb-powers button").forEach((el, i) => {
         el.classList.toggle("on", i === selected);
-        el.classList.toggle("poor", a.mana < POWERS[i].cost);
+        el.classList.toggle("poor", a.mana < costs[i]);
+        el.querySelector("small")!.textContent = costs[i] ? String(costs[i]) : "";
         el.setAttribute("aria-pressed", String(i === selected));
     });
     document.querySelectorAll<HTMLElement>("#tb-behave button").forEach((el) => {
