@@ -7,9 +7,12 @@
  *   whole games headless and the view only ever reads state.
  *
  * Operations
- *   - new Game(n, { demo }): world n with its difficulty (core/difficulty.ts: starting mana and
- *     walkers per tribe, the rival's skill, the first band's extra reach), a Rival (core/rival.ts)
- *     for tribe 1, and for tribe 0 too in demo / attract mode.
+ *   - new Game(n, { demo, seed, shift }): world n with its difficulty (core/difficulty.ts: starting
+ *     mana and walkers per tribe, the rival's skill, the first band's extra reach), shifted by
+ *     whole bands for the player's mode and the adaptive ease; seed replaces the layout (the daily
+ *     world). A Rival (core/rival.ts) for tribe 1, and for tribe 0 too in demo / attract mode.
+ *     A band challenge world gives the rival its head start (applyChallenge).
+ *   - stars(): 0-3 for the world so far (won; within par; by Wonder or losing < 10 settlements).
  *   - update(dt): fixed 20 Hz ticks; alpha is the fraction into the next tick (view interpolation).
  *   - cast(tribe, power, x, y) / castBlock(...) / costOf(tribe, power): miracles. Raise, lower,
  *     flatten, the totem and a wonder only work within reach of the tribe's own people
@@ -43,7 +46,7 @@
  * See also: core/world.ts (terrain), core/rival.ts (AI), render/view.ts, main.ts;
  * CONTRIBUTING.md "6. Rules" and "7. Rival AI".
  */
-import { difficulty, type Difficulty } from "./difficulty";
+import { difficulty, starsFor, type Challenge, type Difficulty } from "./difficulty";
 import { hash2, rng } from "./random";
 import { Rival } from "./rival";
 import {
@@ -342,8 +345,10 @@ export interface GameEvent {
 export class Game {
     readonly world: World;
     readonly n: number;
-    /** This world's difficulty knobs (core/difficulty.ts). */
+    /** This world's difficulty knobs (core/difficulty.ts), its band shift and its challenge. */
     readonly diff: Difficulty;
+    readonly shift: number;
+    readonly challenge: Challenge | null;
     tribes: TribeState[];
     buildings: Building[] = [];
     walkers: Walker[] = [];
@@ -372,10 +377,16 @@ export class Game {
     private queue = new Int32Array(N * N);
     private stamp = 0;
 
-    constructor(n: number, opts: { demo?: boolean } = {}) {
+    /**
+     * opts.demo: AI for both tribes (attract mode). opts.seed: a layout seed (the daily world).
+     * opts.shift: difficulty bands down / up (the player's mode, the adaptive ease).
+     */
+    constructor(n: number, opts: { demo?: boolean; seed?: number; shift?: number } = {}) {
         this.n = n;
-        this.diff = difficulty(n);
-        this.world = makeWorld(n);
+        this.shift = opts.shift ?? 0;
+        this.diff = difficulty(n, this.shift);
+        this.world = makeWorld(n, { seed: opts.seed, shift: this.shift });
+        this.challenge = opts.seed === undefined ? this.diff.challenge : null;
         this.r = rng(this.world.seed ^ 0x9a3e);
         this.tribes = [0, 1].map((t) => ({
             mana: this.diff.mana[t],
@@ -395,7 +406,40 @@ export class Game {
         }
         this.rivals.push(new Rival(this, 1, this.diff.skill));
         if (opts.demo) this.rivals.push(new Rival(this, 0, 0.5));
+        this.applyChallenge();
         this.count();
+    }
+
+    /** The band challenge's head start for the rival (core/difficulty.ts CHALLENGES). */
+    private applyChallenge() {
+        const rv = this.tribes[1];
+        if (this.challenge === "warchest") rv.mana = 400;
+        if (this.challenge === "champion") {
+            const k = this.walkers.find((w) => w.tribe === 1);
+            if (k) ((k.kind = HERO), (k.str += 30));
+        }
+        if (this.challenge === "wonder") {
+            // On the first level site near the rival's start, as if it had cast it.
+            const s = this.world.starts[1];
+            const sx = s % N,
+                sy = (s / N) | 0;
+            for (let d = 2; d < 10 && !rv.wonder; d++)
+                for (let dy = -d; dy <= d && !rv.wonder; dy++)
+                    for (let dx = -d; dx <= d && !rv.wonder; dx++)
+                        if (this.wonderSite(sx + dx, sy + dy))
+                            rv.wonder = { i: idx(sx + dx, sy + dy), x: sx + dx, y: sy + dy, progress: 0 };
+        }
+    }
+
+    /** Stars earned on this world so far (core/difficulty.ts starsFor): 0 unless won. */
+    stars() {
+        return starsFor({
+            won: this.phase === "won",
+            time: this.time,
+            par: this.diff.par,
+            byWonder: this.victory === "wonder",
+            lost: this.tribes[0].stats.lost,
+        });
     }
 
     update(dt: number) {
@@ -575,6 +619,12 @@ export class Game {
         if (p === "hero" && !this.walkers.some((w) => w.tribe === t && w.kind !== HERO))
             return "No walker to make a champion";
         if (p === "flood" && this.world.sea >= MAX_SEA) return "The sea can rise no higher";
+        // Flatten's spread would move the ground under a nearby wonder: never by accident.
+        if (
+            p === "flatten" &&
+            this.tribes.some((tt) => tt.wonder && Math.max(Math.abs(tt.wonder.x - x), Math.abs(tt.wonder.y - y)) <= 3)
+        )
+            return "Flattening here would topple a Wonder";
         if (p === "wonder") {
             if (this.tribes[t].wonder) return "Your tribe is already building a Wonder";
             if (!this.wonderSite(x, y)) return "A Wonder needs level, empty 3 × 3 ground";

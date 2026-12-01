@@ -13,6 +13,7 @@
  *     (scale degrees, 0 = rest), a pulse bass on each bar's root, toms and shaker. setWar(0..1)
  *     raises the tempo (96 → 132 BPM) and the drums as battles rage.
  *   - toggleMute() / isMuted(): master on / off, persisted in localStorage 'tl-muted'.
+ *   - suspendAudio() / resumeAudio(): the idle loop (main.ts) stops the audio clock while asleep.
  *
  * Highlights
  *   - Before unlock() every call is a silent no-op. Timing uses the audio clock.
@@ -102,6 +103,14 @@ export function toggleMute() {
     return muted;
 }
 export const isMuted = () => muted;
+
+/** Suspend the audio clock while the game idles (main.ts), and resume it on wake. */
+export function suspendAudio() {
+    if (ctx?.state === "running") void ctx.suspend();
+}
+export function resumeAudio() {
+    if (ctx?.state === "suspended") void ctx.resume();
+}
 
 /** 0 = peace, 1 = war on every front. */
 export function setWar(v: number) {

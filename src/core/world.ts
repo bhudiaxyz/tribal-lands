@@ -13,7 +13,7 @@
  *     (DECO_FLORA) and food (DECO_FOOD: mushrooms, berries, herbs), neither of which ever blocks
  *     building, two start
  *     points far apart (player west, rival east), a biome (meadow, dunes, frost, ember in turn)
- *     and a name (worldName).
+ *     and a name (worldName: unique across the first 500 worlds).
  *   - raise / lower(w, x, y, changed): one level up / down, then spread outward so no
  *     neighbour differs by more than one. Every changed cell loses its decor and is pushed
  *     onto `changed` (the game destroys buildings standing on those cells).
@@ -89,11 +89,30 @@ const MID = ["", "a", "e", "i", "o", "ar", "en", "il", "or", "um"];
 const CODA = ["vale", "mere", "holm", "reach", "moor", "wick", "fell", "dor", "stead", "garth", "tor", "ney"];
 
 /** A stable two- or three-part name for world n, e.g. "Belavale", "Korumgarth". */
-export function worldName(n: number) {
-    const r = rng(n * 104729 + 17);
+function rawName(seed: number, attempt: number) {
+    const r = rng(seed * 104729 + 17 + attempt * 7919);
     const pick = <T>(a: T[]) => a[Math.floor(r() * a.length)];
     return pick(ONSET) + pick(MID) + pick(CODA);
 }
+/** Campaign names, worked out once: each retries until it differs from every earlier world's. */
+const names: string[] = [];
+const used = new Set<string>();
+/**
+ * World n's name, unique across the campaign (n < CAMPAIGN_NAMES); beyond that, and for the daily
+ * world's large date seeds, a seeded name that may repeat.
+ */
+export function worldName(n: number) {
+    if (n >= CAMPAIGN_NAMES) return rawName(n, 0);
+    while (names.length <= n) {
+        let name = "";
+        for (let k = 0; k < 50 && (!name || used.has(name)); k++) name = rawName(names.length, k);
+        used.add(name);
+        names.push(name);
+    }
+    return names[n];
+}
+/** Worlds with guaranteed-unique names (14 × 10 × 12 syllable combinations leave plenty). */
+const CAMPAIGN_NAMES = 500;
 
 // ---- Generation ----------------------------------------------------------------------------------
 
@@ -114,8 +133,14 @@ export function relax(h: Uint8Array) {
     }
 }
 
-export function makeWorld(n: number): World {
-    const seed = (n * 7919 + 1337) >>> 0;
+/**
+ * opts.seed replaces the layout seed (the daily world uses the date) while difficulty still
+ * follows n; opts.shift moves the difficulty band (the player's mode, the adaptive ease).
+ */
+export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {}): World {
+    const seed = opts.seed === undefined ? (n * 7919 + 1337) >>> 0 : (opts.seed * 2654435761) >>> 0;
+    const diff = difficulty(n, opts.shift);
+    const challenge = opts.seed === undefined ? diff.challenge : null;
     const r = rng(seed);
     const nz = noise2(seed);
     const freq = 2.6 + r() * 2.2;
@@ -133,7 +158,9 @@ export function makeWorld(n: number): World {
     // Sea level as a quantile: every world gets the same rough share of land.
     const sorted = Float32Array.from(e).sort();
     // The band sets how much of the island lies under the sea, ± a little per world.
-    const q = sorted[Math.floor(N * N * Math.min(0.62, difficulty(n).sea + (r() - 0.5) * 0.06))];
+    // Scarce land (a band challenge) puts a tenth more of the island under the sea.
+    const seaShare = diff.sea + (challenge === "scarce" ? 0.1 : 0) + (r() - 0.5) * 0.06;
+    const q = sorted[Math.floor(N * N * Math.min(0.66, seaShare))];
     const top = sorted[N * N - 1];
     const h = new Uint8Array(N * N);
     for (let i = 0; i < N * N; i++) {
@@ -144,11 +171,11 @@ export function makeWorld(n: number): World {
         h[i] = Math.min(MAX_H, 1 + Math.floor(((e[i] - q) / (top - q)) ** 1.25 * MAX_H));
     }
     relax(h);
-    const biome = BIOMES[n % 4];
+    const biome = BIOMES[(opts.seed ?? n) % 4];
     const w: World = {
         n,
         seed,
-        name: worldName(n),
+        name: worldName(opts.seed === undefined ? n : opts.seed),
         biome,
         h,
         deco: new Uint8Array(N * N),
@@ -158,7 +185,8 @@ export function makeWorld(n: number): World {
     };
     const trees = { meadow: 0.55, dunes: 0.12, frost: 0.35, ember: 0.18 }[biome];
     const flora = { meadow: 0.3, dunes: 0.1, frost: 0.14, ember: 0.12 }[biome];
-    const food = { meadow: 0.07, dunes: 0.035, frost: 0.045, ember: 0.035 }[biome];
+    // Barren land (a band challenge) grows no food.
+    const food = challenge === "barren" ? 0 : { meadow: 0.07, dunes: 0.035, frost: 0.045, ember: 0.035 }[biome];
     const rocks = { meadow: 0.025, dunes: 0.05, frost: 0.04, ember: 0.08 }[biome];
     const tn = noise2(seed ^ 0x5eed);
     for (let i = 0; i < N * N; i++) {
@@ -170,6 +198,8 @@ export function makeWorld(n: number): World {
         else if (h[i] < MAX_H && r() < food) w.deco[i] = DECO_FOOD;
         else if (h[i] < MAX_H && r() < flora) w.deco[i] = DECO_FLORA;
     }
+    // The drowning isle (a band challenge): the sea starts a level high.
+    if (challenge === "flood") w.sea = 1;
     w.starts = [startNear(w, 0.27, 0.32, r), startNear(w, 0.73, 0.68, r)];
     for (const s of w.starts) clearAround(w, s);
     return w;

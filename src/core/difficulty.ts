@@ -16,7 +16,13 @@
  *     player's extra reach on the first band.
  *   - The rival's tools arrive a band at a time (RIVAL_UNLOCKS), so each is met on its own:
  *     volcano from band 2, champion from 3, flood from 4, Wonder from 5.
- *   - BAND_NAMES / bandName(n): the label for world n's band.
+ *   - BAND_NAMES / bandName(n, shift): the label for world n's band.
+ *   - MODES: the player's chosen difficulty (Pilgrim / Chieftain / God-king) shifts every world a
+ *     band down or up; the adaptive ease after two losses shifts one more (both via `shift`).
+ *   - challengeFor(n) / CHALLENGES: the last world of each band has a twist (flood-prone, the
+ *     rival's head-start Wonder, scarce land, a rival champion, barren land, a rival war chest).
+ *   - todaySeed() / dailyN(seed): the daily world: a fixed seed per date, a band 3-6 difficulty.
+ *   - starsFor(result): 0-3 stars for a world (win, within par, by Wonder or with few losses).
  *
  * Usage
  *   core/game.ts (starting conditions, the rival), core/world.ts (sea share), core/rival.ts
@@ -42,6 +48,32 @@ export const BAND_NAMES = [
     "Godlike",
 ];
 
+/** The player's chosen difficulty: shifts every world's band down or up one (main menu). */
+export type Mode = "pilgrim" | "chieftain" | "godking";
+export const MODES: { id: Mode; name: string; shift: number; blurb: string }[] = [
+    { id: "pilgrim", name: "Pilgrim", shift: -1, blurb: "Every world one band gentler." },
+    { id: "chieftain", name: "Chieftain", shift: 0, blurb: "Worlds as they come." },
+    { id: "godking", name: "God-king", shift: 1, blurb: "Every world one band fiercer." },
+];
+
+/**
+ * Band challenges: the last world of every band (10, 20, …) has a twist, so each band ends on a
+ * test of what it taught. They cycle in this order.
+ */
+export type Challenge = "flood" | "wonder" | "scarce" | "champion" | "barren" | "warchest";
+export const CHALLENGES: Record<Challenge, { name: string; blurb: string }> = {
+    flood: { name: "The drowning isle", blurb: "The sea starts a level high, and the rival will raise it again." },
+    wonder: { name: "The race", blurb: "The rival has already founded a Wonder. Stop it, or beat it." },
+    scarce: { name: "Scarce land", blurb: "Far more of the island lies under the sea." },
+    champion: { name: "The champion", blurb: "The rival's strongest walker is a champion from the start." },
+    barren: { name: "Barren land", blurb: "No food grows here: settlements must make do." },
+    warchest: { name: "The war chest", blurb: "The rival starts with a hoard of mana." },
+};
+const CHALLENGE_ORDER: Challenge[] = ["flood", "wonder", "scarce", "champion", "barren", "warchest"];
+/** The challenge on world n (0-based), or null: the tenth world of each band. */
+export const challengeFor = (n: number): Challenge | null =>
+    n % BAND === BAND - 1 ? CHALLENGE_ORDER[Math.floor(n / BAND) % CHALLENGE_ORDER.length] : null;
+
 /** First band (1-based) in which the rival god uses each tool. */
 export const RIVAL_UNLOCKS = { volcano: 2, hero: 3, flood: 4, wonder: 5 } as const;
 
@@ -60,11 +92,20 @@ export interface Difficulty {
     sea: number;
     /** Extra cells of reach for the player's shaping powers (a first-band cushion). */
     reach: number;
+    /** The band challenge on this world, if any. */
+    challenge: Challenge | null;
+    /** Par time (s) to win in, for a star (and the daily world's race). */
+    par: number;
 }
 
-export function difficulty(n: number): Difficulty {
+/**
+ * The knobs for world n. shift moves it whole bands down or up (the player's Mode, and the
+ * adaptive one-band ease after two losses); the curve's ends hold.
+ */
+export function difficulty(n: number, shift = 0): Difficulty {
     const bands = MAX_DIFFICULTY_AT / BAND;
-    const k = Math.min(Math.max(n, 0), MAX_DIFFICULTY_AT - 1);
+    const k0 = Math.min(Math.max(n, 0), MAX_DIFFICULTY_AT - 1);
+    const k = Math.min(Math.max(k0 + shift * BAND, k0 % BAND), MAX_DIFFICULTY_AT - BAND + (k0 % BAND));
     const band = Math.floor(k / BAND),
         within = (k % BAND) / (BAND - 1);
     const t = (band + WITHIN * within) / (bands - 1 + WITHIN);
@@ -78,10 +119,45 @@ export function difficulty(n: number): Difficulty {
         walkers: [R(4, 3), R(2, 5)],
         sea: L(0.38, 0.55),
         reach: band === 0 ? 2 : 0,
+        challenge: challengeFor(n),
+        // Bigger rivals take longer to beat: 8 minutes rising to 16.
+        par: R(480, 960),
     };
 }
 
-export const bandName = (n: number) => BAND_NAMES[difficulty(n).band - 1];
+export const bandName = (n: number, shift = 0) => BAND_NAMES[difficulty(n, shift).band - 1];
 
-/** Does the rival use this tool in world n's band? */
-export const rivalUses = (n: number, tool: keyof typeof RIVAL_UNLOCKS) => difficulty(n).band >= RIVAL_UNLOCKS[tool];
+/** Does the rival use this tool in world n's band (shifted by the player's mode)? */
+export const rivalUses = (n: number, tool: keyof typeof RIVAL_UNLOCKS, shift = 0) =>
+    difficulty(n, shift).band >= RIVAL_UNLOCKS[tool];
+
+// ---- The daily world -----------------------------------------------------------------------------
+
+/** yyyymmdd as a number: the daily world's seed (thrust-force's todaySeed). */
+export function todaySeed(d = new Date()) {
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+/** The daily world's difficulty: a world from bands 3-6, fixed by the date. */
+export const dailyN = (seed: number) => 20 + (seed % 40);
+
+// ---- Stars ---------------------------------------------------------------------------------------
+
+export interface StarResult {
+    won: boolean;
+    /** Seconds to win. */
+    time: number;
+    par: number;
+    byWonder: boolean;
+    /** Own settlements lost (ruined or taken). */
+    lost: number;
+}
+/** Settlements a tribe may lose and still earn the third star. */
+export const STAR_LOSSES = 10;
+/**
+ * Stars for a world: one for winning, one for winning within par, one for winning by Wonder or
+ * losing fewer than STAR_LOSSES settlements. 0 for a loss.
+ */
+export function starsFor(r: StarResult) {
+    if (!r.won) return 0;
+    return 1 + (r.time <= r.par ? 1 : 0) + (r.byWonder || r.lost < STAR_LOSSES ? 1 : 0);
+}

@@ -6,7 +6,7 @@
  * controls (#view-ctl: right edge, or bottom centre in touch landscape), joystick (touch).
  *
  * Theme: an illuminated "book of worlds" — parchment panels with dark ink, gold-leaf trims and
- * a dawn sky behind; carved-capital titles (Cinzel Decorative) over pixel-era UI text
+ * a dawn sky behind; chiselled small-capital titles and headings (Marcellus SC) over pixel-era UI text
  * (Pixelify Sans). The canvas fills the screen; the HUD floats over it.
  */
 :root {
@@ -23,8 +23,10 @@
     --dusk-tribe: #c0302a;
     --mana: #6ec6ff;
     --light: #fff6e0;
-    --display: "Cinzel Decorative", "Cinzel", Georgia, serif;
-    --head: "Cinzel", Georgia, serif;
+    /* Marcellus SC: chiselled Roman small capitals, one weight (rules using it stay at 400, so
+       browsers never fake a bold). */
+    --display: "Marcellus SC", Georgia, serif;
+    --head: "Marcellus SC", Georgia, serif;
     --pixel: "Pixelify Sans", ui-monospace, monospace;
     --safe-b: env(safe-area-inset-bottom, 0px);
     --radius: 6px;
@@ -119,7 +121,7 @@ kbd {
     min-width: min(260px, 50vw);
 }
 #h-name {
-    font: 700 clamp(12px, 1.6vw, 16px) / 1.2 var(--head);
+    font: 400 clamp(12px, 1.6vw, 16px) / 1.2 var(--head);
     letter-spacing: 0.04em;
     margin-bottom: 4px;
 }
@@ -245,7 +247,7 @@ kbd {
     left: 0;
     right: 0;
     text-align: center;
-    font: 700 clamp(14px, 2.4vw, 22px) var(--head);
+    font: 400 clamp(14px, 2.4vw, 22px) var(--head);
     color: var(--gold-hi);
     text-shadow:
         0 2px 0 #000,
@@ -558,7 +560,10 @@ body.playing #boot {
     animation: ls-wave 0.9s steps(3) infinite alternate;
 }
 .ls-title {
-    font: 900 clamp(30px, 7vmin, 64px) / 1.05 var(--display);
+    font: 400 clamp(34px, 8vmin, 72px) / 1.05 var(--display);
+    /* Marcellus SC has one weight: a thin outline in the letters' own colour makes the title bold
+       crisply, the same in every browser (a faked font-weight: bold smears, and differs by engine). */
+    -webkit-text-stroke: 0.045em var(--gold-hi);
     margin: 6px 0 4px;
     color: var(--gold-hi);
     letter-spacing: 0.04em;
@@ -575,6 +580,7 @@ body.playing #boot {
     text-shadow:
         0 3px 0 #1f3a5a,
         0 0 20px #6ec6ff80;
+    -webkit-text-stroke: 0.04em var(--light);
 }
 .ls-rule {
     width: min(360px, 64vw);
@@ -585,7 +591,7 @@ body.playing #boot {
         repeating-linear-gradient(90deg, var(--gold) 0 6px, transparent 6px 14px) center / 60% 6px no-repeat;
 }
 .ls-sub {
-    font: 600 15px var(--head);
+    font: 400 15px var(--head);
     color: #ffeccc;
     margin: 6px 0 12px;
     text-shadow: 0 1px 0 #000;
@@ -647,7 +653,7 @@ body.playing #boot {
     border-radius: var(--radius);
     background: var(--parchment);
     color: var(--ink);
-    font: 600 15px/1.3 var(--head);
+    font: 400 15px/1.3 var(--head);
     display: flex;
     justify-content: space-between;
     gap: 16px;
@@ -687,6 +693,22 @@ body.playing #boot {
 }
 #boot.ready .ls-controls {
     display: block;
+}
+/* Medium-height screens (laptops, tablets on their side): the menu in two columns. */
+@media (max-height: 820px) {
+    .ls-menu {
+        flex-flow: row wrap;
+        justify-content: center;
+        max-width: 640px;
+        margin: 10px auto;
+    }
+    .menu-btn {
+        min-width: 290px;
+    }
+    .ls-emblem {
+        width: 140px;
+        height: 140px;
+    }
 }
 @media (max-height: 560px) {
     .ls-emblem {
@@ -798,13 +820,13 @@ body.playing #boot {
     opacity: 0;
 }
 .panel h2 {
-    font: 900 22px var(--display);
+    font: 400 22px var(--display);
     color: #7a4a10;
     margin: 0 0 12px;
     text-align: center;
 }
 .panel h3 {
-    font: 700 13px var(--head);
+    font: 400 13px var(--head);
     color: var(--ink-soft);
     margin: 16px 0 8px;
     text-align: center;
@@ -895,7 +917,7 @@ dl.bindings dd {
 }
 /* How to play carousels (live voxel previews from render/preview.ts). */
 .cr-title {
-    font: 700 15px var(--head);
+    font: 400 15px var(--head);
     color: #7a4a10;
     margin: 4px 0 10px;
     text-transform: none !important;
@@ -929,7 +951,7 @@ dl.bindings dd {
     background: #ffe08a;
 }
 .cr-text b {
-    font: 700 16px var(--head);
+    font: 400 16px var(--head);
     color: var(--ink);
 }
 .cr-meta {
@@ -979,7 +1001,7 @@ dl.bindings dd {
 }
 .world-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: 8px;
     max-height: 56vh;
     overflow-y: auto;
@@ -1005,9 +1027,22 @@ dl.bindings dd {
     border-left-color: #e0501a;
 }
 .world-grid b {
-    grid-row: span 2;
-    font: 900 18px var(--display);
+    grid-row: span 3;
+    font: 400 18px var(--display);
     color: #7a4a10;
+}
+.world-grid .stars {
+    grid-column: 2;
+    font-style: normal;
+    font-size: 13px;
+    line-height: 1;
+    color: #c08a10;
+    letter-spacing: 1px;
+}
+.world-grid em {
+    font-style: normal;
+    color: #a0301a;
+    font-weight: 600;
 }
 .world-grid small {
     font: 11px var(--pixel);
@@ -1039,14 +1074,14 @@ dl.bindings dd {
     transform: translate(-50%, 0);
 }
 #intro-num {
-    font: 700 12px var(--head);
+    font: 400 12px var(--head);
     letter-spacing: 0.2em;
     text-transform: uppercase;
     color: var(--ink-soft);
     margin: 0;
 }
 #intro-name {
-    font: 900 clamp(20px, 4vmin, 32px) / 1.2 var(--display);
+    font: 400 clamp(20px, 4vmin, 32px) / 1.2 var(--display);
     color: #7a4a10;
     margin: 6px 0;
 }

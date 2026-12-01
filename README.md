@@ -1,6 +1,6 @@
 # Tribal Lands
 
-A browser clone of the classic Populous: shape the land, guide your people, conquer rival gods. It is a homage to the classic god games of the 16-bit era, however, with its own voxel-based worlds, people and art.
+A browser-based variant of the classic Populous: shape the land, guide your people, conquer rival gods. It is a homage to the classic god games of the 16-bit era, however, with its own voxel-based worlds, people and art.
 
 You are the god of the **Dawn tribe**. Your followers wander a floating island looking for flat
 land to settle. Raise and lower the earth to give them room, and their tents grow into huts,
@@ -33,6 +33,11 @@ Win by conquest, or by completing a **Wonder**.
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a
 **watchtower** (a longer reach for your powers).
+
+Choose your **difficulty** (Pilgrim, Chieftain or God-king), earn up to **three stars** a world
+(win, win within par, win by Wonder or with few losses), face a **challenge** at the end of every
+band of ten, and race everyone else on the **daily world**: the same island for all players each
+day. Lose a world twice and you'll be offered a gentler try.
 
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
 wastes with their lava seas), each with its own trees, plants, food and stone. Worlds come in bands

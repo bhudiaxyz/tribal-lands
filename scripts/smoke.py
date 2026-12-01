@@ -6,6 +6,7 @@ Usage: python scripts/smoke.py [out_dir]   (needs `pip install playwright` + `pl
 Checks, on desktop (1280 x 720), a portrait phone (412 x 860, touch) and a landscape phone
 (860 x 412, touch):
   - boot reaches the main menu with every item on screen, and no page errors occur;
+  - the menu has the Daily world and a Difficulty item that cycles the modes;
   - How to play opens with its carousel preview and pages; New game starts a run;
   - casting Raise at the land under the start changes the terrain (world.version) and spends mana;
   - the camera pans (keys on desktop, the joystick on touch);
@@ -40,6 +41,14 @@ def run(p, name, viewport, touch):
         box = b.bounding_box()
         assert box and box["y"] >= 0 and box["y"] + box["height"] <= viewport["height"], f"{name}: menu item off screen"
 
+    labels = page.locator(".ls-menu .menu-btn span").all_inner_texts()
+    assert "Daily world" in labels and any(l.startswith("Difficulty:") for l in labels), f"{name}: menu items {labels}"
+    diff = page.locator(".ls-menu .menu-btn", has_text="Difficulty:")
+    before = diff.inner_text()
+    diff.click()
+    assert page.locator(".ls-menu .menu-btn", has_text="Difficulty:").inner_text() != before, f"{name}: difficulty cycles"
+    page.locator(".ls-menu .menu-btn", has_text="Difficulty:").click()
+    page.locator(".ls-menu .menu-btn", has_text="Difficulty:").click()  # back to Chieftain
     page.click(".ls-menu .menu-btn >> nth=0")  # New game: first run shows How to play
     page.wait_for_selector("#sheet.open canvas[data-preview]", state="attached", timeout=10_000)
     for _ in range(3):

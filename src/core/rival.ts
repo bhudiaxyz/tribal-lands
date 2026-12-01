@@ -53,7 +53,7 @@ export class Rival {
 
         // 1. Flatten round a settlement, keeping a little mana for miracles (and, once established,
         // saving up for a Wonder if skilled enough to build one).
-        const saving = rivalUses(g.n, "wonder") && !me.wonder && g.time > 180;
+        const saving = rivalUses(g.n, "wonder", g.shift) && !me.wonder && g.time > 180;
         if (!dominant && mine.length && me.mana > (saving ? 260 : 12))
             for (let k = 0; k < 1 + Math.round(this.skill * 2); k++) {
                 const b = mine[Math.floor(r() * mine.length)];
@@ -67,7 +67,7 @@ export class Rival {
         }
 
         // 3. A Wonder, on the first level site found next to one of its settlements.
-        if (rivalUses(g.n, "wonder") && !me.wonder && me.mana >= 230 && mine.length && r() < 0.3)
+        if (rivalUses(g.n, "wonder", g.shift) && !me.wonder && me.mana >= 230 && mine.length && r() < 0.3)
             for (let k = 0; k < 12; k++) {
                 const b = mine[Math.floor(r() * mine.length)];
                 const x = b.x + Math.round((r() - 0.5) * 8),
@@ -84,14 +84,15 @@ export class Rival {
                 ? theirs[Math.floor(r() * theirs.length)]
                 : theirs.reduce((a, b) => (b.level > a.level ? b : a));
             const options: Power[] = ["swamp", "quake"];
-            if (rivalUses(g.n, "volcano")) options.push("volcano");
-            if (rivalUses(g.n, "flood") && g.world.sea < 2) options.push("flood");
+            if (rivalUses(g.n, "volcano", g.shift)) options.push("volcano");
+            // On the drowning isle (a band challenge) the rival floods from the first band.
+            if ((rivalUses(g.n, "flood", g.shift) || g.challenge === "flood") && g.world.sea < 2) options.push("flood");
             const p = options[Math.floor(r() * options.length)];
             if (me.mana >= g.costOf(this.t, p) + (dominant ? 0 : 30)) g.cast(this.t, p, target.x, target.y);
         }
 
         // 5. A champion.
-        if (rivalUses(g.n, "hero") && me.mana > 200 && r() < 0.2) g.cast(this.t, "hero", 0, 0);
+        if (rivalUses(g.n, "hero", g.shift) && me.mana > 200 && r() < 0.2) g.cast(this.t, "hero", 0, 0);
 
         // 6. Causeways for fighters who can't reach the enemy over land.
         const targets = [
@@ -129,7 +130,9 @@ export class Rival {
             g.walkerCount(this.t) >= 4 &&
             mine.length >= 4 &&
             g.time > 60;
-        if (me.behaviour === "settle" && (strong || (me.wonder && r() < 0.3))) {
+        // Building a wonder takes people too: only an established tribe gathers for it.
+        const established = mine.length >= 4 && g.time > 60;
+        if (me.behaviour === "settle" && (strong || (me.wonder && established && r() < 0.3))) {
             const gather = this.skill > 0.45 || !!me.wonder;
             // The totem goes at the settlement nearest the enemy, so the army forms at the front.
             const front = (b: Building) => Math.min(...theirs.map((o) => Math.hypot(o.x - b.x, o.y - b.y)), Infinity);

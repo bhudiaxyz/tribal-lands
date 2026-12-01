@@ -10,21 +10,21 @@
  *   - renderMainMenu(items) / renderButtons(host, actions): plain buttons; first enabled takes focus.
  *   - showSheet / closeSheet / sheetOpen: the modal sheet; Esc / gamepad B = onBack.
  *   - menuNav(dx, dy) / menuSelect() / menuBack(): arrows and pad move focus spatially.
- *   - worldSelectBody(reached, onPick): the Book of Worlds, worlds 1 .. reached + 1 with names
- *     and biomes.
+ *   - worldSelectBody(reached, stars, shift, onPick): the Book of Worlds, worlds 1 .. reached + 1
+ *     with names, band, land, rival, best stars and band challenges.
  *   - howToBody(controls) / wireHowTo(root): How to play as six pages with a pager: the rules,
  *     the powers, the controls, then three carousels with live voxel previews (render/preview.ts):
  *     "Settlements" (six levels, the yurt and shed variants, the five specialist buildings, the
  *     totem), "Trees, plants & stones" (every biome's trees, undergrowth and stone) and "The
  *     people" (every walker kind and the shaman). ◀ ▶ step through each.
- *   - showIntro(n, name, facts): the world title card.
+ *   - showIntro(label, name, facts): the world title card (band, land, rival, challenge, par).
  *
  * Highlights
  *   - Names and labels go in through textContent or esc(); nothing is injected raw.
  *
  * See also: main.ts, render/preview.ts, styles.css.
  */
-import { bandName, difficulty } from "../core/difficulty";
+import { bandName, CHALLENGES, challengeFor, difficulty } from "../core/difficulty";
 import { ADJ, FLAT_FOR, FOOD_GROWTH, FOOD_MAX, LEVELS, POWERS, powerInfo, ROLE_LEVEL, ROLES } from "../core/game";
 import { FOOD_NAMES } from "../render/food";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
@@ -143,20 +143,31 @@ export function menuBack() {
     return true;
 }
 
-const rivalWord = (n: number) => {
-    const s = difficulty(n).skill;
+const rivalWord = (n: number, shift = 0) => {
+    const s = difficulty(n, shift).skill;
     return s < 0.3 ? "timid" : s < 0.5 ? "wary" : s < 0.7 ? "cunning" : s < 0.9 ? "fierce" : "merciless";
 };
-export const worldFacts = (n: number) => `${bandName(n)} · ${BIOME_NAMES[BIOMES[n % 4]]} · rival ${rivalWord(n)}`;
+export const worldFacts = (n: number, shift = 0, biome = BIOMES[n % 4]) =>
+    `${bandName(n, shift)} · ${BIOME_NAMES[biome]} · rival ${rivalWord(n, shift)}`;
 
-export function worldSelectBody(reached: number, onPick: (n: number) => void) {
+/** The Book of Worlds: worlds 1 .. reached + 1, with band, land, best stars and band challenges. */
+export function worldSelectBody(
+    reached: number,
+    stars: Record<number, number>,
+    shift: number,
+    onPick: (n: number) => void
+) {
     const grid = document.createElement("div");
     grid.className = "world-grid";
     for (let n = 0; n <= reached; n++) {
         const b = document.createElement("button");
         b.type = "button";
         b.dataset.biome = BIOMES[n % 4];
-        b.innerHTML = `<b>${n + 1}</b><span>${esc(worldName(n))}</span><small>${esc(worldFacts(n))}</small>`;
+        const st = stars[n] ?? 0;
+        const ch = challengeFor(n);
+        b.innerHTML =
+            `<b>${n + 1}</b><span>${esc(worldName(n))}</span><i class="stars" aria-label="${st} of 3 stars">${"★".repeat(st)}${"☆".repeat(3 - st)}</i>` +
+            `<small>${esc(worldFacts(n, shift))}${ch ? ` · <em>${esc(CHALLENGES[ch].name)}</em>` : ""}</small>`;
         b.addEventListener("click", () => onPick(n));
         grid.append(b);
     }
@@ -394,8 +405,8 @@ export function wireHowTo(root: HTMLElement) {
     show();
 }
 
-export function showIntro(n: number, name: string, facts: string) {
-    $("#intro-num").textContent = `World ${n + 1}`;
+export function showIntro(label: string, name: string, facts: string) {
+    $("#intro-num").textContent = label;
     $("#intro-name").textContent = name;
     $("#intro-facts").textContent = facts;
     const el = $("#intro");

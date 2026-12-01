@@ -232,7 +232,9 @@ shapes never change.
   and rough stone. Bronze: bronze metal, dressed sandstone, terracotta tiles. Iron: steel,
   blue-grey granite, slate.
 - **UI theme:** a "book of worlds". Parchment panels with dark ink and gold-leaf frames over a dawn
-  sky, Cinzel Decorative titles, Cinzel headings, Pixelify Sans text. Toolbar icons are 8 × 8
+  sky, Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings, Pixelify
+  Sans text. The splash title is made bold with a thin outline in the letters' own colour
+  (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Toolbar icons are 8 × 8
   pixel-art SVGs (`ui/hud.ts` `ICONS`).
 - **Splash emblem:** an isometric voxel island built by an inline script in `index.html`. CSS drops
   the cubes in tier by tier, then the island floats, the sun turns, the beam pulses and the banner
@@ -325,12 +327,14 @@ landscape.
   - undergrowth, specialist roles, pathfinding round water and the stuck report
   - flatten, the war banner, adjacency, eras, the Wonder win, alignment, Blessing, food, the
     overlays (they match the rules), the difficulty curve
+  - the daily world, modes, stars and every band challenge
   - deterministic replays and AI-vs-AI growth
   - an idle player surviving world 1, and a strong rival beating an idle player on at least 6 of
     8 worlds within 30 minutes
   - the GPU tiers
 - `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop and
-  on phones in portrait and landscape. It checks the menu, How to play, casting, panning, the
+  on phones in portrait and landscape. It checks the menu (including the Daily world and the
+  Difficulty cycle), How to play, casting, panning, the
   view buttons (on screen, clear of the toolbar, tilt and reset working) and pause.
 - `npm run typecheck`, `npm run build`, `npm run format`.
 
@@ -365,6 +369,39 @@ creeps up only 20% of a band step; each new band is a clear step; it saturates a
 The rival's tools arrive a band at a time (`RIVAL_UNLOCKS`): volcano from band 2, champion from 3,
 flood from 4, Wonder from 5. The Book of Worlds and the intro card show each world's band.
 `scripts/check.ts` asserts the curve never eases and the unlocks arrive in order.
+
+**Grading on top of the curve:**
+
+- **Modes** (`MODES`, main menu "Difficulty"): Pilgrim −1 band, Chieftain 0, God-king +1, applied
+  to every world as `shift` (`difficulty(n, shift)`; the ends of the curve hold). Saved as
+  `save.mode`.
+- **Adaptive ease:** each loss on a world counts (`save.losses`); from the second loss in a row the
+  defeat card also offers "Try again, one band easier" (shift −1 more, that attempt only, never
+  forced). A win clears the count.
+- **Stars** (`starsFor`, `Game.stars()`): one for winning, one for winning within par
+  (`difficulty(n).par`, 8 minutes rising to 16), one for winning by Wonder or losing fewer than
+  `STAR_LOSSES` (10) settlements. The best per world is saved (`save.stars`) and shown in the Book
+  of Worlds; the victory card says what earned each star.
+- **Band challenges** (`challengeFor`, `CHALLENGES`): the tenth world of each band has a twist, in
+  turn: the drowning isle (sea starts a level high; the rival floods from band 1), the race (the
+  rival starts with a Wonder), scarce land (10% more sea), the champion (a rival champion from the
+  start), barren land (no food), the war chest (the rival starts with 400 mana).
+- **The daily world** (after thrust-force's daily planet): `todaySeed()` (yyyymmdd) replaces the
+  layout seed, so everyone gets the same island and name that day, with difficulty from bands 3-6
+  (`dailyN`) and no band challenge. The aim is to win within par; the fastest win per day is saved
+  (`save.daily`).
+
+## 15. Frame loop and idle
+
+After thrust-force: the loop only runs while something animates. When nothing does (paused, game
+over, a sheet open over the menu, reduced motion behind the menu, or on touch devices `MENU_SLEEP`
+(90 s) without input behind the menu), it renders `SETTLE` (1.5 s) more so dialogs finish
+animating, then stops requesting frames and suspends the audio clock. `wake()` restarts it: any
+key, pointer, wheel or resize event, every flow change (menu, sheet, pause, resume, a new run),
+and a 120 ms gamepad poll while asleep (gamepads can't wake a page by events). On touch devices,
+play that has gone quiet (`CALM_AFTER`, 15 s without input) renders at `CALM_FPS` (30): the game
+ticks at 20 Hz, so nothing is lost, and the next touch restores the full rate. The How to play
+previews run their own loop only while the sheet is open; a hidden tab stops everything.
 
 ## 14. Device tiers
 

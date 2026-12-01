@@ -9,7 +9,12 @@
  *   - startup(): the boot sequence behind the splash, one STEPS stage at a time (mana gauge):
  *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
  *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
- *   - showMenu() / startRun(n): Continue (furthest world), New game, Book of Worlds, How to play, Sound.
+ *   - showMenu() / startRun(n, { daily, ease }): Continue (furthest world), New game, Daily world
+ *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
+ *     (Pilgrim / Chieftain / God-king: a band down or up), Sound.
+ *   - End of a world: a win records stars (or the day's best time) and shows what earned each
+ *     star; a loss counts towards the adaptive ease, offered as "Try again, one band easier"
+ *     after two losses in a row (that attempt only, never forced).
  *   - castAt(cell, alt): the selected power at a cell (alt: raise ↔ lower, anything else lowers),
  *     with the game's refusal reason shown as a message; the god's hand strikes on success. With
  *     Flatten selected a drag sculpts: castAt on every new cell the drag crosses.
@@ -17,6 +22,10 @@
  *     from Game.flatMap / influenceMap / territoryMap and refreshed every OVERLAY_S.
  *   - onEvent(e): Game events → sfx, chips, camera shake, messages (eras, wonders, defections,
  *     blessings, banners), war music, win / loss (by conquest or by Wonder).
+ *   - Idle (after thrust-force): when nothing animates (paused, game over, a sheet over the menu,
+ *     reduced motion, or on touch devices 90 s without input behind the menu) the loop runs SETTLE
+ *     seconds more, then stops and suspends audio; wake() (any input, resize, gamepad poll, flow
+ *     change) restarts it. On touch devices quiet play (15 s without input) renders at 30 fps.
  *   - frame(): rAF loop — camera motion (pan, turn, tilt, zoom) from held inputs and the view buttons, the hover cursor, the game update, the
  *     HUD, the overview map (4 Hz), view.sync().
  *
@@ -45,9 +54,10 @@ import {
 } from "./core/game";
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
-import { markHelpSeen, recordWin, save } from "./core/save";
+import { CHALLENGES, dailyN, difficulty, MODES, STAR_LOSSES, todaySeed } from "./core/difficulty";
+import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode } from "./core/save";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
-import { isMuted, setWar, sfx, toggleMute, unlock } from "./fx/audio";
+import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
 import { KINDS } from "./render/characters";
 import { animatePreviews } from "./render/preview";
@@ -102,6 +112,16 @@ let cursor = -1;
 let cursorUntil = 0;
 let useCentre = false;
 let mapT = 0;
+/** The run being played: daily world or campaign, eased or not; the day's best and losses after it ends. */
+let run: { daily: boolean; ease: boolean; record?: boolean; losses?: number } = { daily: false, ease: false };
+/** Today's daily world: one island and name for everyone on a date (core/difficulty.ts). */
+const DAILY_SEED = todaySeed();
+const DAILY_N = dailyN(DAILY_SEED);
+const DAILY_KEY = String(DAILY_SEED);
+const DAILY_PAR = difficulty(DAILY_N).par;
+const modeInfo = () => MODES.find((m) => m.id === save.mode) ?? MODES[1];
+/** Seconds as m:ss. */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 let clashes = 0;
 /** Planning overlay: 0 off, then OVERLAYS[1..3]; refreshed every OVERLAY_S while shown. */
 let overlayMode = 0;
@@ -156,8 +176,8 @@ async function startup() {
     await step(4);
     await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
     await step(STEPS.length);
-    requestAnimationFrame(frame);
     showMenu();
+    wake();
 }
 
 /** The world behind the menu: two AI gods at war on a random early world. */
@@ -170,6 +190,7 @@ function attractGame() {
 }
 
 function showMenu() {
+    wake();
     game = null;
     paused = false;
     body.classList.remove("playing", "paused");
@@ -183,8 +204,21 @@ function showMenu() {
             ? [{ label: "Continue", hint: `World ${save.reached + 1}`, action: () => startRun(save.reached) }]
             : []),
         { label: "New game", action: () => (save.seenHelp ? startRun(0) : howTo(() => startRun(0))) },
+        {
+            label: "Daily world",
+            hint:
+                save.daily[DAILY_KEY] !== undefined
+                    ? `Best ${clock(save.daily[DAILY_KEY])}`
+                    : `Par ${clock(DAILY_PAR)}`,
+            action: () => startRun(DAILY_N, { daily: true }),
+        },
         { label: "Book of Worlds", disabled: save.reached === 0, action: worldSelect },
         { label: "How to play", action: () => howTo() },
+        {
+            label: `Difficulty: ${modeInfo().name}`,
+            hint: modeInfo().blurb,
+            action: () => (setMode(MODES[(MODES.indexOf(modeInfo()) + 1) % MODES.length].id), showMenu()),
+        },
         { label: isMuted() ? "Sound: off" : "Sound: on", action: () => (toggleMute(), showMenu()) },
     ]);
 }
@@ -192,12 +226,13 @@ function showMenu() {
 function worldSelect() {
     showSheet({
         title: "Book of Worlds",
-        body: worldSelectBody(save.reached, (n) => (closeSheet(), startRun(n))),
+        body: worldSelectBody(save.reached, save.stars, modeInfo().shift, (n) => (closeSheet(), startRun(n))),
         actions: [{ label: "Back", kbd: "Esc", action: closeSheet }],
     });
 }
 
 function howTo(then?: () => void) {
+    wake();
     let stop = () => {};
     const done = () => {
         stop();
@@ -219,9 +254,16 @@ function bindings() {
     return `<dl class="bindings">${HELP.map(([k, a]) => `<dt>${k}</dt><dd>${a}</dd>`).join("")}</dl>`;
 }
 
-function startRun(n: number) {
+/**
+ * Start world n. daily: the daily world (today's seed, a band 3-6 difficulty). ease: the adaptive
+ * one-band ease, offered after two losses in a row (this attempt only).
+ */
+function startRun(n: number, opts: { daily?: boolean; ease?: boolean } = {}) {
+    wake();
     unlock();
-    game = new Game(n);
+    run = { daily: !!opts.daily, ease: !!opts.ease };
+    const shift = modeInfo().shift - (opts.ease ? 1 : 0);
+    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift });
     game.onEvent = onEvent;
     paused = false;
     selected = 0;
@@ -233,7 +275,19 @@ function startRun(n: number) {
     body.classList.add("playing");
     body.classList.remove("paused");
     view.sync(game, 0, -1, false, false);
-    showIntro(n, game.world.name, worldFacts(n));
+    const ch = game.challenge;
+    showIntro(
+        run.daily ? "Daily world" : `World ${n + 1}`,
+        game.world.name,
+        [
+            worldFacts(n, shift, game.world.biome),
+            ch && `Band challenge · ${CHALLENGES[ch].name}: ${CHALLENGES[ch].blurb}`,
+            run.daily && `Par ${clock(DAILY_PAR)}`,
+            run.ease && "Eased one band",
+        ]
+            .filter(Boolean)
+            .join(" · ")
+    );
     if (isTouch) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
 }
 
@@ -414,11 +468,13 @@ function onEvent(e: GameEvent) {
     if (e.type === "wonder") view.burst(e.x, e.y, 0xffd060, 120, 6);
     if (e.type === "won") {
         sfx.won();
-        recordWin(g.n);
+        if (run.daily) run.record = recordDaily(DAILY_KEY, g.time);
+        else recordWin(g.n, g.stars());
         showPause("won");
     }
     if (e.type === "lost") {
         sfx.lost();
+        run.losses = run.daily ? 0 : recordLoss(g.n);
         showPause("lost");
     }
 }
@@ -426,6 +482,7 @@ function onEvent(e: GameEvent) {
 // ---- Pause / end ---------------------------------------------------------------------------------
 
 function showPause(kind: "pause" | "won" | "lost") {
+    wake();
     const g = game!;
     paused = true;
     body.classList.add("paused");
@@ -444,18 +501,47 @@ function showPause(kind: "pause" | "won" | "lost") {
                   : "Your tribe is no more"
               : "Paused";
     const s = g.tribes[0].stats;
+    const where = run.daily ? `Daily world · ${g.world.name}` : `World ${g.n + 1} · ${g.world.name}`;
+    const tally = `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${s.miracles} miracles · ${ERAS[g.tribes[0].era].name} · ${clock(g.time)}`;
+    let result = "";
+    if (kind === "won" && run.daily)
+        result = `Won in ${clock(g.time)} · par ${clock(g.diff.par)}${run.record ? " · today's best!" : ` · today's best ${clock(save.daily[DAILY_KEY])}`}`;
+    else if (kind === "won") {
+        // Stars, and what earned (or missed) each one.
+        const st = g.stars();
+        const fast = g.time <= g.diff.par,
+            clean = g.victory === "wonder" || s.lost < STAR_LOSSES;
+        result = `${"★".repeat(st)}${"☆".repeat(3 - st)} · won${fast ? " · within par" : ` · par ${clock(g.diff.par)}`}${clean ? (g.victory === "wonder" ? " · by Wonder" : " · few losses") : ` · ${s.lost} settlements lost`}`;
+    }
     $("#pause .p-score").textContent =
         kind === "pause"
-            ? `World ${g.n + 1} · ${g.world.name} · ${Math.round(g.tribes[0].pop)} people`
-            : `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${s.miracles} miracles · ${ERAS[g.tribes[0].era].name} · ${Math.floor(g.time / 60)} min`;
+            ? `${where} · ${Math.round(g.tribes[0].pop)} people`
+            : [result, tally].filter(Boolean).join(" — ");
+    // Adaptive help: after two losses in a row on a world, offer it one band easier (this attempt only).
+    const canEase =
+        kind === "lost" && !run.daily && (run.losses ?? 0) >= 2 && difficulty(g.n, g.shift - 1).band < g.diff.band;
+    const again = () => startRun(g.n, { daily: run.daily });
     renderButtons($("#pause nav"), [
         ...(kind === "won"
-            ? [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
+            ? run.daily
+                ? [{ label: "Play it again", kbd: "Enter", primary: true, action: again }]
+                : [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
             : kind === "lost"
-              ? [{ label: "Try again", kbd: "Enter", primary: true, action: () => startRun(g.n) }]
+              ? [
+                    { label: "Try again", kbd: "Enter", primary: true, action: again },
+                    ...(canEase
+                        ? [
+                              {
+                                  label: "Try again, one band easier",
+                                  kbd: "E",
+                                  action: () => startRun(g.n, { ease: true }),
+                              },
+                          ]
+                        : []),
+                ]
               : [
                     { label: "Resume", kbd: "Esc", primary: true, action: resume },
-                    { label: "Restart world", kbd: "R", action: () => startRun(g.n) },
+                    { label: "Restart world", kbd: "R", action: () => startRun(g.n, run) },
                 ]),
         { label: isMuted() ? "Sound: off" : "Sound: on", kbd: "M", action: () => (toggleMute(), showPause(kind)) },
         { label: "Main menu", kbd: "Q", action: showMenu },
@@ -467,6 +553,7 @@ function showPause(kind: "pause" | "won" | "lost") {
 }
 
 function resume() {
+    wake();
     if (!game || game.phase !== "play") return;
     paused = false;
     body.classList.remove("paused");
@@ -533,12 +620,54 @@ function info(g: Game, cell: number) {
     return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
 }
 
-function frame(now: number) {
+// ---- Frame loop and idle (after thrust-force) -----------------------------------------------------
+
+/** Seconds of frames after activity stops (dialogs finish animating), before the loop sleeps. */
+const SETTLE = 1.5;
+/** Touch devices: the attract world behind the menu sleeps after this long without input (s). */
+const MENU_SLEEP = 90;
+/** Touch devices: in play, rendering drops to CALM_FPS after this long without input (s). */
+const CALM_AFTER = 15,
+    CALM_FPS = 30;
+const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let running = false;
+let idleFor = 0;
+let inputAt = performance.now();
+
+/** Restart the loop if it is asleep, and note input (main.ts calls it on every input and flow change). */
+function wake() {
+    idleFor = 0;
+    inputAt = performance.now();
+    if (running || !view) return;
+    running = true;
+    last = lastRender = performance.now();
+    owed = 0;
+    governor?.reset();
+    if (game && !paused) resumeAudio();
     requestAnimationFrame(frame);
-    if (settings.maxFps) {
+}
+
+function frame(now: number) {
+    // Anything to animate? A run in play; else the attract world behind the menu, unless a sheet
+    // covers it, motion is reduced, or (touch devices) nobody has touched the screen for a while.
+    const quiet = (now - inputAt) / 1000;
+    const touring = !game && !sheetOpen() && !STILL && !(isTouch && quiet > MENU_SLEEP);
+    const active = (!!game && !paused) || touring;
+    idleFor = active ? 0 : idleFor + Math.min(0.1, (now - last) / 1000);
+    if (idleFor > SETTLE) {
+        running = false;
+        suspendAudio();
+        return;
+    }
+    requestAnimationFrame(frame);
+    // Frame-rate cap: the tier's, and on touch devices a calmer 30 fps once play has gone quiet
+    // (the game ticks at 20 Hz, so nothing is lost; the next touch restores the full rate).
+    const cap =
+        isTouch && game && !paused && quiet > CALM_AFTER ? Math.min(settings.maxFps || 60, CALM_FPS) : settings.maxFps;
+    if (cap) {
         owed += now - lastRender;
         lastRender = now;
-        const min = 1000 / settings.maxFps;
+        const min = 1000 / cap;
         if (owed < min - 1) return;
         owed = Math.min(owed - min, min);
     }
@@ -602,7 +731,7 @@ function wireEvents() {
             if (game && paused) showPause(($("#pause").dataset.state ?? "pause") as "pause" | "won" | "lost");
             else if (!game) showMenu();
         }
-        if (game && paused && e.code === "KeyR" && game.phase === "play") startRun(game.n);
+        if (game && paused && e.code === "KeyR" && game.phase === "play") startRun(game.n, run);
         if (game && paused && e.code === "KeyQ") showMenu();
         const arrow = ARROWS[e.code];
         if (inMenu() && arrow) {
@@ -610,7 +739,13 @@ function wireEvents() {
             menuNav(...arrow);
         }
     });
+    // Gamepads can't wake a sleeping loop by events, so poll their buttons slowly while idle.
+    setInterval(() => !running && pollPads(), 120);
+    // Any input or resize wakes the loop (and resets the quiet timers).
+    for (const ev of ["keydown", "pointerdown", "pointermove", "wheel", "resize"] as const)
+        addEventListener(ev, wake, { passive: true });
     setPadHandler((b) => {
+        wake();
         if (b === "pause") return togglePause();
         if (!inMenu()) return;
         if (b in PAD_DIRS) menuNav(...PAD_DIRS[b]);

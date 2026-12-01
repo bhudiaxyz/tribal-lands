@@ -12,6 +12,7 @@
  *     undergrowth (never blocks building), specialist roles, fighters' pathfinding round water.
  *   - Games: replays are deterministic; AI vs AI games grow both tribes; a strong rival beats an
  *     idle player on at least 6 of 8 worlds within 30 minutes.
+ *   - The daily world, difficulty modes, stars and band challenges.
  *   - New systems: flatten, the war banner, adjacency, eras, wonders, alignment, blessing, food,
  *     overlays (they match the rules), the difficulty curve.
  *   - Tiers: classifyGpu against real renderer strings, including 2016-18 phones (very-low).
@@ -52,7 +53,17 @@ import {
 } from "../src/core/world.ts";
 import { rng } from "../src/core/random.ts";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
-import { bandName, difficulty, rivalUses } from "../src/core/difficulty.ts";
+import {
+    bandName,
+    challengeFor,
+    dailyN,
+    difficulty,
+    MODES,
+    rivalUses,
+    STAR_LOSSES,
+    starsFor,
+    todaySeed,
+} from "../src/core/difficulty.ts";
 
 let failed = 0;
 function ok(cond: unknown, msg: string) {
@@ -299,6 +310,12 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     h.cast(0, "wonder", 20, 20);
     h.cast(0, "raise", 21, 21);
     ok(!h.tribes[0].wonder, "moving the ground under a wonder brings it down");
+    const f = sandbox();
+    add(f, 0, 20, 21, 5);
+    add(f, 1, 40, 40, 5);
+    f.tribes[0].mana = 300;
+    f.cast(0, "wonder", 20, 20);
+    ok(f.castBlock(0, "flatten", 22, 22) !== "" && !!f.tribes[0].wonder, "flatten never topples a wonder by accident");
 }
 {
     // Alignment: cruel miracles make a god wrathful (cheaper wrath, fiercer walkers); kind ones benevolent.
@@ -375,6 +392,60 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
         difficulty(0).mana[0] > difficulty(0).mana[1] && difficulty(99).mana[1] > difficulty(99).mana[0],
         "starting mana favours the player early, the rival late"
     );
+}
+
+{
+    // The daily world: one island per date, not a campaign world, difficulty from bands 3-6.
+    const seed = todaySeed(new Date(2026, 11, 1));
+    ok(seed === 20261201, "todaySeed is yyyymmdd");
+    const a = new Game(dailyN(seed), { seed }),
+        b = new Game(dailyN(seed), { seed });
+    ok(
+        a.world.h.join() === b.world.h.join() && a.world.name === b.world.name,
+        "the daily world is the same for everyone"
+    );
+    ok(a.world.h.join() !== new Game(dailyN(seed)).world.h.join(), "the daily world differs from the campaign world");
+    const tomorrow = todaySeed(new Date(2026, 11, 2));
+    ok(new Game(dailyN(tomorrow), { seed: tomorrow }).world.h.join() !== a.world.h.join(), "a new island every day");
+    for (let d = 0; d < 60; d++) {
+        const band = difficulty(dailyN(todaySeed(new Date(2026, 0, 1 + d)))).band;
+        if (band < 3 || band > 6) ok(false, `daily band ${band} out of 3-6`);
+    }
+}
+{
+    // Modes shift whole bands and never leave the scale.
+    ok(difficulty(25, -1).band === 2 && difficulty(25, 1).band === 4, "Pilgrim / God-king move a band");
+    ok(difficulty(3, -1).band === 1 && difficulty(95, 1).band === 10, "the curve's ends hold");
+    ok(new Game(25, { shift: 1 }).diff.skill > new Game(25).diff.skill, "God-king's rival is sharper");
+    ok(MODES.map((m) => m.shift).join() === "-1,0,1", "three modes");
+}
+{
+    // Stars: one for winning, one within par, one for a Wonder or few losses.
+    const base = { won: true, time: 100, par: 200, byWonder: false, lost: 0 };
+    ok(starsFor(base) === 3 && starsFor({ ...base, won: false }) === 0, "stars: 3 for a clean fast win, 0 for a loss");
+    ok(starsFor({ ...base, time: 300 }) === 2, "stars: slower than par loses one");
+    ok(
+        starsFor({ ...base, lost: STAR_LOSSES }) === 2 && starsFor({ ...base, lost: 50, byWonder: true }) === 3,
+        "stars: a Wonder makes up for losses"
+    );
+}
+{
+    // Band challenges: the tenth world of every band, each with its twist.
+    ok(
+        challengeFor(8) === null && challengeFor(9) === "flood" && challengeFor(19) === "wonder",
+        "challenges end each band"
+    );
+    ok(new Game(9).world.sea === 1, "the drowning isle starts with the sea high");
+    ok(!!new Game(19).tribes[1].wonder, "the race: the rival starts with a Wonder");
+    const share = (n: number) => makeWorld(n).h.filter((v) => v === 0).length;
+    ok(share(29) > share(28), "scarce land: more sea");
+    ok(
+        new Game(39).walkers.some((w) => w.tribe === 1 && w.kind === 6),
+        "the champion: a rival champion from the start"
+    );
+    ok(!makeWorld(49).deco.includes(DECO_FOOD), "barren land: no food");
+    ok(new Game(59).tribes[1].mana >= 400, "the war chest: a rich rival");
+    ok(new Game(dailyN(todaySeed()), { seed: todaySeed() }).challenge === null, "no band challenge on the daily world");
 }
 
 // ---- Games ----
