@@ -19,8 +19,14 @@ same on the far side of the island. Wipe them out to claim the world and move on
 - **Gamepad:** left stick looks around, right stick turns and zooms, A / B cast, LB / RB pick a
   power, X / Y change behaviour, Start pauses.
 
+Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
+walkers), a **house of healing** (faster growth), a **granary** (more people) or a
+**watchtower** (a longer reach for your powers).
+
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
-wastes with their lava seas), and every world's rival is a little sharper than the last.
+wastes with their lava seas), each with its own trees, plants and stone, and every world's rival
+is a little sharper than the last. Its fighters find their way round water, and its god will
+raise causeways to reach you.
 
 ## Run it
 
@@ -32,8 +38,7 @@ npm run build    # production build in dist/
 
 Add `?tier=high|mobile-high|mid|low` to the URL to force a graphics quality tier.
 
-## Credits
 
-All worlds, names, characters, art, sound and music are original and generated in code.
-Built with [three.js](https://threejs.org/), [nipplejs](https://github.com/yoannmoinet/nipplejs),
-TypeScript and Vite. MIT licensed.
+## License
+
+Released under the [MIT License](LICENSE). _Populous_ is a trademark of its owners; this is an independent, non-commercial homage. All worlds, names, characters, art, sound and music are original and generated in code.

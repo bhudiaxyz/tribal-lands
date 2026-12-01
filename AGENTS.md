@@ -16,6 +16,8 @@ Instructions for coding agents working in this repository. Explicit user instruc
 - Terrain must keep the one-step rule (`core/world.ts`): every edit goes through `raise` / `lower` (or uses `relax`). `npm run check` asserts it.
 - Rival AI calls the same `Game.cast` as the player; never give it rule exceptions.
 - No TypeScript parameter properties in `src/core/` (Node's type stripping in `scripts/check.ts` can't run them).
+- Voxel objects follow the macro / micro model (`render/voxel.ts`, CONTRIBUTING.md §9): design shapes as macro boxes and mesh them through `voxelFaces` / `geo`, never as raw three.js primitives. People live in `render/characters.ts`, settlements in `render/buildings.ts`, trees / undergrowth / stones in `render/nature.ts`; shared shapes and colours belong in `render/voxel.ts`.
+- New building models or nature varieties need a How to play carousel entry (`ui/menu.ts`) so players can recognise them.
 - Rendering quality is tiered (`render/tier.ts`); test with `?tier=high|mobile-high|mid|low`. The touch layout comes from `pointer: coarse` CSS in `src/styles.css`.
 - Keep the `tl-save` localStorage format backward-compatible (`core/save.ts`). Don't invalidate players' progress.
 - All worlds, names, characters, art, sound and music are original. Don't copy layouts, names or assets from existing games.
