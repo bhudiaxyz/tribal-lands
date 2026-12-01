@@ -21,8 +21,10 @@
  *     effect (roleOf, capOf). Full buildings send out a walker with half their
  *     people, the kind of walker matching the level. Changing the height under a building ruins
  *     it and its people spill out as a walker.
- *   - Combat: enemy walkers that meet fight until one falls; a walker on an enemy building lays
- *     siege and, if it empties it, takes it over.
+ *   - Combat: enemy walkers that meet fight until one falls; a walker on an enemy building storms
+ *     it, strength against the people inside, and if it wins takes it over. Fighters find the
+ *     nearest enemy they can reach over land by breadth-first search (pathToFoe); when none is
+ *     reachable the rival god raises a causeway across the water.
  *   - Hazards: water drowns, swamp swallows.
  *   - onEvent(e): build, grow, spawn, clash, die, drown, sink, conquer, ruin, cast, won, lost.
  *
@@ -43,6 +45,7 @@ import {
     lower,
     makeWorld,
     N,
+    NEIGH8,
     MAX_SEA,
     openDeco,
     quake,
@@ -223,6 +226,15 @@ export class Game {
     private rivals: Rival[] = [];
     /** Walkers per tribe, counted once per tick (and bumped as walkers are sent out). */
     private walking = [0, 0];
+    /** Fighters per tribe that found no enemy reachable over land since the rival last looked. */
+    stuck = [0, 0];
+    // Pathfinding scratch (pathToFoe), allocated once.
+    private mask = new Uint8Array(N * N);
+    private maskTick = -1;
+    private seen = new Uint32Array(N * N);
+    private prev = new Int32Array(N * N);
+    private queue = new Int32Array(N * N);
+    private stamp = 0;
 
     constructor(n: number, opts: { demo?: boolean } = {}) {
         this.n = n;
@@ -583,19 +595,11 @@ export class Game {
             return this.headFor(w, tx, ty);
         }
         if (beh === "fight") {
-            let best = Infinity,
-                bx = 0,
-                by = 0;
-            for (const o of this.walkers) {
-                const d = Math.hypot(o.x - w.x, o.y - w.y);
-                if (o.tribe !== w.tribe && !o.dead && d < best) ((best = d), (bx = o.x), (by = o.y));
-            }
-            for (const b of this.buildings) {
-                // Settlements are the prize: they count as closer than walkers.
-                const d = Math.hypot(b.x + 0.5 - w.x, b.y + 0.5 - w.y) * 0.6;
-                if (b.tribe !== w.tribe && d < best) ((best = d), (bx = b.x + 0.5), (by = b.y + 0.5));
-            }
-            if (best < Infinity) return this.headFor(w, bx, by);
+            // Step along the shortest land path to the nearest enemy; none reachable: note it
+            // (the rival god bridges the water) and settle meanwhile.
+            const next = this.pathToFoe(idx(cx, cy), w.tribe);
+            if (next >= 0) return this.headFor(w, (next % N) + 0.5, ((next / N) | 0) + 0.5);
+            this.stuck[w.tribe]++;
         }
         const here = idx(cx, cy);
         if (w.kind !== HERO && w.age > 0.5 && this.canBuild(here) && this.flatAround(here) >= 3)
@@ -614,6 +618,60 @@ export class Game {
         }
         if (best >= 0) return this.headFor(w, (best % N) + 0.5, ((best / N) | 0) + 0.5);
         this.headFor(w, cx + 0.5 + Math.round((this.r() - 0.5) * 8), cy + 0.5 + Math.round((this.r() - 0.5) * 8));
+    }
+
+    /** Cells holding each tribe's buildings and walkers (bit 1 << tribe), rebuilt once per tick on demand. */
+    private occupancy() {
+        if (this.maskTick === this.ticks) return;
+        this.maskTick = this.ticks;
+        this.mask.fill(0);
+        for (const b of this.buildings) this.mask[b.i] |= 1 << b.tribe;
+        for (const w of this.walkers) if (!w.dead) this.mask[idx(Math.floor(w.x), Math.floor(w.y))] |= 1 << w.tribe;
+    }
+
+    private walkable(i: number) {
+        return isLand(this.world, i) && this.world.deco[i] !== DECO_SWAMP;
+    }
+
+    /**
+     * Breadth-first search over land (water and swamp are walls) from cell `from` to the nearest
+     * cell holding an enemy of tribe t. Returns the first cell to step to on that path (the enemy's
+     * own cell when adjacent), or -1 when no enemy can be reached.
+     */
+    private pathToFoe(from: number, t: Tribe): number {
+        this.occupancy();
+        const foe = 1 << (1 - t),
+            seen = this.seen,
+            prev = this.prev,
+            q = this.queue;
+        const stamp = ++this.stamp;
+        let head = 0,
+            tail = 0;
+        q[tail++] = from;
+        seen[from] = stamp;
+        prev[from] = -1;
+        while (head < tail) {
+            const c = q[head++];
+            if (c !== from && this.mask[c] & foe) {
+                let step = c;
+                while (prev[step] !== from) step = prev[step];
+                return step;
+            }
+            const x = c % N,
+                y = (c / N) | 0;
+            for (const [dx, dy] of NEIGH8) {
+                if (!inside(x + dx, y + dy)) continue;
+                const j = idx(x + dx, y + dy);
+                if (seen[j] === stamp || !this.walkable(j)) continue;
+                // No cutting corners: a diagonal step needs both side cells walkable too, or the
+                // straight-line walk between cell centres would clip the water.
+                if (dx && dy && !(this.walkable(idx(x + dx, y)) && this.walkable(idx(x, y + dy)))) continue;
+                seen[j] = stamp;
+                prev[j] = c;
+                q[tail++] = j;
+            }
+        }
+        return -1;
     }
 
     private headFor(w: Walker, x: number, y: number) {
@@ -655,8 +713,11 @@ export class Rival {
         const me = g.tribes[this.t],
             foe = g.tribes[1 - this.t];
         const mine = g.buildings.filter((b) => b.tribe === this.t);
+        // Far ahead (3 × the enemy's people): stop building up and spend every think on miracles,
+        // so the war ends instead of grinding on against the last scattered settlements.
+        const dominant = me.pop > foe.pop * 3;
         // Flatten: bring a neighbour of one settlement to its height.
-        for (let k = 0; k < 1 + Math.round(this.skill * 3) && mine.length; k++) {
+        for (let k = 0; k < (dominant ? 0 : 1 + Math.round(this.skill * 3)) && mine.length; k++) {
             const b = mine[Math.floor(r() * mine.length)];
             const x = b.x + Math.round((r() - 0.5) * 4.99),
                 y = b.y + Math.round((r() - 0.5) * 4.99);
@@ -665,17 +726,45 @@ export class Rival {
             if (h < g.world.h[b.i]) g.cast(this.t, "raise", x, y);
             else if (h > g.world.h[b.i]) g.cast(this.t, "lower", x, y);
         }
-        // Miracles against the enemy's best settlement.
+        // Miracles against the enemy's best settlement (any of them, when dominant).
         const theirs = g.buildings.filter((b) => b.tribe !== this.t);
-        if (theirs.length && r() < 0.1 + this.skill * 0.3) {
-            const target = theirs.reduce((a, b) => (b.level > a.level ? b : a));
+        if (theirs.length && (dominant || r() < 0.1 + this.skill * 0.3)) {
+            const target = dominant
+                ? theirs[Math.floor(r() * theirs.length)]
+                : theirs.reduce((a, b) => (b.level > a.level ? b : a));
             const options: Power[] = ["swamp", "quake"];
             if (this.skill > 0.35) options.push("volcano");
             if (this.skill > 0.6 && g.world.sea < 2) options.push("flood");
             const p = options[Math.floor(r() * options.length)];
-            if (me.mana >= powerInfo(p).cost + 30) g.cast(this.t, p, target.x, target.y);
+            if (me.mana >= powerInfo(p).cost + (dominant ? 0 : 30)) g.cast(this.t, p, target.x, target.y);
         }
         if (this.skill > 0.4 && me.mana > 200 && r() < 0.2) g.cast(this.t, "hero", 0, 0);
+        // Fighters who can't reach the enemy over land: raise a causeway across the water, from the
+        // settlement nearest the enemy toward the nearest enemy settlement or walker.
+        const targets = [
+            ...theirs.map((o) => ({ x: o.x, y: o.y })),
+            ...g.walkers.filter((k) => k.tribe !== this.t).map((k) => ({ x: Math.floor(k.x), y: Math.floor(k.y) })),
+        ];
+        if (g.stuck[this.t] > 0 && mine.length && targets.length) {
+            let best = Infinity,
+                a = mine[0],
+                b = targets[0];
+            for (const m of mine)
+                for (const o of targets) {
+                    const d = Math.hypot(o.x - m.x, o.y - m.y);
+                    if (d < best) ((best = d), (a = m), (b = o));
+                }
+            const steps = Math.ceil(best);
+            for (let k = 1; k < steps; k++) {
+                const x = Math.round(a.x + ((b.x - a.x) * k) / steps),
+                    y = Math.round(a.y + ((b.y - a.y) * k) / steps);
+                if (!isLand(g.world, idx(x, y))) {
+                    g.cast(this.t, "raise", x, y);
+                    break;
+                }
+            }
+        }
+        g.stuck[this.t] = 0;
         // Behaviour from the balance of power: settle until strong enough, then (if skilled) gather
         // an army at the totem for a while before sending it to fight.
         if (g.time < this.until) return;

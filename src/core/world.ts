@@ -189,7 +189,8 @@ function clearAround(w: World, i: number) {
         y = (i / N) | 0;
     for (let dy = -2; dy <= 2; dy++)
         for (let dx = -2; dx <= 2; dx++)
-            if (inside(x + dx, y + dy) && !openDeco(w.deco[idx(x + dx, y + dy)])) w.deco[idx(x + dx, y + dy)] = DECO_NONE;
+            if (inside(x + dx, y + dy) && !openDeco(w.deco[idx(x + dx, y + dy)]))
+                w.deco[idx(x + dx, y + dy)] = DECO_NONE;
 }
 
 // ---- Terraforming --------------------------------------------------------------------------------

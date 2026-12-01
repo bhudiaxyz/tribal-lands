@@ -12,10 +12,11 @@
  *   - menuNav(dx, dy) / menuSelect() / menuBack(): arrows and pad move focus spatially.
  *   - worldSelectBody(reached, onPick): the Book of Worlds, worlds 1 .. reached + 1 with names
  *     and biomes.
- *   - howToBody(controls) / wireHowTo(root): How to play as pages with a pager: the rules, the
- *     powers, the controls, then two carousels with live voxel previews (render/preview.ts):
- *     "Settlements & land" (six levels, the totem, trees and rocks) and "The people" (every
- *     walker kind and the shaman). ◀ ▶ step through each.
+ *   - howToBody(controls) / wireHowTo(root): How to play as six pages with a pager: the rules,
+ *     the powers, the controls, then three carousels with live voxel previews (render/preview.ts):
+ *     "Settlements" (six levels, the yurt and shed variants, the five specialist buildings, the
+ *     totem), "Trees, plants & stones" (every biome's trees, undergrowth and stone) and "The
+ *     people" (every walker kind and the shaman). ◀ ▶ step through each.
  *   - showIntro(n, name, facts): the world title card.
  *
  * Highlights
@@ -23,9 +24,10 @@
  *
  * See also: main.ts, render/preview.ts, styles.css.
  */
-import { FLAT_FOR, LEVELS, POWERS, skillFor } from "../core/game";
+import { FLAT_FOR, LEVELS, POWERS, ROLE_LEVEL, ROLES, skillFor } from "../core/game";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
 import { KINDS } from "../render/characters";
+import { NATURE_NAMES } from "../render/nature";
 import { ICONS, pixelIcon } from "./hud";
 
 export interface MenuItem {
@@ -185,7 +187,7 @@ interface Slide {
 }
 const LAND: Slide[] = [
     ...LEVELS.map((l, i) => ({
-        id: `b${i}`,
+        id: `b:L${i}`,
         name: l.name,
         meta: `${FLAT_FOR[i]}+ flat cells · holds ${l.cap}`,
         blurb: [
@@ -198,24 +200,55 @@ const LAND: Slide[] = [
         ][i],
     })),
     {
+        id: "b:yurt",
+        name: "Yurt",
+        meta: "a tent, another way",
+        blurb: "Some tribespeople raise a round felt yurt instead of a hide tent. It works just the same.",
+    },
+    {
+        id: "b:shed",
+        name: "Shed",
+        meta: "a hut, another way",
+        blurb: "A timber lean-to with a woodpile and chopping stump, in place of a mud hut.",
+    },
+    ...ROLES.slice(1).map((r) => ({
+        id: `b:${r.id}`,
+        name: r.name,
+        meta: `specialist · from a ${LEVELS[ROLE_LEVEL].name.toLowerCase()}`,
+        blurb: `${r.blurb} About half of all settlements take a calling once they grow to a cottage.`,
+    })),
+    {
         id: "totem",
         name: "Totem",
         meta: "free to move",
         blurb: "Your tribe's rallying point, kept by a dancing shaman. Gathering walkers march here and merge.",
     },
-    {
-        id: "tree",
-        name: "Trees",
-        meta: "block building",
-        blurb: "Forests fill the land; nothing is built on a tree. Raise or lower the ground to clear it.",
-    },
-    {
-        id: "rock",
-        name: "Boulders",
-        meta: "block building",
-        blurb: "Scattered stone. Earthquakes and volcanoes leave more; reshape the land to clear them.",
-    },
 ];
+/** Every biome's trees, two of its plants and one stone, from render/nature.ts. */
+const NATURE: Slide[] = BIOMES.flatMap((b) => {
+    const n = NATURE_NAMES[b];
+    const where = BIOME_NAMES[b].toLowerCase();
+    return [
+        ...n.trees.map((name, i) => ({
+            id: `n:${b}:trees:${i}`,
+            name,
+            meta: `tree · ${where}`,
+            blurb: "Nothing is built on a tree. Raise or lower the ground beneath it to clear it.",
+        })),
+        ...[0, 2].map((i) => ({
+            id: `n:${b}:flora:${i}`,
+            name: n.flora[i],
+            meta: `undergrowth · ${where}`,
+            blurb: "Undergrowth never stands in the way: your people clear it when they build.",
+        })),
+        {
+            id: `n:${b}:rocks:${b === "meadow" ? 2 : 0}`,
+            name: n.rocks[b === "meadow" ? 2 : 0],
+            meta: `stone · ${where}`,
+            blurb: "Stone blocks building. Earthquakes and volcanoes leave more; reshape the land to clear it.",
+        },
+    ];
+});
 const PEOPLE: Slide[] = [
     ...KINDS.map((k, i) => ({
         id: `w${i}`,
@@ -230,7 +263,7 @@ const PEOPLE: Slide[] = [
         blurb: "Dances by your totem wherever you plant it, calling the tribe together.",
     },
 ];
-const SETS: Record<string, Slide[]> = { land: LAND, people: PEOPLE };
+const SETS: Record<string, Slide[]> = { land: LAND, people: PEOPLE, nature: NATURE };
 
 function carousel(set: string, title: string, note: string) {
     return `<h3 class="cr-title">${title}</h3>
@@ -243,7 +276,7 @@ function carousel(set: string, title: string, note: string) {
 <p class="cr-note">${note}</p>`;
 }
 
-const PAGES = ["The rules", "Powers", "Controls", "Settlements & land", "The people"];
+const PAGES = ["The rules", "Powers", "Controls", "Settlements", "Trees, plants & stones", "The people"];
 
 export function howToBody(controls: string) {
     const pages = [
@@ -252,8 +285,13 @@ export function howToBody(controls: string) {
         controls,
         carousel(
             "land",
-            "Settlements &amp; land",
+            "Settlements",
             "A settlement counts the flat, empty cells in the 5 × 5 square around it. Ruin one by moving the ground beneath it."
+        ),
+        carousel(
+            "nature",
+            "Trees, plants &amp; stones",
+            "Every land grows its own trees and undergrowth, and has its own stone."
         ),
         carousel(
             "people",

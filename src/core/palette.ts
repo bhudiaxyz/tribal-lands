@@ -16,7 +16,8 @@
  *   - The UI theme (parchment, gold, sky) lives in styles.css as CSS variables; nothing here
  *     needs to reach the DOM.
  *
- * See also: render/terrain.ts, render/characters.ts, render/models.ts; CONTRIBUTING.md "9. Look and feel".
+ * See also: render/terrain.ts, render/characters.ts, render/buildings.ts, render/nature.ts;
+ * CONTRIBUTING.md "9. Look and feel".
  */
 import type { Biome } from "./world";
 import { MAX_H } from "./world";

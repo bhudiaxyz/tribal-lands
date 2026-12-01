@@ -26,7 +26,7 @@
  *     each meshed as SUB³ micro-voxels by render/voxel.ts.
  *   - Skin and hair vary per walker (SKINS × HAIRS), clothes take the tribe's colours.
  *
- * See also: render/voxel.ts (mesher), render/models.ts (buildings, trees, totem), render/view.ts; CONTRIBUTING.md "10. Characters".
+ * See also: render/voxel.ts (mesher), render/buildings.ts, render/nature.ts, render/view.ts; CONTRIBUTING.md "10. Characters and buildings".
  */
 import * as THREE from "three";
 import { HERO } from "../core/game";
@@ -315,7 +315,8 @@ export function walkerModel(kind: number, tribe: number, variant: number): Chara
             const cycle = t % fidget;
             if (cycle < 1.2) {
                 const g = Math.sin((cycle / 1.2) * Math.PI);
-                if (variant % 2) a1 = 0.1 + g * 2.9; // scratch / wave
+                if (variant % 2)
+                    a1 = 0.1 + g * 2.9; // scratch / wave
                 else ((a0 = a1 = 0.1 + g * 0.6), (lean = 0.12 * g)); // stretch back
             }
             if (shield) a0 = 0.4;

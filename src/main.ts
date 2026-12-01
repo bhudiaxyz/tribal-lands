@@ -23,7 +23,19 @@
  * See also: core/game.ts, render/view.ts, ui/menu.ts, ui/hud.ts, player/input.ts, fx/audio.ts.
  */
 import "./styles.css";
-import { capOf, HERO, LEVELS, POWERS, ROLES, roleOf, type Building, powerInfo, type Behaviour, type GameEvent, type Power } from "./core/game";
+import {
+    capOf,
+    HERO,
+    LEVELS,
+    POWERS,
+    ROLES,
+    roleOf,
+    type Building,
+    powerInfo,
+    type Behaviour,
+    type GameEvent,
+    type Power,
+} from "./core/game";
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
 import { markHelpSeen, recordWin, save } from "./core/save";
@@ -445,8 +457,7 @@ function frame(now: number) {
     } else {
         pollPads();
         attract.update(dt * 2);
-        if (attract.phase !== "play" || attract.time > 600)
-            attract = attractGame();
+        if (attract.phase !== "play" || attract.time > 600) attract = attractGame();
         view.sync(attract, dt, -1, false, true);
     }
 }

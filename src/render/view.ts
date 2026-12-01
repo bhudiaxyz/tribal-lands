@@ -33,7 +33,7 @@
  *     where it walks (or its foe in a fight), hops between terrace levels, and when it falls,
  *     topples and sinks into the ground before the model goes.
  *
- * See also: render/voxel.ts, render/terrain.ts, render/models.ts, render/characters.ts, fx/;
+ * See also: render/voxel.ts, render/terrain.ts, render/buildings.ts, render/nature.ts, render/characters.ts, fx/;
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
@@ -43,13 +43,14 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { HERO, type Game, type Walker } from "../core/game";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
-import { DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
+import { DECO_FLORA, DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
 import { Effects } from "../fx/effects";
 import { SHAMAN, walkerModel, type Character } from "./characters";
-import { faceGeometry, GLOW, SOLID, voxelFaces, voxelHash, type Box } from "./voxel";
-import { buildingGeo, BV, decoGeos, totemGeo, type Geo } from "./models";
+import { BV, faceGeometry, GLOW, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
+import { BUILDING_MODELS, buildingGeo, buildingModel, totemGeo } from "./buildings";
+import { natureGeos } from "./nature";
 import {
     CHUNKS,
     MICRO,
@@ -118,9 +119,12 @@ export class View {
     private deco: THREE.InstancedMesh[] = [];
     private decoStart: number[] = [];
     private decoParts: number[] = [];
-    /** Building meshes per level * 2 + tribe (solid, then glow if any), and this frame's counts. */
+    /** Decor variety ranges in decoStart: trees, then rocks, then undergrowth. */
+    private decoKinds = { trees: 0, rocks: 0, flora: 0 };
+    /** Building meshes per model index * 2 + tribe (solid, then glow if any), and this frame's counts. */
     private buildings: THREE.InstancedMesh[][] = [];
-    private buildCounts = new Int32Array(12);
+    private buildCounts = new Int32Array(BUILDING_MODELS.length * 2);
+    private modelIndex = new Map<string, number>(BUILDING_MODELS.map((m, i) => [m, i]));
     private walkers = new Map<number, WalkerView>();
     /** Models leaving the scene: fallen ones topple and sink, the rest shrink away. */
     private dying: { c: Character; t: number; fell: boolean }[] = [];
@@ -408,11 +412,13 @@ export class View {
         this.water = water;
         this.land.add(water);
 
-        // Decor: tree variants and rock, one InstancedMesh (+ glow) each.
+        // Decor: every tree, boulder and undergrowth variety, one InstancedMesh (+ glow) each.
         this.deco = [];
         this.decoStart = [];
         this.decoParts = [];
-        for (const geo of decoGeos(w.biome, p.rock)) {
+        const nat = natureGeos(w.biome, p.rock);
+        this.decoKinds = { trees: nat.trees.length, rocks: nat.rocks.length, flora: nat.flora.length };
+        for (const geo of [...nat.trees, ...nat.rocks, ...nat.flora]) {
             const ms = instanced(geo, DECO_CAP);
             this.decoStart.push(this.deco.length);
             this.decoParts.push(ms.length);
@@ -420,15 +426,16 @@ export class View {
         }
         for (const m of this.deco) this.land.add(m);
 
-        // Buildings: one InstancedMesh (+ glow) per level and tribe. They move every frame, so
+        // Buildings: one InstancedMesh (+ glow) per model and tribe. They change every frame, so
         // they skip frustum culling rather than recomputing bounds each frame.
         this.buildings = [];
-        for (let l = 0; l < 6; l++)
+        BUILDING_MODELS.forEach((model, mi) => {
             for (let t = 0; t < 2; t++) {
-                const ms = instanced(buildingGeo(l, t), BUILD_CAP);
+                const ms = instanced(buildingGeo(model, t), BUILD_CAP);
                 for (const m of ms) ((m.frustumCulled = false), this.land.add(m));
-                this.buildings[l * 2 + t] = ms;
+                this.buildings[mi * 2 + t] = ms;
             }
+        });
 
         this.totems = [0, 1].map((t) => {
             const mesh = new THREE.Group();
@@ -454,18 +461,26 @@ export class View {
     private layDecor() {
         const w = this.world!;
         const counts = new Array(this.deco.length).fill(0);
-        const trees = this.decoStart.length - 1;
+        const { trees, rocks, flora } = this.decoKinds;
         for (let i = 0; i < N * N; i++) {
             const d = w.deco[i];
-            if (d !== DECO_TREE && d !== DECO_ROCK) continue;
+            if (d !== DECO_TREE && d !== DECO_ROCK && d !== DECO_FLORA) continue;
             const x = i % N,
                 y = (i / N) | 0;
             const hsh = voxelHash(x, 3, y);
-            const kind = d === DECO_ROCK ? trees : Math.floor(hsh * trees);
+            const kind =
+                d === DECO_TREE
+                    ? Math.floor(hsh * trees)
+                    : d === DECO_ROCK
+                      ? trees + Math.floor(hsh * rocks)
+                      : trees + rocks + Math.floor(hsh * flora);
             this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(hsh * 16) * (Math.PI / 2));
-            const sc = 0.8 + 0.35 * voxelHash(y, 5, x);
+            const sc = (d === DECO_FLORA ? 0.6 : 0.8) + (d === DECO_FLORA ? 0.25 : 0.35) * voxelHash(y, 5, x);
             this.s.set(sc, sc, sc);
-            this.m4.compose(this.v.set(cellX(x), w.h[i] * STEP, cellZ(y)), this.q, this.s);
+            // Undergrowth sits off-centre, on the micro-voxel grid.
+            const off = (k: number) =>
+                d === DECO_FLORA ? (Math.floor(voxelHash(x, k, y) * 5) - 2) * (1 / MICRO) * 0.5 : 0;
+            this.m4.compose(this.v.set(cellX(x) + off(7), w.h[i] * STEP, cellZ(y) + off(8)), this.q, this.s);
             const at = this.decoStart[kind];
             for (let j = at; j < at + this.decoParts[kind]; j++) this.deco[j].setMatrixAt(counts[j]++, this.m4);
         }
@@ -512,7 +527,7 @@ export class View {
         const counts = this.buildCounts.fill(0);
         this.s.set(1, 1, 1);
         for (const b of g.buildings) {
-            const k = b.level * 2 + b.tribe;
+            const k = this.modelIndex.get(buildingModel(b))! * 2 + b.tribe;
             const n = counts[k];
             if (n >= BUILD_CAP) continue;
             counts[k]++;
@@ -544,7 +559,9 @@ export class View {
             const x = cursor % N,
                 y = (cursor / N) | 0;
             this.cursor.position.set(cellX(x), Math.max(w.h[cursor], w.sea) * STEP + 0.01, cellZ(y));
-            this.cursor.material.color.setHex(cursorOk ? 0xffe070 : 0xff5040).multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
+            this.cursor.material.color
+                .setHex(cursorOk ? 0xffe070 : 0xff5040)
+                .multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
         }
 
         this.effects.update(dt);

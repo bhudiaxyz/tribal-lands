@@ -2,9 +2,9 @@
  * Voxel — the macro / micro voxel model every object in the world is built with.
  *
  * Purpose
- *   One mesher and one set of materials for walkers, buildings, trees, rocks, the totem, the
- *   cursor and the birds (and the same two-level rule, re-implemented for speed, in the terrain,
- *   water, clouds and sparks). Shapes are designed in MACRO voxels: the chunky silhouette. Each
+ *   The code every voxel object shares: one mesher and one set of materials for walkers,
+ *   buildings, trees, rocks, the totem, the cursor and the birds (the same two-level rule is
+ *   re-implemented, for speed, in the terrain, water, clouds and chips). Shapes are designed in MACRO voxels: the chunky silhouette. Each
  *   macro voxel is meshed as SUB × SUB × SUB MICRO voxels. A macro voxel keeps its own shade and
  *   every micro voxel adds a finer jitter on top, so things read as chunky blocks made of
  *   finely cut stone, wood and cloth.
@@ -17,15 +17,18 @@
  *   - partMesh(boxes, scale, offset): lit + glow meshes in a Group.
  *   - voxelHash(x, y, z): the stable lattice hash all jitter uses.
  *   - SOLID / GLOW: the two shared materials.
+ *   - Prop builders (buildings.ts, nature.ts, the cursor): BV, Geo, geo(boxes), pyramid / gable /
+ *     ring shapes, and common colours (WOOD, STONE, DOOR, WINDOW, GOLD, STEEL …).
  *
  * Highlights
  *   - Macro / micro sizes in world units (CONTRIBUTING.md "9. Look and feel" has the table):
  *     terrain 1 cell / 1/4 (terrain.ts MICRO); water and lava 1 cell / 1/4 texels (view.ts);
- *     buildings, trees, rocks, totem and cursor 1/12 / 1/36 (models.ts BV); walkers 1/28 / 1/84
+ *     buildings, trees, rocks, totem and cursor 1/12 / 1/36 (BV, below); walkers 1/28 / 1/84
  *     (characters.ts VOX); birds 0.14 / 0.047 before flock scale (fx/birds.ts); clouds 0.48 /
  *     0.16 (fx/clouds.ts, shader-sampled); sparks are loose 1/8 chips (fx/effects.ts).
  *
- * See also: render/characters.ts, render/models.ts, render/terrain.ts; CONTRIBUTING.md "9. Look and feel".
+ * See also: render/characters.ts (people), render/buildings.ts, render/nature.ts, render/terrain.ts;
+ * CONTRIBUTING.md "9. Look and feel".
  */
 import * as THREE from "three";
 
@@ -127,3 +130,64 @@ export function partMesh(boxes: Box[], scale: number, offset: number[] = [0, 0, 
     }
     return g;
 }
+
+// ---- Shared builders for props (buildings, nature, totem, cursor) ----------------------------------
+
+/** Building, prop and cursor macro-voxel size in world units: twelve macro voxels per cell. */
+export const BV = 1 / 12;
+
+/** A prop's geometry: lit voxels and (optionally) glowing ones, sharing SOLID / GLOW. */
+export interface Geo {
+    solid: THREE.BufferGeometry;
+    glow?: THREE.BufferGeometry;
+}
+
+/** Mesh macro boxes (BV scale) into a Geo centred on (cx, cz) voxels, standing on y = 0. */
+export function geo(boxes: Box[], cx = 6, cz = 6): Geo {
+    const { solid, glow } = voxelFaces(boxes);
+    const make = (f: FaceSet) => faceGeometry(f, BV).translate(-cx * BV, 0, -cz * BV);
+    return { solid: make(solid), glow: glow.pos.length ? make(glow) : undefined };
+}
+
+/** Square layers shrinking by one voxel each side: a hipped roof, a cone, a canopy. */
+export function pyramid(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    layers: number,
+    c: number,
+    alt = c,
+    step = 1
+): Box[] {
+    const out: Box[] = [];
+    for (let i = 0; i < layers && w - 2 * i > 0; i++)
+        out.push([x + i, y + i * step, z + i, w - 2 * i, step, w - 2 * i, i % 2 ? alt : c]);
+    return out;
+}
+
+/** A gabled roof running along x: layers shrinking in z. */
+export function gable(x: number, y: number, z: number, w: number, d: number, c: number, alt = c): Box[] {
+    const out: Box[] = [];
+    for (let i = 0; 2 * i < d; i++) out.push([x, y + i, z + i, w, 1, d - 2 * i, i % 2 ? alt : c]);
+    return out;
+}
+
+/** Four walls of a hollow square, w across. */
+export function ring(x: number, y: number, z: number, w: number, h: number, c: number): Box[] {
+    return [
+        [x, y, z, w, h, 1, c],
+        [x, y, z + w - 1, w, h, 1, c],
+        [x, y, z, 1, h, w, c],
+        [x + w - 1, y, z, 1, h, w, c],
+    ];
+}
+
+/** Common material colours. */
+export const WOOD = 0x7a4e2a,
+    DARKWOOD = 0x4a3020,
+    STONE = 0x9a948c,
+    DOOR = 0x2a1a12,
+    WINDOW = 0xffd88a,
+    GOLD = 0xf2c23a,
+    STEEL = 0x9aa2ae;
