@@ -28,28 +28,45 @@ island, so terrain has its own mesher (`render/terrain.ts`).
 ```text
 src/core/      pure rules, no DOM or three.js
   world.ts       the land: generation, terraforming, decor (trees, rocks, undergrowth, food, swamp)
-  game.ts        the rules: settlements, walkers, powers, eras, wonders, alignment, overlays' data
+  rules.ts       the rules' vocabulary: powers, levels, roles, eras, types, tuning constants
+  game.ts        the simulation: settlements, walkers, casting, eras, wonders, alignment, overlays' data
   rival.ts       the rival god's AI (only Game.cast)
   difficulty.ts  the difficulty curve: bands of ten worlds
+  colors.ts      every shared colour, named (pure, no imports)
   palette.ts, save.ts, random.ts
 src/render/    reads game state, never writes it
-  voxel.ts       shared: the macro / micro mesher, materials, Geo builder, roof and wall shapes,
-                 common colours, era palettes, the tier's voxel detail
+  voxel.ts       shared: the macro / micro mesher (with surface relief), materials, Geo builder,
+                 roof and wall shapes, the tier's voxel detail
+  materials.ts   shared: the era palettes (forEra)
   characters.ts  people: the rigged walker models and their animation
   buildings.ts   settlements (six levels, variants, specialists), totem, war banner, Wonder, hand
   nature.ts      trees, undergrowth and boulders per biome
   food.ts        food patches per biome: fruit, herbs, fungi, root crops (kept apart from scenery)
   terrain.ts     the chunked island mesh
+  fx.ts          particle presets: digging, rubble, dust, eruptions, quakes, spray, farming
   view.ts        the scene: instancing, walkers, camera, picking, post-processing
   preview.ts     How to play turntables
   tier.ts        GPU tiers and the Governor
-src/fx/        effects.ts (chips), clouds.ts, birds.ts, audio.ts
-src/ui/        hud.ts (HUD, toolbar, overview map), menu.ts (menus, sheets, How to play)
+src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
+src/ui/        hud.ts (HUD, toolbar, overview map), menu.ts (menus, sheets, How to play),
+               tutorial.ts (the guided first world)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
 src/main.ts    composition root
 ```
 
 The game ticks at 20 Hz (`TICK`). Rendering interpolates walkers by `game.alpha`.
+
+Imports run one way: `core` imports nothing outside it; `render` and `fx` import `core`; `ui` and
+`player` import `core` (and `render` for display names); `main.ts` imports everything. The UI,
+input and models import the rules' tables from `core/rules.ts`, never the simulation, and
+`core/rival.ts` imports the Game only as a type, so there are no runtime import cycles.
+
+**Constants live in one place.** A value used in more than one module is declared once, in the
+module that owns it, and imported everywhere else; text that quotes a rule (role blurbs, the
+tutorial) is built from the constant. Rule numbers are in `core/rules.ts` (the `ROLES` blurbs use
+`ARMOURY_STR`, `HEALER_GROW` ...; `MAX_MANA` fills the HUD bar; `PLAYER` / `RIVAL` name the
+tribes), terrain radii in `core/world.ts` (`QUAKE_R`, `SWAMP_R`), colours in `core/colors.ts`
+(the biome palettes, models, effects and HUD all import them), the island's half width in `render/terrain.ts` (`H0`).
 
 ## 4. Worlds
 
@@ -207,36 +224,76 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 
 | Object | Macro | Micro | Where |
 | --- | --- | --- | --- |
-| Terrain columns | 1 cell (a level is 0.5 tall) | 1/4 tiles, plus a few tufts and pebbles | `render/terrain.ts` (`MICRO`) |
-| Water and lava | 1 cell shade | 1/4 texels, drifting in whole texels | `render/view.ts` (`waterTexture`) |
-| Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/36 (`SUB` = 3) | `render/voxel.ts` |
-| Overlay tiles | 11/12 cell | 1/36 | `render/view.ts` (`overlayMesh`) |
-| Walkers | 1/28 (`VOX`) | 1/84 | `render/characters.ts` |
+| Terrain columns | 1 cell (a level is 0.5 tall) | 1/6 tiles (high tier) or 1/4, plus a few tufts and pebbles | `render/terrain.ts` (`MICRO`) |
+| Water and lava | 1 cell shade | 1/6 or 1/4 texels, drifting in whole texels | `render/view.ts` (`waterTexture`) |
+| Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/48 (`SUB` = 4, high tier), 1/36 (`SUB` = 3) | `render/voxel.ts` |
+| Overlay tiles | 11/12 cell | 1/48 or 1/36 | `render/view.ts` (`overlayMesh`) |
+| Walkers | 1/28 (`VOX`) | 1/112 or 1/84 | `render/characters.ts` |
 | Birds | 0.14 × flock scale | ÷ 3 | `fx/birds.ts` |
 | Clouds | 2 × scale (snapped puffs) | ÷ 3, sampled in the shader | `fx/clouds.ts` |
-| Chips (particles) | — | loose 1/8 cubes | `fx/effects.ts` |
+| Particles | — | loose cubes, 0.085 at size 1 (dust and smoke up to 1.6×) | `fx/effects.ts`, `render/fx.ts` |
 
 - **Biomes** (`core/palette.ts`): meadow, dunes, frost, ember. Each defines sea, sand, a low-to-high
   land gradient, rock, snow, earth, stone, swamp, sky and lights.
-On older devices the micro detail drops (`SUB` 3 → 2 → 1, terrain `MICRO` 4 → 2; §14); the macro
-shapes never change.
+On the high tier models get `SUB` 4 and the terrain `MICRO` 6; elsewhere the micro detail drops
+(`SUB` 3 → 2 → 1, terrain `MICRO` 4 → 2; §14). The macro shapes never change.
 
-- **Nature** (`render/nature.ts`): four trees, four undergrowth plants and four boulder types per
-  biome (names in `NATURE_NAMES`). Frost stones carry snow and ember stones lava veins.
+**Surface relief** (`voxelFaces`): micro voxels don't just shade a flat face. From `SUB` 3, 22% of
+the micro voxels on an outside edge are knocked off (`NOTCH`), so edges read as hewn stone, rough
+wood and worn cloth. Only edges of something at least a block thick (three or more solid
+neighbours) are notched, so ropes and staffs stay whole. From `SUB` 2, 5% of upward faces carry one
+micro voxel standing proud (`BUMP`): grain, moss, thatch. Glowing voxels (eyes, windows, embers)
+keep their exact shape. Cost, measured on the attract world: +10% model triangles at `SUB` 3, +3%
+at `SUB` 2. `SUB` 4 / `MICRO` 6 on the high tier roughly doubles the triangle count (to about 2.7M
+visible), which only the discrete GPUs and Apple Silicon that classify as high take. The grid now
+uses numeric keys, so meshing every model at boot got faster, not slower.
+
+**Particles** (`fx/effects.ts` pool, `render/fx.ts` presets). One InstancedMesh of loose micro
+cubes. A `Spray` gives the motion (speed, upward share, gravity, drag, spawn radius, life, size)
+and the look: glowing sparks dim and bloom as they die, while dust, rubble, smoke and water keep
+their colour (darkened to sit in the lit scene) and shrink away. `stream` keeps an emitter going
+for a few seconds. Counts scale with the tier's particle budget, times `DENSITY` (0.6): kept
+small, few and dim, so they accent the land rather than cover it.
+
+- **Digging:** the view diffs each terrain change against its snapshot, so every raise, lower,
+  flatten, quake and volcano, by either god, throws clods and dust from exactly the cells that
+  moved. Cleared trees splinter, boulders chip, new swamp bubbles, cleared crops scatter, and a
+  rising sea sprays along the new shore. No game event is needed.
+- **Destroying:** ruined or conquered settlements burst into wood, stone and tribe-coloured rubble
+  with a dust cloud; drowning walkers splash, sinking ones bubble.
+- **Miracles:** volcano (a blast, a lava fountain and a grey plume), earthquake (dust and clods
+  across its circle), flood (spray), swamp (bubbles), Blessing (gold motes rising over its
+  circle), champion (a column of light), Wonder (fireworks and motes).
+- **Farming:** food patches that feed a settlement give off pollen now and then; people leaving a
+  settlement fed by food carry out a little harvest; building and growing raise dust.
+
+- **Nature** (`render/nature.ts`): six trees, six undergrowth plants and six boulder shapes per
+  biome (names in `NATURE_NAMES`): meadow oak, pine, birch, apple, weeping willow, autumn maple;
+  dunes cactus, date palm, acacia, Joshua tree, baobab, dragon tree; frost snow pine, fir, snow
+  birch, larch, spruce, frozen tree; ember dead tree, obsidian spire, burnt pine, ash tree,
+  cinder oak, glass tree. Boulders everywhere: boulder, slabs, standing stone, scree, cairn, split
+  boulder, in the biome's rock. Frost stones carry snow and ember stones lava veins.
 - **Food** (`render/food.ts`, separate from scenery): fruit, herbs and fungi, and root crops (leafy
   tops above the soil, the root showing at the crown): meadow mushrooms, raspberries, herbs,
-  carrots, potatoes, turnips; dune figs, melons, sage, onions, sweet potatoes; frost
-  lingonberries, snowcaps, juniper, beets, swedes; ember fire peppers, ash truffles, ember-root,
-  ash yams (names in `FOOD_NAMES`).
-- **Eras** (`forEra` in `render/voxel.ts`): the same models in each age's materials. Stone: flint
+  strawberries, carrots, potatoes, turnips; dune figs, dates, melons, sage, onions, sweet
+  potatoes; frost lingonberries, cloudberries, snowcaps, juniper, beets, swedes; ember fire
+  peppers, cinder beans, ash truffles, ash millet, ember-root, ash yams (names in `FOOD_NAMES`).
+- **Colours** (`core/colors.ts`): one value per material and shared colour (wood, stone, door, window,
+  gold, steel, leaf, birch, snow, char, ember, and every other colour more than one file uses),
+  shared by people, buildings, nature, food, effects, the biome palettes and the HUD. A pure
+  module, so `core/palette.ts` imports it too. Foliage also varies per species (`render/nature.ts`)
+  and per tree: the view tints every tree and plant slightly by cell (`TINT_BRIGHT`, `TINT_WARM`).
+- **Eras** (`forEra` in `render/materials.ts`, matching those exact values): the same models in each age's materials. Stone: flint
   and rough stone. Bronze: bronze metal, dressed sandstone, terracotta tiles. Iron: steel,
   blue-grey granite, slate.
 - **UI theme:** a "book of worlds". Parchment panels with dark ink and gold-leaf frames over a dawn
-  sky, Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings, Pixelify
-  Sans text. The splash title is made bold with a thin outline in the letters' own colour
+  sky, Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings, Source
+  Sans 3 for text (`--text`: a humanist sans, open and clear at small sizes on every screen; no
+  text below 11 px). The splash title is made bold with a thin outline in the letters' own colour
   (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Toolbar icons are 8 × 8
   pixel-art SVGs (`ui/hud.ts` `ICONS`).
-- **Splash emblem:** an isometric voxel island built by an inline script in `index.html`. CSS drops
+- **Splash emblem:** an isometric voxel island built by `drawEmblem()` in `main.ts`, first thing
+  at load, before the boot steps. CSS drops
   the cubes in tier by tier, then the island floats, the sun turns, the beam pulses and the banner
   waves. The app icon (`public/icons/icon.svg`) is the same island; `python scripts/icons.py`
   renders the PNGs.
@@ -318,6 +375,22 @@ walk, fight, idle and cheer).
 Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait and top-right in
 landscape.
 
+Main menu: Continue, New game, Tutorial, Daily world, Book of Worlds, How to play, Difficulty (the
+mode as its hint, its description as the tooltip), Sound. Every item has the same width, so a hint
+never stretches one; short landscape screens get three narrower columns.
+
+**Tutorial** (`ui/tutorial.ts`): world 1 at its gentlest, with a calm rival
+(`new Game(n, { calm })`: no rival god, so the Dusk tribe only settles). A coach card walks through
+ten steps: your people; looking around; shaping land; flattening for bigger homes; the overlay;
+growing to four settlements; Blessing; Gather and the totem; Fight and the war banner; winning.
+Each step highlights its control, and a labelled marker bobs over its place in the world while the
+camera glides there (`View.glideTo`, until the player pans; `View.screenOf` places the marker).
+Step 1 also shows the reach overlay, a gold patch on the land around your people, so a newcomer
+sees at once where they are. Steps that ask for an action advance when it is done (main.ts reports
+casts and the overlay; the rest is read from the game every few frames) and can be skipped. The
+wording follows the device (tap / click, swipe / drag), and the card sits clear of each layout's
+controls and of the screen centre. A tutorial win records no world, but marks help as seen.
+
 ## 12. Checks and tooling
 
 - `npm run check` (`scripts/check.ts`) covers (see also §13 and §14):
@@ -328,14 +401,17 @@ landscape.
   - flatten, the war banner, adjacency, eras, the Wonder win, alignment, Blessing, food, the
     overlays (they match the rules), the difficulty curve
   - the daily world, modes, stars and every band challenge
+  - the tutorial's calm world (the rival god never acts; the Dusk tribe still settles)
   - deterministic replays and AI-vs-AI growth
   - an idle player surviving world 1, and a strong rival beating an idle player on at least 6 of
     8 worlds within 30 minutes
   - the GPU tiers
-- `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop and
-  on phones in portrait and landscape. It checks the menu (including the Daily world and the
-  Difficulty cycle), How to play, casting, panning, the
-  view buttons (on screen, clear of the toolbar, tilt and reset working) and pause.
+- `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop,
+  tablets in portrait and landscape, and phones in portrait and landscape. It checks the menu
+  (every item on screen and one width, the Daily world, Tutorial and the Difficulty cycle), How to
+  play, casting, panning, the view buttons (on screen, clear of the toolbar, tilt and reset
+  working), pause, and the whole tutorial with real clicks and taps (the card on screen and clear
+  of the HUD's controls and the centre, each step advancing, highlights and the marker).
 - `npm run typecheck`, `npm run build`, `npm run format`.
 
 ## 13. Difficulty
@@ -391,6 +467,25 @@ flood from 4, Wonder from 5. The Book of Worlds and the intro card show each wor
   (`dailyN`) and no band challenge. The aim is to win within par; the fastest win per day is saved
   (`save.daily`).
 
+## 14. Device tiers
+
+`render/tier.ts` extends mayhem-miner's four tiers with voxel-planet's fifth, `very-low`, and its
+world-detail knobs. `classifyGpu` reads the WebGL renderer string, cores and memory; `?tier=`
+overrides it. The Governor steps resolution, then bloom, then shadows down at runtime if frames
+stay slow (its bar is relaxed on the 30 fps tier).
+
+| Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | fps |
+| --- | --- | --- | --- | --- | --- | --- |
+| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 4, 6 | 100%, 30, 9 | display |
+| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 3, 4 | 100%, 20, 7 | 60 |
+| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 3, 4 | 100%, 16, 6 | 60 |
+| low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 60 |
+| very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | 30 |
+
+Voxel detail is set once at boot, before anything is meshed (`setVoxelDetail`, `setTerrainDetail`),
+because every model's geometry is cached. `scripts/check.ts` asserts reference devices, including
+2016-18 phones landing on `very-low`.
+
 ## 15. Frame loop and idle
 
 After thrust-force: the loop only runs while something animates. When nothing does (paused, game
@@ -402,22 +497,3 @@ and a 120 ms gamepad poll while asleep (gamepads can't wake a page by events). O
 play that has gone quiet (`CALM_AFTER`, 15 s without input) renders at `CALM_FPS` (30): the game
 ticks at 20 Hz, so nothing is lost, and the next touch restores the full rate. The How to play
 previews run their own loop only while the sheet is open; a hidden tab stops everything.
-
-## 14. Device tiers
-
-`render/tier.ts` extends mayhem-miner's four tiers with voxel-planet's fifth, `very-low`, and its
-world-detail knobs. `classifyGpu` reads the WebGL renderer string, cores and memory; `?tier=`
-overrides it. The Governor steps resolution, then bloom, then shadows down at runtime if frames
-stay slow (its bar is relaxed on the 30 fps tier).
-
-| Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | fps |
-| --- | --- | --- | --- | --- | --- | --- |
-| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 3, 4 | 100%, 30, 9 | display |
-| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 3, 4 | 100%, 20, 7 | 60 |
-| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 3, 4 | 100%, 16, 6 | 60 |
-| low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 60 |
-| very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | 30 |
-
-Voxel detail is set once at boot, before anything is meshed (`setVoxelDetail`, `setTerrainDetail`),
-because every model's geometry is cached. `scripts/check.ts` asserts reference devices, including
-2016-18 phones landing on `very-low`.

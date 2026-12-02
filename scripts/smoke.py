@@ -190,6 +190,8 @@ def tutorial(page, name, viewport, touch):
     wait_step(8)
     press('[data-behave="gather"]')
     wait_step(9)
+    page.wait_for_selector("#coach-mark:not([hidden])", state="attached", timeout=20_000)  # points at the Dusk tribe
+    page.wait_for_timeout(1500)  # the camera's glide
     page.screenshot(path=OUT / f"{name}-tutorial-9.png")
     press('[data-behave="fight"]')
     wait_step(10)

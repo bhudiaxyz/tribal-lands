@@ -34,6 +34,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { CLOUD } from "../core/colors";
 
 const RADIUS = 180; // disc radius around the player (world units)
 const HEIGHT_MIN = 70,
@@ -194,7 +195,7 @@ export function createClouds(scene: THREE.Scene, count: number, seed = 7, scale 
             uRadius: { value: RADIUS * scale },
             uMicro: { value: (CLOUD_MACRO / CLOUD_SUB) * scale },
             uScale: { value: scale },
-            uColor: { value: new THREE.Color(0xfbf4ec) },
+            uColor: { value: new THREE.Color(CLOUD) },
             uShadow: { value: new THREE.Color(0xb3a6bc) },
             uOpacity: { value: 0.92 },
         },

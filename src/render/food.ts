@@ -10,10 +10,10 @@
  *   - foodGeos(biome): the biome's foods, macro-voxel boxes (BV) meshed into micro-voxel
  *     geometry by render/voxel.ts, cached per biome. Fruit, herbs and fungi, and root crops
  *     (leafy tops above the soil, the root showing at the crown):
- *       meadow  field mushrooms, raspberries, a herb patch · carrots, potatoes, turnips
- *       dunes   fig shrub, melon vine, desert sage · onions, sweet potatoes
- *       frost   lingonberries, snowcap mushrooms, juniper berries · beets, swedes
- *       ember   fire peppers, ash truffles, ember-root · ash yams (glowing veins, HDR)
+ *       meadow  field mushrooms, raspberries, a herb patch, strawberries · carrots, potatoes, turnips
+ *       dunes   fig shrub, date palm, melon vine, desert sage · onions, sweet potatoes
+ *       frost   lingonberries, cloudberries, snowcap mushrooms, juniper berries · beets, swedes
+ *       ember   fire peppers, cinder beans, ash truffles, ash millet · ember-root, ash yams (glowing, HDR)
  *   - FOOD_NAMES: display names, in the same order (How to play's Food carousel).
  *
  * Highlights
@@ -24,7 +24,28 @@
  */
 import type { Biome } from "../core/world";
 import { geo, type Box, type Geo } from "./voxel";
-import { CHAR, EMBER, LEAF, SNOW, WOOD } from "./materials";
+import {
+    AMBER,
+    CHAR,
+    EMBER,
+    EVERGREEN,
+    FROND,
+    GOLD,
+    HEATHER,
+    LEAF,
+    LEAF_LO,
+    LOAM,
+    PALM,
+    SAGE,
+    SHADE_LEAF,
+    SNOW,
+    SOIL,
+    SPROUT,
+    STALK,
+    TAN,
+    WHITE,
+    WOOD,
+} from "../core/colors";
 
 /** Food patches: what the tribes forage. Small, centred on (6, 6), bright enough to spot. */
 function food(kind: string): Box[] {
@@ -32,15 +53,15 @@ function food(kind: string): Box[] {
         case "mushrooms": // a ring of brown field mushrooms
             return [
                 [4, 0, 4, 1, 1, 1, 0xf0e4d0],
-                [3, 1, 3, 3, 1, 3, 0x9a6a3a],
+                [3, 1, 3, 3, 1, 3, TAN],
                 [7, 0, 5, 1, 1, 1, 0xf0e4d0],
                 [6, 1, 4, 3, 1, 3, 0xa87a48],
                 [5, 0, 8, 1, 1, 1, 0xf0e4d0],
-                [4, 1, 7, 3, 1, 2, 0x8a5a30],
+                [4, 1, 7, 3, 1, 2, LOAM],
             ];
         case "berries": // raspberry canes heavy with fruit
             return [
-                [4, 0, 4, 4, 3, 4, 0x3e8a2c],
+                [4, 0, 4, 4, 3, 4, LEAF_LO],
                 [5, 3, 5, 2, 1, 2, LEAF],
                 [4, 1, 4, 1, 1, 1, 0xd8304a],
                 [7, 2, 5, 1, 1, 1, 0xe8405a],
@@ -50,20 +71,31 @@ function food(kind: string): Box[] {
             ];
         case "herbs": // a herb patch: sage, chives and chamomile
             return [
-                [3, 0, 4, 6, 1, 4, 0x5a3a22],
+                [3, 0, 4, 6, 1, 4, SOIL],
                 [3, 1, 4, 1, 2, 1, 0x7aa860],
                 [5, 1, 5, 1, 3, 1, 0x4a9a40],
                 [7, 1, 4, 1, 2, 1, 0x7aa860],
                 [4, 1, 7, 1, 2, 1, 0x4a9a40],
                 [8, 1, 6, 1, 2, 1, 0x7aa860],
                 [5, 4, 5, 1, 1, 1, 0xb080e0],
-                [8, 3, 6, 1, 1, 1, 0xffffff],
+                [8, 3, 6, 1, 1, 1, WHITE],
                 [4, 3, 7, 1, 1, 1, 0xf8e060],
+            ];
+        case "strawberries": // runners in the soil, red fruit and a white flower
+            return [
+                [3, 0, 3, 6, 1, 6, SOIL],
+                [3, 1, 4, 2, 1, 2, LEAF],
+                [7, 1, 3, 2, 1, 2, LEAF],
+                [5, 1, 7, 2, 1, 2, LEAF],
+                [4, 1, 6, 1, 1, 1, 0xe8202a],
+                [8, 1, 5, 1, 1, 1, 0xf03040],
+                [6, 1, 8, 1, 1, 1, 0xe8202a],
+                [7, 2, 4, 1, 1, 1, WHITE],
             ];
         // ---- Root crops: leafy tops above the soil, the root showing at the crown ----
         case "carrots":
             return [
-                [3, 0, 3, 6, 1, 6, 0x5a3a22],
+                [3, 0, 3, 6, 1, 6, SOIL],
                 ...[
                     [3, 3],
                     [6, 4],
@@ -71,13 +103,13 @@ function food(kind: string): Box[] {
                     [7, 7],
                 ].flatMap(([x, z]): Box[] => [
                     [x, 0, z, 1, 1, 1, 0xf08a2a],
-                    [x, 1, z, 1, 2, 1, 0x5ab84a],
+                    [x, 1, z, 1, 2, 1, SPROUT],
                     [x - 1, 2, z, 1, 1, 1, 0x6ac85a],
                 ]),
             ];
         case "potatoes":
             return [
-                [3, 0, 3, 6, 1, 6, 0x5a3a22],
+                [3, 0, 3, 6, 1, 6, SOIL],
                 [4, 1, 4, 4, 2, 4, 0x4a8a3a],
                 [5, 3, 5, 2, 1, 2, 0x5aa04a],
                 [3, 0, 5, 1, 1, 1, 0xc89a5a],
@@ -86,14 +118,14 @@ function food(kind: string): Box[] {
             ];
         case "turnips":
             return [
-                [3, 0, 3, 6, 1, 6, 0x5a3a22],
+                [3, 0, 3, 6, 1, 6, SOIL],
                 ...[
                     [4, 4],
                     [7, 6],
                 ].flatMap(([x, z]): Box[] => [
                     [x, 0, z, 2, 1, 2, 0xf0ece4],
-                    [x, 1, z, 2, 1, 2, 0xa060b0],
-                    [x, 2, z, 1, 2, 1, 0x5ab84a],
+                    [x, 1, z, 2, 1, 2, HEATHER],
+                    [x, 2, z, 1, 2, 1, SPROUT],
                     [x + 1, 2, z + 1, 1, 1, 1, 0x6ac85a],
                 ]),
             ];
@@ -133,7 +165,7 @@ function food(kind: string): Box[] {
                 [3, 0, 3, 6, 1, 6, 0x4a3a30],
                 [4, 0, 4, 3, 2, 3, 0xd8b870],
                 [4, 1, 4, 3, 1, 3, 0x8a5aa0],
-                [5, 2, 5, 1, 2, 1, 0x4a8a5a],
+                [5, 2, 5, 1, 2, 1, SAGE],
             ];
         case "ashyams":
             return [
@@ -151,6 +183,15 @@ function food(kind: string): Box[] {
                 [3, 3, 4, 1, 1, 1, 0x6a2a5a],
                 [8, 3, 6, 1, 1, 1, 0x7a3a6a],
                 [5, 4, 8, 1, 1, 1, 0x6a2a5a],
+            ];
+        case "dates": // a young date palm, clusters of fruit under the fronds
+            return [
+                [5, 0, 5, 2, 3, 2, PALM],
+                [3, 3, 5, 6, 1, 2, FROND],
+                [5, 3, 3, 2, 1, 6, FROND],
+                [4, 2, 4, 1, 1, 1, 0x8a4a1a],
+                [7, 2, 6, 1, 1, 1, 0xa05a2a],
+                [5, 2, 7, 1, 1, 1, 0x8a4a1a],
             ];
         case "melons": // a melon vine sprawling on the sand
             return [
@@ -175,6 +216,14 @@ function food(kind: string): Box[] {
                 [8, 1, 6, 1, 1, 1, 0xd8202a],
                 [5, 1, 7, 1, 1, 1, 0xe8303a],
             ];
+        case "cloudberries": // amber berries on low leaves
+            return [
+                [3, 0, 4, 6, 1, 4, SHADE_LEAF],
+                [4, 1, 4, 1, 1, 1, AMBER],
+                [7, 1, 5, 1, 1, 1, 0xf8b84a],
+                [5, 1, 7, 1, 1, 1, AMBER],
+                [8, 1, 7, 1, 1, 1, 0xf8b84a],
+            ];
         case "snowcaps": // pale mushrooms pushing through the snow
             return [
                 [4, 0, 4, 1, 2, 1, 0xe8e0d8],
@@ -184,7 +233,7 @@ function food(kind: string): Box[] {
             ];
         case "juniper":
             return [
-                [4, 0, 4, 4, 3, 4, 0x3a5a4a],
+                [4, 0, 4, 4, 3, 4, EVERGREEN],
                 [5, 3, 5, 2, 1, 2, SNOW],
                 [4, 1, 4, 1, 1, 1, 0x3a5ad0],
                 [7, 2, 6, 1, 1, 1, 0x4a6ae0],
@@ -198,12 +247,30 @@ function food(kind: string): Box[] {
                 [7, 1, 6, 1, 2, 1, 0xffa01a, 1.4],
                 [5, 1, 7, 1, 2, 1, 0xff3a1a, 1.4],
             ];
+        case "cinderbeans": // bean vines, the pods tipped with a spark
+            return [
+                [4, 0, 4, 1, 4, 1, STALK],
+                [7, 0, 6, 1, 3, 1, STALK],
+                [5, 2, 4, 1, 2, 1, 0x8a3a5a],
+                [6, 1, 6, 1, 2, 1, 0xa04a6a],
+                [4, 4, 4, 1, 1, 1, EMBER, 1.5],
+            ];
+        case "ashmillet": // grain ripening in the ash
+            return [
+                [3, 0, 4, 6, 1, 4, CHAR],
+                [4, 1, 4, 1, 3, 1, 0x8a7a5a],
+                [6, 1, 5, 1, 4, 1, 0x9a8a6a],
+                [8, 1, 6, 1, 3, 1, 0x8a7a5a],
+                [5, 1, 7, 1, 3, 1, 0x9a8a6a],
+                [6, 5, 5, 1, 1, 1, 0xffc060, 1.4],
+                [4, 4, 4, 1, 1, 1, 0xe8b050],
+            ];
         case "truffles": // ash truffles: dark lumps with a golden glint
             return [
                 [4, 0, 4, 2, 1, 2, 0x3a2e28],
                 [7, 0, 5, 2, 1, 2, 0x2e2420],
                 [5, 0, 7, 2, 1, 1, 0x3a2e28],
-                [4, 1, 4, 1, 1, 1, 0xf2c23a, 1.6],
+                [4, 1, 4, 1, 1, 1, GOLD, 1.6],
             ];
         default: // ember-root: glowing tubers breaking the cinders
             return [
@@ -216,17 +283,17 @@ function food(kind: string): Box[] {
 }
 
 const FOODS: Record<Biome, string[]> = {
-    meadow: ["mushrooms", "berries", "herbs", "carrots", "potatoes", "turnips"],
-    dunes: ["figs", "melons", "sage", "onions", "sweetpotatoes"],
-    frost: ["lingonberries", "snowcaps", "juniper", "beets", "swedes"],
-    ember: ["firepeppers", "truffles", "emberroot", "ashyams"],
+    meadow: ["mushrooms", "berries", "herbs", "strawberries", "carrots", "potatoes", "turnips"],
+    dunes: ["figs", "dates", "melons", "sage", "onions", "sweetpotatoes"],
+    frost: ["lingonberries", "cloudberries", "snowcaps", "juniper", "beets", "swedes"],
+    ember: ["firepeppers", "cinderbeans", "truffles", "ashmillet", "emberroot", "ashyams"],
 };
 
 export const FOOD_NAMES: Record<Biome, string[]> = {
-    meadow: ["Field mushrooms", "Raspberries", "Herb patch", "Carrots", "Potatoes", "Turnips"],
-    dunes: ["Fig shrub", "Melon vine", "Desert sage", "Onions", "Sweet potatoes"],
-    frost: ["Lingonberries", "Snowcap mushrooms", "Juniper berries", "Beets", "Swedes"],
-    ember: ["Fire peppers", "Ash truffles", "Ember-root", "Ash yams"],
+    meadow: ["Field mushrooms", "Raspberries", "Herb patch", "Strawberries", "Carrots", "Potatoes", "Turnips"],
+    dunes: ["Fig shrub", "Date palm", "Melon vine", "Desert sage", "Onions", "Sweet potatoes"],
+    frost: ["Lingonberries", "Cloudberries", "Snowcap mushrooms", "Juniper berries", "Beets", "Swedes"],
+    ember: ["Fire peppers", "Cinder beans", "Ash truffles", "Ash millet", "Ember-root", "Ash yams"],
 };
 
 const cache = new Map<Biome, Geo[]>();

@@ -33,7 +33,8 @@ import * as THREE from "three";
 import { HERO } from "../core/rules";
 import { HAIRS, shadeHex as shade, SKINS, TRIBES } from "../core/palette";
 import { partMesh, type Box } from "./voxel";
-import { forEra, GOLD, STEEL, WOOD } from "./materials";
+import { BARK, BLADE, DARKWOOD, GLOW_GOLD, GOLD, OCHRE, SOIL, STEEL, UMBER, WOOD } from "../core/colors";
+import { forEra } from "./materials";
 
 /** Walker macro-voxel size in world units (render/voxel.ts meshes each as SUB³ micro-voxels). */
 export const VOX = 1 / 28;
@@ -77,14 +78,14 @@ function outfit(kind: number, l: Look) {
     const { p, a, skin, hair } = l;
     const pd = shade(p, 0.7);
     const legC = kind >= 4 ? STEEL : kind === 0 ? skin : shade(p, 0.55);
-    const boots = kind >= 3 ? DARK : 0x5a3a22;
+    const boots = kind >= 3 ? DARK : SOIL;
     const leg: Box[] = [
         [0, 0, 0, 2, 2, 2, boots],
         [0, 2, 0, 2, 3, 2, legC],
     ];
     const torso: Box[] = [
         [0, 0, 0, 4, 5, 4, p],
-        [0, 0, 0, 4, 1, 4, kind >= 3 ? 0x4a3020 : pd],
+        [0, 0, 0, 4, 1, 4, kind >= 3 ? DARKWOOD : pd],
     ];
     const arm: Box[] = [
         [0, 1, 0, 2, 3, 1, kind >= 4 ? STEEL : p],
@@ -100,7 +101,7 @@ function outfit(kind: number, l: Look) {
     const gearR: Box[] = [];
     const gearL: Box[] = [];
     if (kind === 0) {
-        torso.push([0, 0, 0, 4, 2, 4, 0x8a6a3a], [1, 3, 0, 2, 2, 4, skin]);
+        torso.push([0, 0, 0, 4, 2, 4, BARK], [1, 3, 0, 2, 2, 4, skin]);
     } else if (kind === 1) {
         head.push([-1, 4, -1, 6, 1, 7, 0xe8c860], [0, 5, 0, 4, 1, 5, 0xd8b048]);
         gearR.push([0, -6, 0, 1, 10, 1, WOOD], [1, -6, 0, 2, 1, 1, STEEL]);
@@ -108,7 +109,7 @@ function outfit(kind: number, l: Look) {
         head.push([0, 3, -1, 4, 3, 7, 0x8a6a48], [1, 6, 1, 2, 1, 3, 0x6a4a30]);
         torso.push([-1, 1, 1, 1, 5, 2, WOOD], [-1, 5, 0, 1, 1, 1, WOOD], [-1, 0, 3, 1, 1, 1, WOOD]);
     } else if (kind === 3) {
-        head.push([0, 3, 0, 4, 2, 5, 0x6a4a2a]);
+        head.push([0, 3, 0, 4, 2, 5, UMBER]);
         gearR.push([0, -4, 0, 1, 14, 1, WOOD], [0, 10, 0, 1, 2, 1, STEEL]);
         gearL.push([-1, -1, -1, 3, 4, 1, a], [0, 0, -2, 1, 2, 1, p]);
     } else if (kind === 4) {
@@ -119,7 +120,7 @@ function outfit(kind: number, l: Look) {
             [3, 2, 1, 1, 1, 3, DARK]
         );
         torso.push([3, 0, 1, 1, 5, 2, p], [3, 2, 0, 1, 1, 4, a]);
-        gearR.push([0, -1, 0, 1, 2, 1, WOOD], [0, 1, 0, 1, 7, 1, 0xd8dce4]);
+        gearR.push([0, -1, 0, 1, 2, 1, WOOD], [0, 1, 0, 1, 7, 1, BLADE]);
         gearL.push([-1, -2, -1, 4, 5, 1, p], [0, 0, -2, 2, 1, 1, a], [1, -1, -2, 1, 3, 1, a]);
     } else if (kind === 5) {
         head.push(
@@ -138,14 +139,14 @@ function outfit(kind: number, l: Look) {
         arm[0][6] = GOLD;
         head.push(
             [0, 2, 0, 4, 3, 5, GOLD],
-            [3, 2, 1, 1, 1, 3, 0xffe080, 2.5],
+            [3, 2, 1, 1, 1, 3, GLOW_GOLD, 2.5],
             [1, 5, -1, 1, 3, 1, 0xf4ead8],
             [1, 5, 5, 1, 3, 1, 0xf4ead8]
         );
         gearR.push([0, -1, 0, 1, 2, 1, WOOD], [0, 1, 0, 1, 9, 1, 0xfff0a0, 2.4]);
         gearL.push([-1, -2, -1, 4, 5, 1, GOLD], [0, -1, -2, 2, 3, 1, p]);
     } else if (kind === SHAMAN) {
-        torso.push([0, 0, 0, 4, 2, 4, 0x8a6a3a], [3, 2, 1, 1, 2, 2, 0xe8e0c8]);
+        torso.push([0, 0, 0, 4, 2, 4, BARK], [3, 2, 1, 1, 2, 2, 0xe8e0c8]);
         head.push(
             [0, 4, 0, 4, 1, 5, 0xe8e0c8],
             [0, 5, 1, 1, 3, 1, a],
@@ -162,7 +163,7 @@ function outfit(kind: number, l: Look) {
 function buildTemplate(kind: number, tribe: number, variant: number, era: number) {
     const t = TRIBES[tribe];
     const look: Look = {
-        p: kind === SHAMAN ? 0x8a5a3a : t.primary,
+        p: kind === SHAMAN ? OCHRE : t.primary,
         a: t.accent,
         skin: SKINS[variant % SKINS.length],
         hair: HAIRS[(variant * 7 + kind) % HAIRS.length],

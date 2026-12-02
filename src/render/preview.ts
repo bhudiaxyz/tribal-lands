@@ -30,6 +30,7 @@ import type { Biome } from "../core/world";
 import { bannerGeo, buildingGeo, totemGeo, WONDER_STAGES, wonderGeo, type BuildingModel } from "./buildings";
 import { foodGeos } from "./food";
 import { natureGeos, type NatureGeos } from "./nature";
+import { WHITE } from "../core/colors";
 
 const SIZE = 192;
 const CYCLE: Mode[] = ["walk", "fight", "idle", "cheer"];
@@ -73,7 +74,7 @@ export function animatePreviews(root: HTMLElement): () => void {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xfff4e0, 0x4a3a28, 2.2));
-    const key = new THREE.DirectionalLight(0xffffff, 2.4);
+    const key = new THREE.DirectionalLight(WHITE, 2.4);
     key.position.set(3, 5, 4);
     scene.add(key);
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);

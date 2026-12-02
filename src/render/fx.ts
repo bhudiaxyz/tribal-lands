@@ -44,7 +44,7 @@ import {
 } from "../core/world";
 import type { Effects, Spray } from "../fx/effects";
 import { H0, STEP, type Snapshot } from "./terrain";
-import { DARKWOOD, GOLD, STONE, WOOD } from "./materials";
+import { DARKWOOD, GLOW_AMBER, GLOW_GOLD, GLOW_PALE, GOLD, MOSS, STONE, WHITE, WOOD } from "../core/colors";
 
 export type FxKind =
     | "rubble"
@@ -218,7 +218,7 @@ export class WorldFx {
         );
     }
 
-    play(kind: FxKind, x: number, y: number, tint = 0xffe070) {
+    play(kind: FxKind, x: number, y: number, tint = GLOW_GOLD) {
         if (!this.world) return;
         const e = this.effects;
         const soil = this.soil(x, y);
@@ -246,22 +246,22 @@ export class WorldFx {
                 e.stream(p, cols([soil, this.pal.dirt, this.pal.rock]), { ...CLODS, n: 1, spread: QUAKE_R }, 50, 1.2);
                 break;
             case "flood":
-                e.burst(p, cols([this.pal.sea, 0xcfeaff, 0xffffff]), { ...SPLASH, n: 50, speed: 5, spread: 0.8 });
+                e.burst(p, cols([this.pal.sea, 0xcfeaff, WHITE]), { ...SPLASH, n: 50, speed: 5, spread: 0.8 });
                 break;
             case "swamp":
                 e.stream(p, cols([this.pal.swamp, 0x9ad070]), BUBBLES, 26, 1.6);
                 break;
             case "blessing":
-                e.stream(p, cols([GOLD, 0xfff4c0], 1.5), MOTES, 70, 1.6);
+                e.stream(p, cols([GOLD, GLOW_PALE], 1.5), MOTES, 70, 1.6);
                 break;
             case "drown":
-                e.burst(p, cols([this.pal.sea, 0xcfeaff, 0xffffff]), { ...SPLASH, n: 12 });
+                e.burst(p, cols([this.pal.sea, 0xcfeaff, WHITE]), { ...SPLASH, n: 12 });
                 break;
             case "sink":
-                e.stream(p, cols([this.pal.swamp, 0x6a8a3a]), { ...BUBBLES, spread: 0.3 }, 20, 0.8);
+                e.stream(p, cols([this.pal.swamp, MOSS]), { ...BUBBLES, spread: 0.3 }, 20, 0.8);
                 break;
             case "hero":
-                e.burst(p, cols([0xffe070, 0xfff4c0], 1.5), {
+                e.burst(p, cols([GLOW_GOLD, GLOW_PALE], 1.5), {
                     n: 50,
                     speed: 6,
                     up: 1,
@@ -271,14 +271,14 @@ export class WorldFx {
                 });
                 break;
             case "wonder":
-                e.burst(this.at(x, y, 1), cols([0xffd060, 0xfff4c0, tint], 1.5), {
+                e.burst(this.at(x, y, 1), cols([GLOW_AMBER, GLOW_PALE, tint], 1.5), {
                     n: 120,
                     speed: 7,
                     up: 0.7,
                     gravity: 3,
                     life: 1.6,
                 });
-                e.stream(p, cols([GOLD, 0xfff4c0], 1.5), { ...MOTES, spread: 1.6 }, 50, 3);
+                e.stream(p, cols([GOLD, GLOW_PALE], 1.5), { ...MOTES, spread: 1.6 }, 50, 3);
                 break;
         }
     }
@@ -295,7 +295,7 @@ export class WorldFx {
         const e = this.effects;
         if (prev.sea !== w.sea) {
             // The sea rose: spray along the new shore, a sample of it.
-            const water = cols([this.pal.sea, 0xcfeaff, 0xffffff]);
+            const water = cols([this.pal.sea, 0xcfeaff, WHITE]);
             for (let i = 0; i < N * N; i++)
                 if (prev.h[i] > prev.sea && w.h[i] <= w.sea && Math.random() < 0.25)
                     e.burst(this.at((i % N) + 0.5, ((i / N) | 0) + 0.5, 0.05), water, { ...SPLASH, n: 3 });

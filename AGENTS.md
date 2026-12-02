@@ -10,15 +10,18 @@ Instructions for coding agents working in this repository. Explicit user instruc
   - `npm run typecheck`.
   - `npm run check`: headless asserts in `scripts/check.ts` (worlds, terraforming invariants, rules, AI games, GPU tiers). This is the test suite; there is no test framework.
   - `npm run build`.
-  - `python scripts/smoke.py`: Playwright browser smoke test; needs `npm run preview` running.
+  - `python scripts/smoke.py`: Playwright browser smoke test (desktop, tablets and phones in both orientations, including the whole tutorial); needs `npm run preview` running.
   - `npm run format`: Prettier (run it on the files you touch only).
 - `src/core/` is pure (no DOM, no three.js) so it runs headless in `scripts/check.ts`. `src/render/` reads game state and never writes it.
 - Terrain must keep the one-step rule (`core/world.ts`): every edit goes through `raise` / `lower` (or uses `relax`). `npm run check` asserts it.
 - No TypeScript parameter properties in `src/core/` (Node's type stripping in `scripts/check.ts` can't run them).
 - **Macro and micro voxels everywhere.** Every object in the world is built the same way: a chunky silhouette designed in macro voxels, each meshed as finer micro voxels with their own jitter (`render/voxel.ts`, CONTRIBUTING.md §9 has the size table). Design shapes as macro boxes and mesh them through `voxelFaces` / `geo` (or, for surfaces drawn another way, keep the same two-level grid: terrain tiles, water texels, cloud shading, overlay tiles, chips). Never add raw three.js primitives, flat sprites or smooth meshes to the world. Detail scales by tier (`setVoxelDetail` / `setTerrainDetail`, called once at boot before anything is meshed), so never hard-code `SUB` or `MICRO` assumptions.
-- Where things live: people in `render/characters.ts`; settlements, banner, Wonder, totem and the hand in `render/buildings.ts`; trees, undergrowth and stones in `render/nature.ts`; food (fruit, herbs, fungi, root crops) in `render/food.ts`, kept separate from scenery; shared shapes, colours and era palettes in `render/voxel.ts`.
+- Where things live: people in `render/characters.ts`; settlements, banner, Wonder, totem and the hand in `render/buildings.ts`; trees, undergrowth and stones in `render/nature.ts`; food (fruit, herbs, fungi, root crops) in `render/food.ts`, kept separate from scenery; shared shapes and the mesher in `render/voxel.ts`; every shared colour in `core/colors.ts` (pure, no imports) and the era palettes in `render/materials.ts`; particle looks in `render/fx.ts` (the pool is `fx/effects.ts`); the rules' tables, types and tuning constants in `core/rules.ts` (the simulation is `core/game.ts`); the tutorial in `ui/tutorial.ts`.
 - Difficulty comes only from `core/difficulty.ts` (bands of ten worlds, as in the sibling projects); device quality only from `render/tier.ts` (five tiers down to 2016-18 phones). Add a knob to the table there rather than branching on world numbers or GPUs elsewhere.
 - The rival AI (`core/rival.ts`) uses only `Game.cast` and public game state: no rule exceptions.
+- Keep imports one way and free of runtime cycles: UI, input and models import tables from `core/rules.ts`, not the `Game`; type-only links use `import type`.
+- Particles: ask for an effect by name (`view.fx.play`) and add looks as presets in `render/fx.ts`; terrain changes already make their own digging particles. Keep them small, few and dim.
+- New mechanics a newcomer must learn get a tutorial step (`ui/tutorial.ts`) as well as How to play.
 - New building models or nature varieties need a How to play carousel entry (`ui/menu.ts`) so players can recognise them.
 - Rendering quality is tiered (`render/tier.ts`); test with `?tier=high|mobile-high|mid|low`. The touch layout comes from `pointer: coarse` CSS in `src/styles.css`.
 - Keep the `tl-save` localStorage format backward-compatible (`core/save.ts`: reached, won, stars, daily, mode, losses, seenHelp). Add fields with defaults; never rename or repurpose one. Don't invalidate players' progress.
@@ -29,7 +32,7 @@ Instructions for coding agents working in this repository. Explicit user instruc
 
 - Read the files the user names first, then expand only as far as needed (callers, consumers, the related check). Use `rg` and targeted globs; skip `node_modules`, `dist` and lockfiles.
 - Make the smallest change that fully solves the task. No unrelated refactors, cleanup, dependency changes or formatting.
-- **Never copy a constant.** A value used in more than one place (a colour, a radius, a rule number, a limit) is declared once, in the module that owns it, and imported everywhere else. Don't redeclare it locally, re-type its literal, or restate it in a comment as a number ("radius 4 (BLESS_R)"); import `BLESS_R`. Text that quotes a rule (blurbs, How to play) is built from the constant. Homes: rule numbers in `core/rules.ts`, difficulty in `core/difficulty.ts`, world size and terrain in `core/world.ts`, biome and tribe colours in `core/palette.ts`, model materials and era palettes in `render/materials.ts`, voxel sizes in `render/voxel.ts` / `render/terrain.ts`, device knobs in `render/tier.ts`. A value only one file uses stays private to it, named, not a bare magic number.
+- **Never copy a constant.** A value used in more than one place (a colour, a radius, a rule number, a limit) is declared once, in the module that owns it, and imported everywhere else. Don't redeclare it locally, re-type its literal, or restate it in a comment as a number ("radius 4 (BLESS_R)"); import `BLESS_R`. Text that quotes a rule (blurbs, How to play) is built from the constant. Homes: rule numbers in `core/rules.ts`, difficulty in `core/difficulty.ts`, world size and terrain in `core/world.ts`, named colours in `core/colors.ts` (biome and tribe palettes in `core/palette.ts` reference them), era palettes in `render/materials.ts`, voxel sizes in `render/voxel.ts` / `render/terrain.ts`, device knobs in `render/tier.ts`. A value only one file uses stays private to it, named, not a bare magic number.
 - Follow existing conventions and reuse existing helpers before adding new ones. Avoid abstractions for a single use.
 - No `any`, `@ts-ignore` or loosened compiler settings to make code compile. Use assertions only where the invariant is real.
 - Browser code: no Node-only APIs. Clean up listeners, observers, timers and GPU resources when their lifecycle ends. Avoid allocation and DOM queries in the frame loop.
@@ -40,7 +43,7 @@ Instructions for coding agents working in this repository. Explicit user instruc
 
 - Substantive source files start with a structured header: Purpose, Operations, Usage, Highlights, See also. Keep it accurate when the file changes; don't add one to config or trivial files.
 - Inline comments explain non-obvious constraints, invariants and browser or GPU quirks, never what the code plainly does. No diary notes or instructions to agents in source.
-- When a change invalidates documentation, update it in the same change. Technical detail goes in `CONTRIBUTING.md` (including the §18 tuning table). `README.md` stays player-facing.
+- When a change invalidates documentation, update it in the same change. Technical detail goes in `CONTRIBUTING.md`; tuning numbers live in code, in their owning module (see "Never copy a constant"). `README.md` stays player-facing.
 
 ## Testing and verification
 

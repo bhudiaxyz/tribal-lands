@@ -29,7 +29,32 @@
 import { roleOf, type Building } from "../core/rules";
 import { shadeHex as shade, TRIBES } from "../core/palette";
 import { gable, geo, pyramid, ring, voxelHash, type Box, type Geo } from "./voxel";
-import { DARKWOOD, DOOR, EMBER, forEra, GOLD, STEEL, STONE, WINDOW, WOOD } from "./materials";
+import {
+    CLAY,
+    DARKWOOD,
+    DOOR,
+    EMBER,
+    FLAME,
+    GLOW_AMBER,
+    GLOW_GOLD,
+    GLOW_PALE,
+    GOLD,
+    SAGE,
+    SANDSTONE,
+    SLATE,
+    SLATE_LO,
+    SOIL,
+    SPROUT,
+    STEEL,
+    STONE,
+    TAN,
+    THATCH,
+    THATCH_LO,
+    WHITE,
+    WINDOW,
+    WOOD,
+} from "../core/colors";
+import { forEra } from "./materials";
 
 export const BUILDING_MODELS = [
     "L0",
@@ -62,7 +87,7 @@ function levelBoxes(level: number, p: number, a: number): Box[] {
     switch (level) {
         case 0: // Tent of hides
             return [
-                ...pyramid(1, 0, 1, 10, 5, 0xc8a878, p, 2),
+                ...pyramid(1, 0, 1, 10, 5, SANDSTONE, p, 2),
                 [10, 0, 5, 1, 3, 2, DOOR],
                 [5, 10, 5, 2, 2, 2, WOOD],
                 [6, 12, 6, 1, 1, 1, a],
@@ -71,7 +96,7 @@ function levelBoxes(level: number, p: number, a: number): Box[] {
             return [
                 [2, 0, 2, 8, 4, 8, 0xb08850],
                 [9, 0, 5, 1, 3, 2, DOOR],
-                ...pyramid(1, 4, 1, 10, 5, 0xd8b050, 0xc09840),
+                ...pyramid(1, 4, 1, 10, 5, THATCH, THATCH_LO),
                 [5, 9, 5, 2, 1, 2, p],
             ];
         case 2: // Timber cottage
@@ -169,8 +194,8 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
                 [1, 5, 1, 10, 1, 4, 0x6a5a40],
                 [1, 4, 5, 10, 1, 5, 0x7a6a48],
                 [10, 0, 4, 1, 3, 2, DOOR],
-                [2, 0, 10, 6, 2, 2, 0x9a6a3a],
-                [2, 0, 10, 6, 2, 1, 0xc8a070],
+                [2, 0, 10, 6, 2, 2, TAN],
+                [2, 0, 10, 6, 2, 1, CLAY],
                 [9, 0, 10, 2, 1, 2, WOOD],
                 [10, 1, 10, 1, 2, 1, STEEL],
             ];
@@ -194,7 +219,7 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
             return [
                 [1, 0, 2, 10, 5, 8, STONE],
                 [1, 0, 2, 10, 1, 8, shade(STONE, 0.78)],
-                ...gable(0, 5, 1, 12, 10, 0x5a6270, 0x4a525e),
+                ...gable(0, 5, 1, 12, 10, SLATE, SLATE_LO),
                 [11, 0, 5, 1, 3, 2, DOOR],
                 [11, 2, 2, 1, 2, 2, p],
                 [11, 2, 8, 1, 2, 2, p],
@@ -211,13 +236,13 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
             return [
                 [1, 0, 2, 10, 5, 8, 0xf0ece0],
                 [1, 0, 2, 10, 1, 8, 0x6aa06a],
-                ...gable(0, 5, 1, 12, 10, 0x4a8a5a, 0x3a7a4a),
+                ...gable(0, 5, 1, 12, 10, SAGE, 0x3a7a4a),
                 [11, 0, 5, 1, 3, 2, DOOR],
                 [11, 3, 3, 1, 1, 1, 0x9affb0, 1.8],
                 [11, 3, 8, 1, 1, 1, 0x9affb0, 1.8],
                 [0, 6, 5, 1, 2, 2, 0x9affb0, 1.4],
-                [2, 0, 0, 8, 1, 2, 0x5a3a22],
-                ...[2, 4, 6, 8].map((x, i): Box => [x, 1, i % 2, 1, 1, 1, i % 2 ? 0xb08ae0 : 0x5ab84a]),
+                [2, 0, 0, 8, 1, 2, SOIL],
+                ...[2, 4, 6, 8].map((x, i): Box => [x, 1, i % 2, 1, 1, 1, i % 2 ? 0xb08ae0 : SPROUT]),
                 ...[3, 5, 7].map((x, i): Box => [x, 1, (i + 1) % 2, 1, 1, 1, 0x4aa040]),
             ];
         case "granary": // Silo on stilts against rats, conical thatch, sacks of grain
@@ -228,7 +253,7 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
                 [2, 3, 3, 8, 5, 6, 0xc8a060],
                 [2, 5, 3, 8, 1, 6, shade(0xc8a060, 0.8)],
                 [3, 5, 2, 6, 1, 8, shade(0xc8a060, 0.8)],
-                ...pyramid(2, 8, 2, 8, 4, 0xd8b050, 0xc09840),
+                ...pyramid(2, 8, 2, 8, 4, THATCH, THATCH_LO),
                 [10, 3, 5, 1, 2, 2, DOOR],
                 [10, 0, 9, 2, 2, 2, 0xd8c8a0],
                 [9, 0, 10, 1, 1, 2, 0xd8c8a0],
@@ -244,7 +269,7 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
                 [2, 10, 2, 8, 1, 8, WOOD],
                 ...ring(2, 11, 2, 8, 1, DARKWOOD),
                 ...[2, 9].flatMap((x): Box[] => [2, 9].map((z): Box => [x, 11, z, 1, 3, 1, DARKWOOD])),
-                [5, 11, 5, 2, 1, 2, 0xffb04a, 2],
+                [5, 11, 5, 2, 1, 2, FLAME, 2],
                 ...pyramid(2, 14, 2, 8, 4, p, pd),
                 [5, 18, 5, 1, 3, 1, DARKWOOD],
                 [6, 19, 5, 3, 2, 1, a],
@@ -273,8 +298,8 @@ export function buildingGeo(model: BuildingModel, tribe: number, era = 0): Geo {
 
 /** The totem's sun disc by alignment mood: 0 neutral gold, 1 benevolent white-gold, 2 wrathful red. */
 const SUN = [
-    [0xf2c23a, 0xffe080],
-    [0xfff4c0, 0xffffff],
+    [GOLD, GLOW_GOLD],
+    [GLOW_PALE, WHITE],
     [0xc0201a, 0xff5030],
 ];
 const totemCache = new Map<string, Geo>();
@@ -289,9 +314,9 @@ export function totemGeo(tribe: number, mood = 0): Geo {
             [4, 0, 4, 4, 1, 4, STONE],
             [5, 1, 5, 2, 15, 2, WOOD],
             [4, 2, 4, 4, 3, 4, shade(p, 0.9)],
-            [8, 3, 5, 1, 1, 1, mood === 2 ? 0xff4020 : 0xfff0c0, 2],
-            [8, 3, 6, 1, 1, 1, mood === 2 ? 0xff4020 : 0xfff0c0, 2],
-            [4, 6, 4, 4, 3, 4, 0x9a6a3a],
+            [8, 3, 5, 1, 1, 1, mood === 2 ? 0xff4020 : GLOW_PALE, 2],
+            [8, 3, 6, 1, 1, 1, mood === 2 ? 0xff4020 : GLOW_PALE, 2],
+            [4, 6, 4, 4, 3, 4, TAN],
             [8, 7, 5, 1, 1, 2, a],
             [1, 10, 5, 10, 1, 2, p],
             [2, 11, 5, 8, 1, 2, a],
@@ -370,7 +395,7 @@ export function wonderGeo(tribe: number, stage: number): Geo {
         });
         if (stage >= 5) {
             boxes.push(...pyramid(14, 20, 14, 8, 3, GOLD, shade(GOLD, 0.85)));
-            boxes.push([17, 23, 17, 2, 2, 2, 0xffd060, 2.6]);
+            boxes.push([17, 23, 17, 2, 2, 2, GLOW_AMBER, 2.6]);
         }
         g = geo(boxes, 18, 18);
         wonderCache.set(k, g);

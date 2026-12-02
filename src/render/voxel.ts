@@ -19,7 +19,7 @@
  *   - SOLID / GLOW: the two shared materials.
  *   - setVoxelDetail(sub): the tier's micro voxels per macro voxel (render/tier.ts), before meshing.
  *   - Prop builders (buildings.ts, nature.ts, food.ts, the cursor): BV, Geo, geo(boxes), pyramid /
- *     gable / ring shapes. Their colours and era palettes are in render/materials.ts.
+ *     gable / ring shapes. Their colours are in core/colors.ts, era palettes in render/materials.ts.
  *
  * Highlights
  *   - Macro / micro sizes in world units (CONTRIBUTING.md "9. Look and feel" has the table):

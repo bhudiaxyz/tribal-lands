@@ -10,6 +10,10 @@ same on the far side of the island. Wipe them out to claim the world and move on
 
 ## Play
 
+New to god games? Pick **Tutorial** on the main menu. It plays the first world with you, step by
+step: a gold arrow points at the button to press and a marker shows where on the island to use it,
+starting with where your people are.
+
 - **Desktop:** click to use the selected power (right click lowers or raises instead). Drag or use
   WASD / arrows to look around, Q / E to turn, R / V to tilt (or right-drag: sideways turns, up /
   down tilts), wheel or Z / X to zoom, and 0 or Home to reset the view. Keys 1-8 pick a power,
@@ -24,7 +28,7 @@ same on the far side of the island. Wipe them out to claim the world and move on
 
 Level whole patches at once with **Flatten** (swipe to sculpt), plant a **war banner** to choose
 where your fighters gather, and check the **planning overlay** for flat land, your reach and each
-tribe's territory. Build near **food** (mushrooms, berries, herbs, and root crops like carrots,
+tribe's territory. Build near **food** (mushrooms, berries, strawberries, herbs, and root crops like carrots,
 potatoes and turnips) and your settlements grow faster. As your tribe grows it advances from the
 Stone to the Bronze and Iron ages. Kind acts make you a benevolent god (faster growth, and small
 enemy villages may join you); cruel miracles make you wrathful (fiercer walkers, cheaper wrath).
@@ -40,8 +44,10 @@ band of ten, and race everyone else on the **daily world**: the same island for 
 day. Lose a world twice and you'll be offered a gentler try.
 
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
-wastes with their lava seas), each with its own trees, plants, food and stone. Worlds come in bands
-of ten, from Very easy to Godlike, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
+wastes with their lava seas), each with six kinds of tree, six plants, six food crops and six
+shapes of stone. The land answers every miracle: clods fly when you dig, settlements crumble into
+rubble, volcanoes spit lava and smoke, quakes raise dust and fields give off pollen. Worlds come in bands
+of ten, from Very Easy to Godlike, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
 raise causeways to reach you.
 
 ## Run it

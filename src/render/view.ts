@@ -77,6 +77,7 @@ import {
     type Snapshot,
 } from "./terrain";
 import type { TierSettings } from "./tier";
+import { CLOUD, GLOW_GOLD, WHITE } from "../core/colors";
 
 const FOV = 38;
 /** Camera tilt above the horizon (radians): the default, and the range the player can tilt through. */
@@ -89,6 +90,12 @@ const DIST_MIN = 10,
     DIST_MAX = 62;
 const BLOOM_STRENGTH = 0.5;
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+/**
+ * Per-instance colour shift on trees and undergrowth (layDecor), so a wood of one species isn't
+ * one green: brightness ±TINT_BRIGHT / 2, and warmer (yellower) or cooler by up to TINT_WARM / 2.
+ */
+const TINT_BRIGHT = 0.18,
+    TINT_WARM = 0.2;
 /** Instances per building kind (level × tribe). */
 const BUILD_CAP = 220;
 const DECO_CAP = N * N;
@@ -121,8 +128,8 @@ export class View {
     readonly fx: WorldFx;
     private clouds: ReturnType<typeof createClouds>;
     private birds: ReturnType<typeof createBirds>;
-    private hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 1.4);
-    private sun = new THREE.DirectionalLight(0xffffff, 2.4);
+    private hemi = new THREE.HemisphereLight(WHITE, 0x404040, 1.4);
+    private sun = new THREE.DirectionalLight(WHITE, 2.4);
     private terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     private world: World | null = null;
     private game: Game | null = null;
@@ -172,6 +179,7 @@ export class View {
     private dprScale = 1;
     private lost = false;
     private m4 = new THREE.Matrix4();
+    private c = new THREE.Color();
     private q = new THREE.Quaternion();
     private v = new THREE.Vector3();
     private s = new THREE.Vector3(1, 1, 1);
@@ -223,7 +231,7 @@ export class View {
             if (ts.softShadows) this.sun.shadow.radius = 2;
         }
         this.scene.add(this.hemi, this.sun, this.sun.target, this.land);
-        this.scene.fog = new THREE.Fog(0xffffff, 80, 190);
+        this.scene.fog = new THREE.Fog(WHITE, 80, 190);
         this.effects = new Effects(this.scene, ts.particles);
         this.fx = new WorldFx(this.effects);
         this.clouds = createClouds(this.scene, ts.clouds, 7, 0.24, -30);
@@ -371,7 +379,8 @@ export class View {
             const k = 1 - Math.exp(-dt * 3);
             this.target.x += (this.glide.x - this.target.x) * k;
             this.target.z += (this.glide.z - this.target.z) * k;
-            if (Math.abs(this.glide.x - this.target.x) + Math.abs(this.glide.z - this.target.z) < 0.02) this.gliding = false;
+            if (Math.abs(this.glide.x - this.target.x) + Math.abs(this.glide.z - this.target.z) < 0.02)
+                this.gliding = false;
         }
         if (!attract && this.resetting) {
             const k = 1 - Math.exp(-dt * 5);
@@ -483,7 +492,7 @@ export class View {
         this.hemi.groundColor.setHex(p.hemiGround);
         this.sun.color.setHex(p.sun);
         this.clouds.setColors(
-            new THREE.Color(w.biome === "ember" ? 0x8a5a5a : 0xfbf4ec),
+            new THREE.Color(w.biome === "ember" ? 0x8a5a5a : CLOUD),
             new THREE.Color(w.biome === "ember" ? 0x3a1a20 : 0xb3a6c4),
             0.9
         );
@@ -527,12 +536,19 @@ export class View {
         const nat = natureGeos(w.biome, p.rock);
         this.decoKinds = { trees: nat.trees.length, rocks: nat.rocks.length, flora: nat.flora.length };
         // Food patches are their own models (render/food.ts), drawn with the decor.
-        for (const geo of [...nat.trees, ...nat.rocks, ...nat.flora, ...foodGeos(w.biome)]) {
+        const all = [...nat.trees, ...nat.rocks, ...nat.flora, ...foodGeos(w.biome)];
+        all.forEach((geo, k) => {
             const ms = instanced(geo, DECO_CAP);
+            // Trees and undergrowth take a colour shift per instance (TINT_*).
+            const rocksFrom = nat.trees.length,
+                floraFrom = rocksFrom + nat.rocks.length;
+            const plant = k < rocksFrom || (k >= floraFrom && k < floraFrom + nat.flora.length);
+            if (plant)
+                ms[0].instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(DECO_CAP * 3).fill(1), 3);
             this.decoStart.push(this.deco.length);
             this.decoParts.push(ms.length);
             this.deco.push(...ms);
-        }
+        });
         for (const m of this.deco) this.land.add(m);
 
         // Buildings are instanced per model, tribe and era as they first appear (see sync).
@@ -604,11 +620,17 @@ export class View {
                 d === DECO_FLORA ? (Math.floor(voxelHash(x, k, y) * 5) - 2) * (1 / MICRO) * 0.5 : 0;
             this.m4.compose(this.v.set(cellX(x) + off(7), w.h[i] * STEP, cellZ(y) + off(8)), this.q, this.s);
             const at = this.decoStart[kind];
+            if (this.deco[at].instanceColor) {
+                const warm = (voxelHash(y, 23, x) - 0.5) * TINT_WARM;
+                const b = 1 - TINT_BRIGHT / 2 + TINT_BRIGHT * voxelHash(x, 21, y);
+                this.deco[at].setColorAt(counts[at], this.c.setRGB(b * (1 + warm), b, b * (1 - warm)));
+            }
             for (let j = at; j < at + this.decoParts[kind]; j++) this.deco[j].setMatrixAt(counts[j]++, this.m4);
         }
         this.deco.forEach((m, k) => {
             m.count = counts[k];
             m.instanceMatrix.needsUpdate = true;
+            if (m.instanceColor) m.instanceColor.needsUpdate = true;
             m.computeBoundingSphere();
         });
     }
@@ -723,7 +745,7 @@ export class View {
             const top = Math.max(w.h[cursor], w.sea) * STEP;
             this.cursor.position.set(cellX(x), top + 0.01, cellZ(y));
             this.cursor.material.color
-                .setHex(cursorOk ? 0xffe070 : 0xff5040)
+                .setHex(cursorOk ? GLOW_GOLD : 0xff5040)
                 .multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
             // Hover and bob; on a strike, slam down and spring back. Clenched while sculpting.
             this.handHit = Math.max(0, this.handHit - dt * 3);
@@ -892,11 +914,7 @@ function propGroup(g: Geo) {
  * the grid's look), translucent, tinted per instance.
  */
 function overlayMesh() {
-    const tile = faceGeometry(voxelFaces([[0, 0, 0, 11, 1, 11, 0xffffff]]).solid, BV).translate(
-        -5.5 * BV,
-        0,
-        -5.5 * BV
-    );
+    const tile = faceGeometry(voxelFaces([[0, 0, 0, 11, 1, 11, WHITE]]).solid, BV).translate(-5.5 * BV, 0, -5.5 * BV);
     const m = new THREE.InstancedMesh(
         tile,
         new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false }),
@@ -911,7 +929,7 @@ function overlayMesh() {
 
 /** The cursor: a rim of macro voxels round a cell with taller corner posts, meshed as micro voxels. */
 function cursorGeometry() {
-    const c = 0xffffff;
+    const c = WHITE;
     const boxes: Box[] = [
         [0, 0, 0, 12, 1, 1, c],
         [0, 0, 11, 12, 1, 1, c],

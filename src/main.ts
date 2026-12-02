@@ -89,6 +89,7 @@ import {
     worldFacts,
     worldSelectBody,
 } from "./ui/menu";
+import { CLAY, GLOW_AMBER, GLOW_GOLD, GLOW_PALE, WHITE } from "./core/colors";
 
 const PAD_DIRS: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const ARROWS: Record<string, [number, number]> = {
@@ -206,7 +207,8 @@ function drawEmblem() {
         `<rect x="78" y="10" width="24" height="24" fill="#ffd25a"/><rect x="82" y="6" width="16" height="32" fill="#ffd25a"/>` +
         `<rect x="74" y="14" width="32" height="16" fill="#ffd25a"/><rect x="82" y="14" width="8" height="8" fill="#fff2b0"/></g>` +
         `<path class="beam" d="M84 34h12l8 ${ty - 60}h-28z" fill="#fff2b0"/>`;
-    $(".ls-emblem").innerHTML = `<svg viewBox="0 0 180 190" shape-rendering="crispEdges">${sun}<g class="isle">${out}</g></svg>`;
+    $(".ls-emblem").innerHTML =
+        `<svg viewBox="0 0 180 190" shape-rendering="crispEdges">${sun}<g class="isle">${out}</g></svg>`;
 }
 
 async function step(i: number) {
@@ -358,18 +360,20 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
     body.classList.remove("paused");
     view.sync(game, 0, -1, false, false);
     const ch = game.challenge;
-    showIntro(
-        run.tutorial ? "Tutorial" : run.daily ? "Daily world" : `World ${n + 1}`,
-        game.world.name,
-        [
-            worldFacts(n, shift, game.world.biome),
-            ch && `Band challenge · ${CHALLENGES[ch].name}: ${CHALLENGES[ch].blurb}`,
-            run.daily && `Par ${clock(DAILY_PAR)}`,
-            run.ease && "Eased one band",
-        ]
-            .filter(Boolean)
-            .join(" · ")
-    );
+    // The tutorial's coach card introduces the world itself.
+    if (!run.tutorial)
+        showIntro(
+            run.tutorial ? "Tutorial" : run.daily ? "Daily world" : `World ${n + 1}`,
+            game.world.name,
+            [
+                worldFacts(n, shift, game.world.biome),
+                ch && `Band challenge · ${CHALLENGES[ch].name}: ${CHALLENGES[ch].blurb}`,
+                run.daily && `Par ${clock(DAILY_PAR)}`,
+                run.ease && "Eased one band",
+            ]
+                .filter(Boolean)
+                .join(" · ")
+        );
     if (run.tutorial)
         startTutorial(game, {
             onFinish: markHelpSeen,
@@ -498,10 +502,10 @@ function centreCell() {
 
 /** Glowing sparks for casts without a particle preset (terrain casts' clods come from the view itself). */
 const POWER_FX: Partial<Record<Power, [number, number, number]>> = {
-    totem: [0xffe070, 24, 2],
-    banner: [0xffe070, 16, 2],
-    wonder: [0xffd060, 60, 4],
-    flatten: [0xc8a070, 6, 1.5],
+    totem: [GLOW_GOLD, 24, 2],
+    banner: [GLOW_GOLD, 16, 2],
+    wonder: [GLOW_AMBER, 60, 4],
+    flatten: [CLAY, 6, 1.5],
 };
 /** Casts with a particle preset (render/fx.ts): eruption, quake dust, spray, bubbles, motes. */
 const POWER_PRESET: Partial<Record<Power, FxKind>> = {
@@ -524,7 +528,7 @@ function onEvent(e: GameEvent) {
             preset = POWER_PRESET[e.power!];
         if (preset) view.fx.play(preset, e.x + 0.5, e.y + 0.5);
         else if (fx) view.burst(e.x + 0.5, e.y + 0.5, fx[0], fx[1], fx[2]);
-        else if (e.power !== "hero") view.burst(e.x + 0.5, e.y + 0.5, 0xfff0c0, 6, 1.5);
+        else if (e.power !== "hero") view.burst(e.x + 0.5, e.y + 0.5, GLOW_PALE, 6, 1.5);
         if (e.power === "hero") {
             // The rival casts it anywhere: the column rises from the new champion.
             const k = g.walkers.filter((w) => w.tribe === e.tribe && w.kind === HERO).sort((a, b) => b.str - a.str)[0];
@@ -550,12 +554,12 @@ function onEvent(e: GameEvent) {
     if (e.type !== "spawn") sfx[e.type]?.();
     const col = TRIBES[e.tribe].primary;
     if (e.type === "build" || e.type === "grow") {
-        view.burst(e.x, e.y, mine ? 0xffe070 : col, e.type === "grow" ? 18 : 10, 2);
+        view.burst(e.x, e.y, mine ? GLOW_GOLD : col, e.type === "grow" ? 18 : 10, 2);
         view.fx.play("build", e.x, e.y);
     }
     // Farming: people leaving a settlement fed by food patches carry the harvest out.
     if (e.type === "spawn" && g.at[Math.floor(e.x) + Math.floor(e.y) * N]?.food) view.fx.play("harvest", e.x, e.y);
-    if (e.type === "clash") (view.burst(e.x, e.y, 0xffffff, 8, 2), clashes++);
+    if (e.type === "clash") (view.burst(e.x, e.y, WHITE, 8, 2), clashes++);
     if (e.type === "die" || e.type === "drown" || e.type === "sink") {
         view.burst(e.x, e.y, col, 12, 2);
         if (e.type !== "die") view.fx.play(e.type, e.x, e.y);
@@ -568,12 +572,12 @@ function onEvent(e: GameEvent) {
     }
     if (e.type === "ruin") view.fx.play("rubble", e.x, e.y, col);
     if (e.type === "era") {
-        view.burst(e.x, e.y, 0xffe070, 50, 4);
+        view.burst(e.x, e.y, GLOW_GOLD, 50, 4);
         message(`The ${TRIBES[e.tribe].name} enters the ${ERAS[g.tribes[e.tribe].era].name}!`, 2600);
     }
-    if (e.type === "donate") view.burst(e.x, e.y, mine ? 0xffd060 : col, 8, 2);
+    if (e.type === "donate") view.burst(e.x, e.y, mine ? GLOW_AMBER : col, 8, 2);
     if (e.type === "defect") {
-        view.burst(e.x, e.y, 0xfff4c0, 30, 3);
+        view.burst(e.x, e.y, GLOW_PALE, 30, 3);
         message(mine ? "A Dusk settlement turns to you, won by your kindness!" : "One of your settlements defects!");
     }
     if (e.type === "wonder") view.fx.play("wonder", e.x, e.y, col);
@@ -646,7 +650,7 @@ function showPause(kind: "pause" | "won" | "lost") {
                 ? [{ label: "Begin world 1", kbd: "Enter", primary: true, action: () => startRun(0) }]
                 : run.daily
                   ? [{ label: "Play it again", kbd: "Enter", primary: true, action: again }]
-                : [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
+                  : [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
             : kind === "lost"
               ? [
                     { label: "Try again", kbd: "Enter", primary: true, action: again },

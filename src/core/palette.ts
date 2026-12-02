@@ -21,6 +21,7 @@
  */
 import type { Biome } from "./world";
 import { MAX_H } from "./world";
+import { GREYSTONE, LOAM, OCHRE, SLATE_LO, WHITE } from "./colors";
 
 export interface BiomePalette {
     sea: number;
@@ -53,7 +54,7 @@ export const BIOME_PALETTES: Record<Biome, BiomePalette> = {
         rock: 0x8c8478,
         snow: 0xf4f6fa,
         dirt: 0x8a5a34,
-        stone: 0x6a625c,
+        stone: GREYSTONE,
         swamp: 0x3c4a26,
         sky: [0x3f8fe0, 0xcfeeff],
         hemiSky: 0xcfe8ff,
@@ -69,11 +70,11 @@ export const BIOME_PALETTES: Record<Biome, BiomePalette> = {
         rock: 0xa86a42,
         snow: 0xfaf0d0,
         dirt: 0xb07a44,
-        stone: 0x8a5a3a,
+        stone: OCHRE,
         swamp: 0x5a5a2a,
         sky: [0x4a9ae0, 0xffe2b0],
         hemiSky: 0xfff0d0,
-        hemiGround: 0x8a5a30,
+        hemiGround: LOAM,
         sun: 0xffe6b8,
     },
     frost: {
@@ -83,9 +84,9 @@ export const BIOME_PALETTES: Record<Biome, BiomePalette> = {
         low: 0xe4ecf4,
         high: 0xc8d6e4,
         rock: 0x6c7684,
-        snow: 0xffffff,
+        snow: WHITE,
         dirt: 0x5c6672,
-        stone: 0x4a525e,
+        stone: SLATE_LO,
         swamp: 0x4a5a5a,
         sky: [0x6a8ab8, 0xeef4ff],
         hemiSky: 0xe0ecff,

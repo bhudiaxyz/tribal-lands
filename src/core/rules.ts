@@ -22,7 +22,7 @@
  *   - Pure data and tiny helpers: no DOM, no three.js, no Game (scripts/check.ts runs it headless).
  *
  * See also: core/game.ts (the simulation), core/rival.ts, ui/menu.ts (How to play reads the
- * blurbs); CONTRIBUTING.md "6. Rules" and "18. Tuning".
+ * blurbs); CONTRIBUTING.md "3. Architecture" (constants) and "6. Rules".
  */
 import { hash2 } from "./random";
 import { N } from "./world";

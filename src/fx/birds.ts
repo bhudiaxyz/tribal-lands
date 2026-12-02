@@ -27,6 +27,7 @@
  */
 import * as THREE from "three";
 import { SUB, voxelFaces, type Box } from "../render/voxel";
+import { WHITE } from "../core/colors";
 
 const VERT = /* glsl */ `
   #include <common>
@@ -86,7 +87,7 @@ const BIRD_VOX = 0.14;
  * carries the per-micro-voxel brightness jitter.
  */
 function birdGeometry() {
-    const W = 0xffffff;
+    const W = WHITE; // short, for the bird grids below
     const boxes: Box[] = [
         [-1, 0, -3, 2, 1, 6, W],
         [-1, 0, 3, 2, 1, 1, W],

@@ -19,6 +19,8 @@
  * Highlights
  *   - Device-aware wording (tap / click, swipe / drag) from player/input.ts isTouch; the card sits
  *     clear of each layout's toolbar, view buttons and joystick (styles.css #coach).
+ *   - The step's control (when it has one) glows with a bobbing arrow on it until the step is
+ *     done; steps that only explain highlight nothing.
  *   - Targets are the live toolbar buttons (hud.ts data-power / data-behave, #view-ctl
  *     data-view), scrolled into view if the toolbar overflows. Numbers in the text come from
  *     the rules (powerInfo, BLESS_GROW), never retyped.
@@ -66,19 +68,20 @@ function smallest(g: Game) {
     const bs = mine(g);
     return bs.length ? bs.reduce((a, b) => (b.level < a.level ? b : a)).i : home(g);
 }
-/** The Dusk settlement nearest the player's people. */
+/** The Dusk settlement nearest the player's people; before they have one, a walker, or their start. */
 function enemy(g: Game) {
     const h = home(g);
     const hx = h % N,
         hy = (h / N) | 0;
     let best = -1,
         bd = Infinity;
-    for (const b of g.buildings)
-        if (b.tribe === RIVAL) {
-            const d = Math.hypot(b.x - hx, b.y - hy);
-            if (d < bd) ((bd = d), (best = b.i));
-        }
-    return best;
+    const near = (x: number, y: number) => {
+        const d = Math.hypot(x - hx, y - hy);
+        if (d < bd) ((bd = d), (best = Math.floor(x) + Math.floor(y) * N));
+    };
+    for (const b of g.buildings) if (b.tribe === RIVAL) near(b.x, b.y);
+    if (best < 0) for (const w of g.walkers) if (w.tribe === RIVAL) near(w.x, w.y);
+    return best >= 0 ? best : g.world.starts[RIVAL];
 }
 
 const STEPS: Step[] = [

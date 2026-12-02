@@ -6,12 +6,14 @@
  *   micro-voxel geometry by render/voxel.ts, so the view draws each variety as one InstancedMesh.
  *
  * Operations
- *   - natureGeos(biome, rock): { trees, flora, rocks }, four varieties each, cached per biome;
+ *   - natureGeos(biome, rock): { trees, flora, rocks }, six varieties each, cached per biome;
  *     NATURE_NAMES has their display names.
- *       meadow  oak, pine, birch, apple · flowers, fern, berry bush, toadstools · boulder, slab, standing stone, scree
- *       dunes   cactus, palm, acacia, joshua tree · dry shrub, aloe, desert bloom, pebbles · …
- *       frost   snow pine, fir, snow birch, larch · heather, snow shrub, ice crystals, frost fern · snow-capped stones
- *       ember   dead tree, obsidian spire, burnt pine, ash tree · glowcap fungus, fire flower, ash shrub, embers · basalt with lava veins
+ *       meadow  oak, pine, birch, apple, willow, maple · flowers, fern, berry bush, toadstools, clover, reeds
+ *       dunes   cactus, palm, acacia, joshua tree, baobab, dragon tree · dry shrub, aloe, desert bloom, pebbles, tumbleweed, succulent
+ *       frost   snow pine, fir, snow birch, larch, spruce, frozen tree · heather, snow shrub, ice crystals, frost fern, lichen, snowdrops
+ *       ember   dead tree, obsidian spire, burnt pine, ash tree, cinder oak, glass tree · glowcap, fire flower, ash shrub, embers, sulphur vent, ash grass
+ *     Boulders in every biome (ROCKS): boulder, slabs, standing stone, scree, cairn, split boulder,
+ *     in the biome's rock: snow-capped on frost, lava-veined on ember.
  *   Trees and boulders fill a cell (DECO_TREE / DECO_ROCK block building); undergrowth (DECO_FLORA)
  *   is small, sits off-centre and never blocks building (core/world.ts).
  *
@@ -24,9 +26,46 @@
 import { shadeHex as shade } from "../core/palette";
 import type { Biome } from "../core/world";
 import { geo, pyramid, type Box, type Geo } from "./voxel";
-import { BIRCH, CHAR, EMBER, LEAF, LEAF_HI, LEAF_LO, SNOW, WOOD } from "./materials";
+import {
+    AMBER,
+    BARK,
+    BIRCH,
+    CHAR,
+    EMBER,
+    EVERGREEN,
+    FLAME,
+    FLINT,
+    FROND,
+    GREYSTONE,
+    HEATHER,
+    LEAF,
+    LEAF_HI,
+    LEAF_LO,
+    MOSS,
+    PALM,
+    SANDSTONE,
+    SHADE_LEAF,
+    SNOW,
+    STALK,
+    UMBER,
+    WHITE,
+    WOOD,
+} from "../core/colors";
 
 // ---- Trees ---------------------------------------------------------------------------------------
+
+/**
+ * Foliage per species, so a mixed wood reads as different trees: oak deep green with sunlit and
+ * shaded clumps, apple a yellower green, willow silvery, birch pale (pines keep their blue-green).
+ * The view also tints every tree and plant a little, by cell (view.ts layDecor).
+ */
+const OAK_SUN = 0x62ae3e,
+    OAK_SHADE = 0x2e6e24,
+    APPLE = 0x6aac3a,
+    APPLE_HI = 0x84c24a,
+    WILLOW = 0x7aa86a,
+    WILLOW_HI = 0x8cba7a,
+    WILLOW_LO = 0x6a9a5a;
 
 function tree(kind: string): Box[] {
     switch (kind) {
@@ -37,6 +76,10 @@ function tree(kind: string): Box[] {
                 [3, 8, 3, 6, 2, 6, LEAF_HI],
                 [1, 5, 4, 1, 2, 3, LEAF_LO],
                 [10, 5, 5, 1, 2, 3, LEAF_LO],
+                // Clumps catching the sun on one side, in shade on the other.
+                [7, 7, 3, 3, 2, 3, OAK_SUN],
+                [4, 9, 6, 2, 1, 2, OAK_SUN],
+                [2, 4, 7, 3, 2, 3, OAK_SHADE],
             ];
         case "pine":
             return [[5, 0, 5, 2, 3, 2, WOOD], ...pyramid(2, 3, 2, 8, 4, 0x2f6a3a, 0x3a7a42, 2)];
@@ -54,13 +97,36 @@ function tree(kind: string): Box[] {
         case "apple":
             return [
                 [5, 0, 5, 2, 3, 2, WOOD],
-                [2, 3, 2, 8, 4, 8, LEAF],
-                [3, 7, 3, 6, 1, 6, LEAF_HI],
+                [2, 3, 2, 8, 4, 8, APPLE],
+                [3, 7, 3, 6, 1, 6, APPLE_HI],
                 [2, 5, 4, 1, 1, 1, 0xd83a2a],
                 [9, 4, 6, 1, 1, 1, 0xd83a2a],
                 [5, 6, 2, 1, 1, 1, 0xd83a2a],
                 [6, 4, 9, 1, 1, 1, 0xe85a2a],
                 [4, 7, 7, 1, 1, 1, 0xd83a2a],
+            ];
+        case "willow": // a weeping willow: fronds hanging to the grass
+            return [
+                [5, 0, 5, 2, 5, 2, WOOD],
+                [2, 5, 2, 8, 2, 8, WILLOW],
+                [3, 7, 3, 6, 1, 6, WILLOW_HI],
+                [2, 2, 2, 1, 3, 1, WILLOW_LO],
+                [9, 1, 3, 1, 4, 1, WILLOW_LO],
+                [3, 2, 9, 1, 3, 1, WILLOW_LO],
+                [9, 2, 9, 1, 3, 1, WILLOW_LO],
+                [2, 1, 6, 1, 4, 1, WILLOW],
+                [9, 2, 6, 1, 3, 1, WILLOW],
+                [6, 1, 2, 1, 4, 1, WILLOW],
+                [5, 2, 9, 1, 3, 1, WILLOW],
+            ];
+        case "maple": // a maple in autumn red and gold
+            return [
+                [5, 0, 5, 2, 4, 2, WOOD],
+                [2, 4, 3, 8, 3, 6, 0xd8542a],
+                [3, 4, 2, 6, 3, 8, 0xc8442a],
+                [3, 7, 3, 6, 2, 6, 0xe8742a],
+                [4, 9, 4, 4, 1, 4, AMBER],
+                [1, 5, 5, 1, 1, 2, 0xb83a22],
             ];
         case "cactus":
             return [
@@ -73,11 +139,11 @@ function tree(kind: string): Box[] {
             ];
         case "palm":
             return [
-                [5, 0, 5, 2, 3, 2, 0x9a7a4a],
-                [6, 3, 5, 2, 3, 2, 0x8a6a3a],
-                [6, 6, 5, 2, 3, 2, 0x9a7a4a],
-                [2, 9, 5, 10, 1, 2, 0x3a9a3a],
-                [6, 9, 1, 2, 1, 10, 0x3a9a3a],
+                [5, 0, 5, 2, 3, 2, PALM],
+                [6, 3, 5, 2, 3, 2, BARK],
+                [6, 6, 5, 2, 3, 2, PALM],
+                [2, 9, 5, 10, 1, 2, FROND],
+                [6, 9, 1, 2, 1, 10, FROND],
                 [1, 8, 5, 1, 1, 2, 0x2e7a2e],
                 [11, 8, 5, 1, 1, 2, 0x2e7a2e],
                 [6, 10, 5, 2, 1, 2, 0x4aaa44],
@@ -89,7 +155,7 @@ function tree(kind: string): Box[] {
                 [6, 4, 5, 1, 2, 1, 0x8a6a4a],
                 [3, 6, 5, 3, 1, 1, 0x8a6a4a],
                 [7, 6, 5, 3, 1, 1, 0x8a6a4a],
-                [0, 7, 3, 12, 1, 6, 0x6a8a3a],
+                [0, 7, 3, 12, 1, 6, MOSS],
                 [2, 8, 2, 8, 1, 8, 0x7a9a44],
             ];
         case "joshua":
@@ -103,13 +169,34 @@ function tree(kind: string): Box[] {
                 [7, 6, 5, 3, 2, 3, 0x6a9a50],
                 [4, 5, 4, 3, 2, 3, 0x5a8a4a],
             ];
+        case "baobab": // a fat trunk under a flat crown
+            return [
+                [4, 0, 4, 4, 6, 4, 0x9a826a],
+                [3, 6, 5, 2, 1, 1, 0x8a725a],
+                [7, 6, 6, 2, 1, 1, 0x8a725a],
+                [5, 6, 3, 1, 1, 2, 0x8a725a],
+                [1, 7, 3, 4, 1, 4, 0x6a9a3a],
+                [7, 7, 4, 4, 1, 4, 0x7aaa44],
+                [4, 7, 1, 4, 1, 3, 0x6a9a3a],
+                [4, 8, 4, 4, 1, 4, 0x7aaa44],
+            ];
+        case "dragontree": // a dragon tree's dense umbrella
+            return [
+                [5, 0, 5, 2, 4, 2, 0x8a7a6a],
+                [3, 4, 5, 2, 1, 1, 0x8a7a6a],
+                [7, 4, 6, 2, 1, 1, 0x8a7a6a],
+                [5, 4, 3, 1, 1, 2, 0x8a7a6a],
+                [1, 5, 1, 10, 1, 10, SHADE_LEAF],
+                [2, 6, 2, 8, 1, 8, 0x4a7a44],
+                [4, 7, 4, 4, 1, 4, 0x5a8a4a],
+            ];
         case "snowpine":
             return [
                 [5, 0, 5, 2, 3, 2, WOOD],
                 ...pyramid(2, 3, 2, 8, 4, 0x2a5a40, 0x2a5a40, 2),
                 [3, 5, 3, 6, 1, 6, SNOW],
                 [4, 7, 4, 4, 1, 4, SNOW],
-                [5, 10, 5, 2, 1, 2, 0xffffff],
+                [5, 10, 5, 2, 1, 2, WHITE],
             ];
         case "fir":
             return [
@@ -128,6 +215,40 @@ function tree(kind: string): Box[] {
             ];
         case "larch":
             return [[5, 0, 5, 2, 3, 2, WOOD], ...pyramid(2, 3, 2, 8, 4, 0xc89a3a, 0xd8aa48, 2)];
+        case "spruce": // tall and narrow, snow on every tier
+            return [
+                [5, 0, 5, 2, 2, 2, WOOD],
+                [3, 2, 3, 6, 2, 6, 0x1e4a34],
+                [4, 4, 4, 4, 2, 4, 0x285a3e],
+                [3, 6, 3, 6, 1, 6, 0x1e4a34],
+                [4, 7, 4, 4, 2, 4, 0x285a3e],
+                [5, 9, 5, 2, 3, 2, 0x1e4a34],
+                [3, 4, 3, 1, 1, 6, SNOW],
+                [3, 7, 8, 6, 1, 1, SNOW],
+                [5, 12, 5, 2, 1, 2, SNOW],
+            ];
+        case "icetree": // a frozen dead tree hung with icicles
+            return [
+                [5, 0, 5, 2, 7, 2, FLINT],
+                [3, 5, 5, 2, 1, 1, FLINT],
+                [2, 6, 5, 1, 2, 1, FLINT],
+                [7, 4, 6, 3, 1, 1, FLINT],
+                [9, 5, 6, 1, 2, 1, FLINT],
+                [3, 4, 5, 1, 1, 1, 0xb8e8ff, 1.3],
+                [8, 3, 6, 1, 1, 1, 0xb8e8ff, 1.3],
+                [2, 8, 5, 1, 1, 1, SNOW],
+                [9, 7, 6, 1, 1, 1, SNOW],
+                [5, 7, 5, 2, 1, 2, SNOW],
+                // Boughs the other way, so it reads from every side.
+                [5, 4, 3, 1, 1, 2, FLINT],
+                [5, 5, 2, 1, 2, 1, FLINT],
+                [6, 6, 7, 1, 1, 3, FLINT],
+                [6, 7, 9, 1, 2, 1, FLINT],
+                [5, 4, 2, 1, 1, 1, 0xb8e8ff, 1.3],
+                [6, 6, 9, 1, 1, 1, 0xb8e8ff, 1.3],
+                [5, 7, 2, 1, 1, 1, SNOW],
+                [6, 9, 9, 1, 1, 1, SNOW],
+            ];
         case "dead":
             return [
                 [5, 0, 5, 2, 7, 2, 0x3a2a24],
@@ -153,16 +274,46 @@ function tree(kind: string): Box[] {
                 [8, 6, 7, 1, 1, 1, EMBER, 2],
                 [5, 8, 4, 1, 1, 1, EMBER, 2],
             ];
+        case "cinderoak": // black boughs, leaves still glowing
+            return [
+                [5, 0, 5, 2, 4, 2, CHAR],
+                [2, 4, 2, 8, 3, 8, 0x3a2a24],
+                [3, 7, 3, 6, 1, 6, 0x4a3430],
+                [2, 5, 3, 1, 1, 1, EMBER, 2],
+                [9, 6, 5, 1, 1, 1, EMBER, 2],
+                [5, 7, 9, 1, 1, 1, FLAME, 2],
+                [4, 6, 2, 1, 1, 1, EMBER, 2],
+                [7, 8, 6, 1, 1, 1, FLAME, 2],
+            ];
+        case "glasstree": // obsidian boughs tipped with glowing crystal
+            return [
+                [5, 0, 5, 2, 5, 2, 0x2a1e2e],
+                [3, 4, 5, 2, 1, 1, 0x34263a],
+                [2, 5, 5, 1, 3, 1, 0x34263a],
+                [7, 5, 6, 3, 1, 1, 0x34263a],
+                [9, 6, 6, 1, 3, 1, 0x34263a],
+                [5, 5, 5, 1, 4, 1, 0x2a1e2e],
+                [2, 8, 5, 1, 1, 1, 0xc060ff, 1.8],
+                [9, 9, 6, 1, 1, 1, 0x60c0ff, 1.8],
+                [5, 9, 5, 1, 1, 1, 0xff60c0, 1.8],
+                // Boughs the other way, so it reads from every side.
+                [5, 5, 3, 1, 1, 2, 0x34263a],
+                [5, 6, 2, 1, 3, 1, 0x34263a],
+                [6, 6, 7, 1, 1, 3, 0x34263a],
+                [6, 7, 9, 1, 2, 1, 0x34263a],
+                [5, 9, 2, 1, 1, 1, 0x60c0ff, 1.8],
+                [6, 9, 9, 1, 1, 1, 0xc060ff, 1.8],
+            ];
         default: // ash tree: grey bark, sparse leaves smouldering at the tips
             return [
-                [5, 0, 5, 2, 6, 2, 0x6a625c],
-                [3, 5, 5, 2, 1, 1, 0x6a625c],
-                [7, 6, 6, 2, 1, 1, 0x6a625c],
+                [5, 0, 5, 2, 6, 2, GREYSTONE],
+                [3, 5, 5, 2, 1, 1, GREYSTONE],
+                [7, 6, 6, 2, 1, 1, GREYSTONE],
                 [2, 6, 3, 5, 2, 5, 0x4a3a34],
                 [6, 7, 5, 4, 2, 4, 0x4a3a34],
                 [2, 8, 4, 1, 1, 1, EMBER, 2.2],
                 [9, 9, 6, 1, 1, 1, EMBER, 2.2],
-                [5, 8, 3, 1, 1, 1, 0xffb04a, 2],
+                [5, 8, 3, 1, 1, 1, FLAME, 2],
             ];
     }
 }
@@ -180,7 +331,7 @@ function flora(kind: string): Box[] {
                 [4, 1, 4, 1, 1, 1, 0xf04a5a],
                 [7, 2, 5, 1, 1, 1, 0xf8d040],
                 [5, 1, 7, 1, 1, 1, 0xb070e0],
-                [6, 0, 6, 1, 1, 1, 0xffffff],
+                [6, 0, 6, 1, 1, 1, WHITE],
             ];
         case "fern":
             return [
@@ -204,10 +355,27 @@ function flora(kind: string): Box[] {
             return [
                 [4, 0, 5, 1, 2, 1, 0xf0e8d8],
                 [3, 2, 4, 3, 1, 3, 0xd83a2a],
-                [4, 2, 4, 1, 1, 1, 0xffffff],
+                [4, 2, 4, 1, 1, 1, WHITE],
                 [7, 0, 6, 1, 1, 1, 0xf0e8d8],
                 [6, 1, 5, 3, 1, 3, 0xc83020],
-                [7, 1, 7, 1, 1, 1, 0xffffff],
+                [7, 1, 7, 1, 1, 1, WHITE],
+            ];
+        case "clover": // a clover patch in flower
+            return [
+                [3, 0, 4, 6, 1, 4, 0x4a9a3a],
+                [4, 1, 4, 1, 1, 1, WHITE],
+                [7, 1, 5, 1, 1, 1, 0xf0e0f0],
+                [5, 1, 7, 1, 1, 1, WHITE],
+                [8, 1, 7, 1, 1, 1, 0xe8b0d0],
+            ];
+        case "reeds": // reeds with brown cattail heads
+            return [
+                [4, 0, 4, 1, 4, 1, 0x8aa850],
+                [5, 0, 6, 1, 5, 1, 0x7a9a44],
+                [7, 0, 5, 1, 3, 1, 0x9ab858],
+                [6, 0, 4, 1, 4, 1, 0x8aa850],
+                [5, 5, 6, 1, 1, 1, UMBER],
+                [4, 4, 4, 1, 1, 1, UMBER],
             ];
         case "shrub":
             return [
@@ -234,9 +402,27 @@ function flora(kind: string): Box[] {
             ];
         case "pebbles":
             return [
-                [4, 0, 4, 2, 1, 2, 0xc8a878],
+                [4, 0, 4, 2, 1, 2, SANDSTONE],
                 [7, 0, 5, 1, 1, 1, 0xb89868],
                 [5, 0, 7, 2, 1, 1, 0xd8b888],
+            ];
+        case "tumbleweed":
+            return [
+                [4, 0, 4, 4, 3, 4, 0xa88a5a],
+                [5, 1, 3, 2, 1, 1, 0xb89a6a],
+                [3, 1, 5, 1, 1, 2, 0xb89a6a],
+                [8, 1, 6, 1, 1, 1, 0xb89a6a],
+                [5, 3, 5, 2, 1, 2, 0xc8aa7a],
+            ];
+        case "succulent": // a rosette with a pink bud
+            return [
+                [4, 0, 4, 4, 1, 4, 0x6aa08a],
+                [5, 1, 5, 2, 1, 2, 0x7ab09a],
+                [3, 0, 5, 1, 1, 2, 0x5a907a],
+                [8, 0, 5, 1, 1, 2, 0x5a907a],
+                [5, 0, 3, 2, 1, 1, 0x5a907a],
+                [5, 0, 8, 2, 1, 1, 0x5a907a],
+                [5, 2, 5, 1, 1, 1, 0xe86a8a],
             ];
         case "heather":
             return [
@@ -244,11 +430,11 @@ function flora(kind: string): Box[] {
                 [4, 1, 4, 1, 1, 1, 0xb070c0],
                 [6, 1, 5, 1, 1, 1, 0xc080d0],
                 [7, 1, 7, 1, 1, 1, 0xb070c0],
-                [5, 1, 7, 1, 1, 1, 0xa060b0],
+                [5, 1, 7, 1, 1, 1, HEATHER],
             ];
         case "snowshrub":
             return [
-                [4, 0, 4, 4, 2, 4, 0x3a5a4a],
+                [4, 0, 4, 4, 2, 4, EVERGREEN],
                 [4, 2, 4, 4, 1, 4, SNOW],
             ];
         case "ice":
@@ -265,6 +451,36 @@ function flora(kind: string): Box[] {
                 [3, 1, 5, 1, 1, 1, SNOW],
                 [8, 1, 6, 1, 1, 1, SNOW],
             ];
+        case "lichen": // moss and lichen on the frozen ground
+            return [
+                [3, 0, 3, 6, 1, 5, 0x6a8a5a],
+                [4, 1, 4, 1, 1, 1, 0x9ab07a],
+                [7, 1, 6, 1, 1, 1, 0xc8c07a],
+                [5, 0, 8, 2, 1, 1, 0x7a9a6a],
+            ];
+        case "snowdrops":
+            return [
+                [4, 0, 5, 1, 2, 1, 0x4a7a4a],
+                [4, 2, 5, 1, 1, 1, WHITE],
+                [6, 0, 4, 1, 3, 1, 0x4a7a4a],
+                [6, 3, 4, 1, 1, 1, WHITE],
+                [7, 0, 7, 1, 2, 1, 0x4a7a4a],
+                [7, 2, 7, 1, 1, 1, SNOW],
+            ];
+        case "sulphur": // a sulphur vent, glowing yellow
+            return [
+                [4, 0, 4, 4, 1, 4, 0x5a5040],
+                [5, 1, 5, 2, 1, 2, 0xe8d040, 1.6],
+                [3, 0, 6, 1, 1, 1, 0xd8c030, 1.4],
+            ];
+        case "ashgrass": // grey grass, a spark caught in it
+            return [
+                [4, 0, 4, 1, 2, 1, GREYSTONE],
+                [6, 0, 5, 1, 3, 1, 0x5a524c],
+                [7, 0, 7, 1, 2, 1, GREYSTONE],
+                [5, 0, 7, 1, 2, 1, 0x5a524c],
+                [6, 3, 5, 1, 1, 1, EMBER, 1.8],
+            ];
         case "glowcap":
             return [
                 [4, 0, 5, 1, 2, 1, 0x4a4a4a],
@@ -274,7 +490,7 @@ function flora(kind: string): Box[] {
             ];
         case "fireflower":
             return [
-                [5, 0, 5, 1, 2, 1, 0x3a4a2a],
+                [5, 0, 5, 1, 2, 1, STALK],
                 [4, 2, 4, 3, 1, 3, EMBER, 2],
                 [5, 3, 5, 1, 1, 1, 0xffd04a, 2.4],
             ];
@@ -289,7 +505,7 @@ function flora(kind: string): Box[] {
                 [4, 0, 4, 2, 1, 2, CHAR],
                 [6, 0, 6, 2, 1, 1, CHAR],
                 [5, 0, 5, 1, 1, 1, EMBER, 2.2],
-                [7, 0, 6, 1, 1, 1, 0xffb04a, 2],
+                [7, 0, 6, 1, 1, 1, FLAME, 2],
             ];
     }
 }
@@ -322,6 +538,22 @@ function rock(kind: number, c: number, biome: Biome): Box[] {
             [4, 0, 4, 1, 1, 1, lo],
             [7, 0, 7, 1, 1, 1, lo],
         ];
+    else if (kind === 4)
+        // cairn: stones stacked by someone long ago
+        boxes = [
+            [4, 0, 4, 4, 2, 4, c],
+            [5, 2, 5, 3, 1, 3, hi],
+            [5, 3, 4, 2, 1, 2, lo],
+            [5, 4, 5, 2, 1, 2, c],
+        ];
+    else if (kind === 5)
+        // split boulder: a boulder cracked in two
+        boxes = [
+            [2, 0, 3, 4, 3, 5, c],
+            [7, 0, 3, 3, 3, 5, lo],
+            [3, 3, 4, 2, 1, 3, hi],
+            [7, 3, 4, 2, 1, 2, hi],
+        ];
     // scree: a spill of small stones
     else
         boxes = [
@@ -341,17 +573,20 @@ function rock(kind: number, c: number, biome: Biome): Box[] {
 }
 
 const TREES: Record<Biome, string[]> = {
-    meadow: ["oak", "pine", "birch", "apple"],
-    dunes: ["cactus", "palm", "acacia", "joshua"],
-    frost: ["snowpine", "fir", "snowbirch", "larch"],
-    ember: ["dead", "spire", "burntpine", "ash"],
+    meadow: ["oak", "pine", "birch", "apple", "willow", "maple"],
+    dunes: ["cactus", "palm", "acacia", "joshua", "baobab", "dragontree"],
+    frost: ["snowpine", "fir", "snowbirch", "larch", "spruce", "icetree"],
+    ember: ["dead", "spire", "burntpine", "ash", "cinderoak", "glasstree"],
 };
 const FLORA: Record<Biome, string[]> = {
-    meadow: ["flowers", "fern", "bush", "toadstools"],
-    dunes: ["shrub", "aloe", "bloom", "pebbles"],
-    frost: ["heather", "snowshrub", "ice", "frostfern"],
-    ember: ["glowcap", "fireflower", "ashshrub", "embers"],
+    meadow: ["flowers", "fern", "bush", "toadstools", "clover", "reeds"],
+    dunes: ["shrub", "aloe", "bloom", "pebbles", "tumbleweed", "succulent"],
+    frost: ["heather", "snowshrub", "ice", "frostfern", "lichen", "snowdrops"],
+    ember: ["glowcap", "fireflower", "ashshrub", "embers", "sulphur", "ashgrass"],
 };
+
+/** Boulder shapes (rock): boulder, slabs, standing stone, scree, cairn, split boulder. */
+const ROCKS = [0, 1, 2, 3, 4, 5];
 
 export interface NatureGeos {
     trees: Geo[];
@@ -367,7 +602,7 @@ export function natureGeos(biome: Biome, rockColor: number): NatureGeos {
             (g = {
                 trees: TREES[biome].map((t) => geo(tree(t))),
                 flora: FLORA[biome].map((f) => geo(flora(f))),
-                rocks: [0, 1, 2, 3].map((k) => geo(rock(k, shade(rockColor, 1.05), biome))),
+                rocks: ROCKS.map((k) => geo(rock(k, shade(rockColor, 1.05), biome))),
             })
         );
     return g;
@@ -376,24 +611,31 @@ export function natureGeos(biome: Biome, rockColor: number): NatureGeos {
 /** Display names per biome, in the same order as natureGeos (How to play's nature carousel). */
 export const NATURE_NAMES: Record<Biome, NatureNames> = {
     meadow: {
-        trees: ["Oak", "Pine", "Birch", "Apple tree"],
-        flora: ["Wild flowers", "Fern", "Berry bush", "Toadstools"],
-        rocks: ["Boulder", "Stone slabs", "Standing stone", "Scree"],
+        trees: ["Oak", "Pine", "Birch", "Apple tree", "Weeping willow", "Autumn maple"],
+        flora: ["Wild flowers", "Fern", "Berry bush", "Toadstools", "Clover", "Reeds"],
+        rocks: ["Boulder", "Stone slabs", "Standing stone", "Scree", "Cairn", "Split boulder"],
     },
     dunes: {
-        trees: ["Cactus", "Date palm", "Acacia", "Joshua tree"],
-        flora: ["Dry shrub", "Aloe", "Desert bloom", "Pebbles"],
-        rocks: ["Sandstone boulder", "Sandstone slabs", "Sandstone pillar", "Sandstone scree"],
+        trees: ["Cactus", "Date palm", "Acacia", "Joshua tree", "Baobab", "Dragon tree"],
+        flora: ["Dry shrub", "Aloe", "Desert bloom", "Pebbles", "Tumbleweed", "Succulent"],
+        rocks: [
+            "Sandstone boulder",
+            "Sandstone slabs",
+            "Sandstone pillar",
+            "Sandstone scree",
+            "Sandstone cairn",
+            "Split sandstone",
+        ],
     },
     frost: {
-        trees: ["Snow pine", "Fir", "Snow birch", "Larch"],
-        flora: ["Heather", "Snow shrub", "Ice crystals", "Frost fern"],
-        rocks: ["Snow-capped boulder", "Snowy slabs", "Frozen menhir", "Snowy scree"],
+        trees: ["Snow pine", "Fir", "Snow birch", "Larch", "Spruce", "Frozen tree"],
+        flora: ["Heather", "Snow shrub", "Ice crystals", "Frost fern", "Lichen", "Snowdrops"],
+        rocks: ["Snow-capped boulder", "Snowy slabs", "Frozen menhir", "Snowy scree", "Snowy cairn", "Split boulder"],
     },
     ember: {
-        trees: ["Dead tree", "Obsidian spire", "Burnt pine", "Ash tree"],
-        flora: ["Glowcap fungus", "Fire flower", "Ash shrub", "Embers"],
-        rocks: ["Basalt boulder", "Basalt slabs", "Basalt pillar", "Cinder scree"],
+        trees: ["Dead tree", "Obsidian spire", "Burnt pine", "Ash tree", "Cinder oak", "Glass tree"],
+        flora: ["Glowcap fungus", "Fire flower", "Ash shrub", "Embers", "Sulphur vent", "Ash grass"],
+        rocks: ["Basalt boulder", "Basalt slabs", "Basalt pillar", "Cinder scree", "Basalt cairn", "Split basalt"],
     },
 };
 export interface NatureNames {
