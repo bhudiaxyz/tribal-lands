@@ -3,7 +3,7 @@
  * Game.cast() with the same costs, reach and refusals.
  *
  * Operations
- *   - new Rival(game, tribe, skill): skill 0..1 (core/game.ts skillFor) sets how often it thinks,
+ *   - new Rival(game, tribe, skill): skill 0..1 (core/difficulty.ts difficulty().skill) sets how often it thinks,
  *     how much it does and how bold it is.
  *   - tick(): every 2.4 − 1.4 × skill seconds:
  *       1. Flatten around one of its settlements (skipped when dominant: 3 × the enemy's people).
@@ -20,7 +20,8 @@
  *
  * See also: core/game.ts; CONTRIBUTING.md "7. Rival AI".
  */
-import { type Building, type Game, type Power, type Tribe } from "./game";
+import type { Game } from "./game";
+import type { Building, Power, Tribe } from "./rules";
 import { rivalUses } from "./difficulty";
 import { idx, inside, isLand, N } from "./world";
 

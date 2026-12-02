@@ -23,12 +23,8 @@
  * CONTRIBUTING.md "9. Look and feel".
  */
 import type { Biome } from "../core/world";
-import { geo, WOOD, type Box, type Geo } from "./voxel";
-
-const LEAF = 0x4a9a34,
-    SNOW = 0xf4f8ff,
-    CHAR = 0x2a2420,
-    EMBER = 0xff7a2a;
+import { geo, type Box, type Geo } from "./voxel";
+import { CHAR, EMBER, LEAF, SNOW, WOOD } from "./materials";
 
 /** Food patches: what the tribes forage. Small, centred on (6, 6), bright enough to spot. */
 function food(kind: string): Box[] {

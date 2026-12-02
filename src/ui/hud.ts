@@ -21,7 +21,8 @@
  *
  * See also: main.ts, index.html (#hud), styles.css.
  */
-import { ALIGN_ON, ERAS, POWERS, WONDER_GOAL, type Behaviour, type Game } from "../core/game";
+import type { Game } from "../core/game";
+import { MAX_MANA, ALIGN_ON, ERAS, POWERS, WONDER_GOAL, type Behaviour, PLAYER } from "../core/rules";
 import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
 import { DECO_SWAMP, N } from "../core/world";
 
@@ -120,7 +121,7 @@ export function drawHud(g: Game, selected: number, info: string) {
     put("h-pop-a", String(Math.round(a.pop)));
     put("h-pop-b", String(Math.round(b.pop)));
     put("h-mana", String(Math.floor(a.mana)));
-    const mw = `${Math.min(100, a.mana / 5).toFixed(1)}%`;
+    const mw = `${Math.min(100, (a.mana / MAX_MANA) * 100).toFixed(1)}%`;
     if (last.get("mw") !== mw) {
         last.set("mw", mw);
         $("h-mana-bar").style.width = mw;
@@ -139,7 +140,7 @@ export function drawHud(g: Game, selected: number, info: string) {
         "h-wonder",
         [a.wonder ? `Your wonder ${pct(0)}` : "", b.wonder ? `Their wonder ${pct(1)}` : ""].filter(Boolean).join(" · ")
     );
-    const costs = POWERS.map((p) => g.costOf(0, p.id));
+    const costs = POWERS.map((p) => g.costOf(PLAYER, p.id));
     const state = `${selected}/${a.behaviour}/${costs.map((c) => (a.mana >= c ? 1 : 0)).join("")}`;
     if (last.get("tb") === state) return;
     last.set("tb", state);

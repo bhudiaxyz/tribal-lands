@@ -18,8 +18,8 @@
  *   - voxelHash(x, y, z): the stable lattice hash all jitter uses.
  *   - SOLID / GLOW: the two shared materials.
  *   - setVoxelDetail(sub): the tier's micro voxels per macro voxel (render/tier.ts), before meshing.
- *   - Prop builders (buildings.ts, nature.ts, the cursor): BV, Geo, geo(boxes), pyramid / gable /
- *     ring shapes, and common colours (WOOD, STONE, DOOR, WINDOW, GOLD, STEEL …).
+ *   - Prop builders (buildings.ts, nature.ts, food.ts, the cursor): BV, Geo, geo(boxes), pyramid /
+ *     gable / ring shapes. Their colours and era palettes are in render/materials.ts.
  *
  * Highlights
  *   - Macro / micro sizes in world units (CONTRIBUTING.md "9. Look and feel" has the table):
@@ -70,7 +70,17 @@ const FACES = [0, 1, 2].flatMap((ax) =>
     })
 );
 
-const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+/** Grid key: a number, not a string (meshing every model at boot is dominated by these lookups). */
+const key = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
+
+/**
+ * Surface relief, so a macro voxel's faces read as hewn rather than flat. NOTCH: share of micro
+ * voxels on an outside edge knocked off (from SUB 3: at SUB 2 a micro voxel is a quarter of the
+ * face, too big a bite). BUMP: share of upward faces with one micro voxel standing proud (from
+ * SUB 2). Glowing voxels (eyes, windows, embers) keep their exact shape.
+ */
+const NOTCH = 0.22,
+    BUMP = 0.05;
 
 export function voxelHash(x: number, y: number, z: number) {
     const h = Math.imul(x + 101, 73856093) ^ Math.imul(y + 211, 19349663) ^ Math.imul(z + 307, 83492791);
@@ -79,7 +89,8 @@ export function voxelHash(x: number, y: number, z: number) {
 
 /** Faces of the boxes at SUB × resolution, in sub-voxel units (faceGeometry scales them back). */
 export function voxelFaces(boxes: Box[]): { solid: FaceSet; glow: FaceSet } {
-    const grid = new Map<string, { x: number; y: number; z: number; c: number; g: number }>();
+    type Cell = { x: number; y: number; z: number; c: number; g: number };
+    const grid = new Map<number, Cell>();
     for (const [bx, by, bz, bw, bh, bd, c, g = 0] of boxes) {
         const x0 = Math.round(bx * SUB),
             y0 = Math.round(by * SUB),
@@ -87,6 +98,33 @@ export function voxelFaces(boxes: Box[]): { solid: FaceSet; glow: FaceSet } {
         for (let x = x0; x < x0 + bw * SUB; x++)
             for (let y = y0; y < y0 + bh * SUB; y++)
                 for (let z = z0; z < z0 + bd * SUB; z++) grid.set(key(x, y, z), { x, y, z, c, g });
+    }
+    if (SUB >= 2) {
+        const has = (x: number, y: number, z: number) => grid.has(key(x, y, z));
+        const notch: number[] = [];
+        const bumps: Cell[] = [];
+        for (const v of grid.values()) {
+            if (v.g > 0) continue;
+            const { x, y, z } = v;
+            const ex = !has(x + 1, y, z) || !has(x - 1, y, z),
+                ey = !has(x, y + 1, z) || !has(x, y - 1, z),
+                ez = !has(x, y, z + 1) || !has(x, y, z - 1);
+            // An edge (open on two axes) of something at least a block thick: three or more solid
+            // neighbours, so one-micro-voxel lines (ropes, staffs) never break up.
+            const solid =
+                +has(x + 1, y, z) +
+                +has(x - 1, y, z) +
+                +has(x, y + 1, z) +
+                +has(x, y - 1, z) +
+                +has(x, y, z + 1) +
+                +has(x, y, z - 1);
+            if (SUB >= 3 && +ex + +ey + +ez >= 2 && solid >= 3 && voxelHash(x * 3 + 1, y * 5 + 2, z * 7 + 3) < NOTCH)
+                notch.push(key(x, y, z));
+            else if (!has(x, y + 1, z) && voxelHash(x * 5 + 4, y * 3 + 1, z * 11 + 2) < BUMP)
+                bumps.push({ ...v, y: y + 1 });
+        }
+        for (const k of notch) grid.delete(k);
+        for (const b of bumps) if (grid.has(key(b.x, b.y - 1, b.z))) grid.set(key(b.x, b.y, b.z), b);
     }
     const solid: FaceSet = { pos: [], nrm: [], col: [] };
     const glow: FaceSet = { pos: [], nrm: [], col: [] };
@@ -190,39 +228,3 @@ export function ring(x: number, y: number, z: number, w: number, h: number, c: n
         [x + w - 1, y, z, 1, h, w, c],
     ];
 }
-
-/** Common material colours. */
-export const WOOD = 0x7a4e2a,
-    DARKWOOD = 0x4a3020,
-    STONE = 0x9a948c,
-    DOOR = 0x2a1a12,
-    WINDOW = 0xffd88a,
-    GOLD = 0xf2c23a,
-    STEEL = 0x9aa2ae;
-
-// ---- Eras ----------------------------------------------------------------------------------------
-
-/**
- * Era palettes (core/game.ts ERAS): the same models, made of each age's materials. Stone age:
- * flint for metal, rough stone; Bronze age: bronze, dressed sandstone, terracotta tiles; Iron
- * age: steel, blue-grey granite, slate.
- */
-const ERA_MAPS: Record<number, number>[] = [
-    { [STEEL]: 0x7a7a82, [STONE]: 0x8a8478, 0xd8dce4: 0x8a8a92, 0x5a6270: 0x6a5a48, 0x4a525e: 0x5a4a3a },
-    {
-        [STEEL]: 0xc8863a,
-        [STONE]: 0xc0ae8c,
-        0xd8dce4: 0xd8a050,
-        0xd8b050: 0xb8583a,
-        0xc09840: 0xa04a30,
-        0x5a6270: 0xa8603a,
-        0x4a525e: 0x8a4a2a,
-    },
-    { [STONE]: 0x8a8e98, 0xd8b050: 0x5a6070, 0xc09840: 0x4a5060, 0xc8a878: 0xa89880 },
-];
-/** A box list in the materials of the given era. */
-export const forEra = (boxes: Box[], era: number): Box[] =>
-    boxes.map((b): Box => {
-        const c = ERA_MAPS[era]?.[b[6]];
-        return c === undefined ? b : [b[0], b[1], b[2], b[3], b[4], b[5], c, b[7]];
-    });

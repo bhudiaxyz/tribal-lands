@@ -25,7 +25,7 @@
  * See also: main.ts, render/preview.ts, styles.css.
  */
 import { bandName, CHALLENGES, challengeFor, difficulty } from "../core/difficulty";
-import { ADJ, FLAT_FOR, FOOD_GROWTH, FOOD_MAX, LEVELS, POWERS, powerInfo, ROLE_LEVEL, ROLES } from "../core/game";
+import { ADJ, FLAT_FOR, FOOD_GROWTH, FOOD_MAX, LEVELS, POWERS, powerInfo, ROLE_LEVEL, ROLES } from "../core/rules";
 import { FOOD_NAMES } from "../render/food";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
 import { KINDS } from "../render/characters";

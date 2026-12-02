@@ -43,12 +43,60 @@
  *   - Mana income grows with population, so a bigger tribe works more miracles.
  *   - The rival plays by the same cast() rules and costs as the player.
  *
- * See also: core/world.ts (terrain), core/rival.ts (AI), render/view.ts, main.ts;
+ * See also: core/rules.ts (tables, types, tuning constants), core/world.ts (terrain), core/rival.ts (AI), render/view.ts, main.ts;
  * CONTRIBUTING.md "6. Rules" and "7. Rival AI".
  */
 import { difficulty, starsFor, type Challenge, type Difficulty } from "./difficulty";
-import { hash2, rng } from "./random";
+import { rng } from "./random";
 import { Rival } from "./rival";
+import {
+    ADJ,
+    ALIGN_ON,
+    ARMOURY_STR,
+    BANNER_NEAR,
+    type Behaviour,
+    BLESS_GROW,
+    BLESS_HEAL,
+    BLESS_R,
+    BLESS_S,
+    type Building,
+    capOf,
+    ERAS,
+    FOOD_GROWTH,
+    FOOD_MAX,
+    type GameEvent,
+    type GameEventType,
+    HEALED_GROW,
+    HEALER_GROW,
+    HERO,
+    HERO_STR,
+    INFLUENCE,
+    KIND_GROW,
+    type Level,
+    levelFor,
+    LEVELS,
+    MAX_MANA,
+    MAX_WALKERS,
+    NEAR_POWERS,
+    type Power,
+    powerInfo,
+    roleFor,
+    roleOf,
+    TEMPLE_HOMES,
+    TEMPLE_PER_HOME,
+    TICK,
+    TOWER_HILL_REACH,
+    TOWER_REACH,
+    type Tribe,
+    type TribeState,
+    WALK_SPEED,
+    type Walker,
+    type Wonder,
+    WONDER_GOAL,
+    WONDER_GUARD,
+    WRATH_DISCOUNT,
+    WRATH_HIT, PLAYER, RIVAL,
+} from "./rules";
 import {
     DECO_FOOD,
     DECO_NONE,
@@ -70,277 +118,6 @@ import {
     volcano,
     type World,
 } from "./world";
-
-export const TICK = 1 / 20;
-export type Tribe = 0 | 1;
-export type Behaviour = "settle" | "gather" | "fight";
-export type Power =
-    | "raise"
-    | "lower"
-    | "flatten"
-    | "totem"
-    | "banner"
-    | "blessing"
-    | "quake"
-    | "swamp"
-    | "volcano"
-    | "flood"
-    | "hero"
-    | "wonder";
-
-export interface PowerInfo {
-    id: Power;
-    name: string;
-    /** Mana (flatten: per step). */
-    cost: number;
-    /** Key that selects it (player/input.ts). */
-    key: string;
-    /** Alignment shift per cast: + kind, − cruel. */
-    align: number;
-    /** Wrathful gods pay less for it (the destructive and warlike miracles). */
-    wrath: boolean;
-    blurb: string;
-}
-const P = (id: Power, name: string, cost: number, key: string, align: number, wrath: boolean, blurb: string) => ({
-    id,
-    name,
-    cost,
-    key,
-    align,
-    wrath,
-    blurb,
-});
-export const POWERS: PowerInfo[] = [
-    P("raise", "Raise land", 1, "1", 0, false, "Lift a column of earth one step; the slopes around follow."),
-    P("lower", "Lower land", 1, "2", 0, false, "Sink a column one step. Lower it below the sea to make water."),
-    P(
-        "flatten",
-        "Flatten",
-        1,
-        "3",
-        0,
-        false,
-        "Level the ground around a cell to its height, 1 mana a step. Swipe to sculpt."
-    ),
-    P("totem", "Totem", 0, "4", 0, false, "Plant your tribe's totem. Gathering walkers march to it."),
-    P(
-        "banner",
-        "War banner",
-        0,
-        "5",
-        0,
-        false,
-        "Plant a banner: fighters march to it first. Tap it again to take it down."
-    ),
-    P(
-        "blessing",
-        "Blessing",
-        70,
-        "6",
-        0.12,
-        false,
-        "Your settlements nearby grow twice as fast for a while, and your walkers there heal."
-    ),
-    P("quake", "Earthquake", 60, "7", -0.06, true, "Shake the ground in a wide circle, ruining what stands on it."),
-    P("swamp", "Swamp", 45, "8", -0.05, true, "Turn flat ground to bog. The next walker to step in is lost."),
-    P("volcano", "Volcano", 150, "9", -0.1, true, "Throw up a mountain of rock and boulders."),
-    P("flood", "Flood", 250, "J", -0.12, true, "The sea rises a whole level, everywhere. Low land drowns."),
-    P("hero", "Champion", 120, "K", -0.02, true, "Your strongest walker becomes a champion who seeks out battle."),
-    P(
-        "wonder",
-        "Wonder",
-        200,
-        "L",
-        0.05,
-        false,
-        "Found a Wonder on flat 3 × 3 ground. Gather your people to build it; finish it to win."
-    ),
-];
-export const powerInfo = (p: Power) => POWERS.find((x) => x.id === p)!;
-/** Powers that only work within reach of your people. */
-const NEAR_POWERS = new Set<Power>(["raise", "lower", "flatten", "totem", "wonder"]);
-
-export interface Level {
-    name: string;
-    /** People it holds. */
-    cap: number;
-    /** People per second. */
-    grow: number;
-}
-export const LEVELS: Level[] = [
-    { name: "Tent", cap: 6, grow: 0.3 },
-    { name: "Hut", cap: 12, grow: 0.45 },
-    { name: "Cottage", cap: 22, grow: 0.65 },
-    { name: "Longhouse", cap: 36, grow: 0.85 },
-    { name: "Keep", cap: 56, grow: 1.1 },
-    { name: "Castle", cap: 90, grow: 1.4 },
-];
-/**
- * Specialist buildings: from ROLE_LEVEL (cottage) up, about half of all settlements take a role
- * (fixed per cell, see roleFor) with its own look and a small effect. "home" is the plain kind.
- */
-export type Role = "home" | "temple" | "armoury" | "healer" | "granary" | "tower";
-export interface RoleInfo {
-    id: Role;
-    name: string;
-    blurb: string;
-}
-export const ROLES: RoleInfo[] = [
-    { id: "home", name: "Home", blurb: "An ordinary settlement." },
-    { id: "temple", name: "Temple", blurb: "Its people's prayers make double mana, more with homes around it." },
-    { id: "armoury", name: "Armoury", blurb: "Walkers leave it 30% stronger, unless another armoury quarrels nearby." },
-    { id: "healer", name: "House of healing", blurb: "Its people grow 50% faster, and the homes around it 20%." },
-    { id: "granary", name: "Granary", blurb: "Holds 25% more people." },
-    {
-        id: "tower",
-        name: "Watchtower",
-        blurb: "Your reach to shape land extends 3 cells further around it, 5 from a hilltop.",
-    },
-];
-export const ROLE_LEVEL = 2;
-/** Neighbourhood (cells, Chebyshev) for adjacency bonuses. */
-export const ADJ = 3;
-/** The role a settlement on cell i takes once it reaches ROLE_LEVEL: half are homes. */
-export function roleFor(i: number, seed: number): Role {
-    const r = hash2(i % N, (i / N) | 0, seed ^ 0x701e);
-    return r < 0.5 ? "home" : ROLES[1 + Math.floor((r - 0.5) * 2 * (ROLES.length - 1))].id;
-}
-
-/** Flat free cells (of the 24 around) needed for each level. */
-export const FLAT_FOR = [0, 4, 9, 14, 19, 24];
-export function levelFor(flat: number) {
-    let l = 0;
-    while (l < FLAT_FOR.length - 1 && flat >= FLAT_FOR[l + 1]) l++;
-    return l;
-}
-
-/** Eras, reached by a tribe's peak population; walkers leave stronger in later ones. */
-export const ERAS = [
-    { name: "Stone age", pop: 0, str: 1 },
-    { name: "Bronze age", pop: 600, str: 1.15 },
-    { name: "Iron age", pop: 1500, str: 1.3 },
-];
-
-/** Walker kinds: 0..5 from the level of the building they left, 6 a champion. */
-export const HERO = 6;
-export const MAX_WALKERS = 48;
-/** Raise / lower / totem reach (cells, Chebyshev) from your own buildings and walkers. */
-export const INFLUENCE = 5;
-/** Strength a wonder needs to be complete. */
-export const WONDER_GOAL = 800;
-/** Fighters march to the banner until they are this close (cells), then seek the enemy. */
-const BANNER_NEAR = 3;
-const MAX_MANA = 500;
-const WALK_SPEED = 1.3;
-/** Seconds a Blessing lasts, and its radius. */
-const BLESS_S = 30,
-    BLESS_R = 4;
-/** Food patches within ADJ that count, and the growth each adds (5%: up to +25%). */
-export const FOOD_MAX = 5,
-    FOOD_GROWTH = 0.05;
-/** Alignment beyond which a tribe counts as benevolent / wrathful. */
-export const ALIGN_ON = 0.35;
-
-export interface Building {
-    id: number;
-    tribe: Tribe;
-    i: number;
-    x: number;
-    y: number;
-    level: number;
-    pop: number;
-    /** Its specialism, in effect from ROLE_LEVEL up (roleOf). */
-    role: Role;
-    /** Own homes within ADJ (neighbours). */
-    adj?: number;
-    /** Another own building of the same specialism within ADJ. */
-    rival?: boolean;
-    /** Within ADJ of an own house of healing. */
-    healed?: boolean;
-    /** Food patches (DECO_FOOD) within ADJ, up to FOOD_MAX. */
-    food?: number;
-    /** Seconds of Blessing left. */
-    blessed?: number;
-}
-
-/** A building's working role: its specialism once it has grown to ROLE_LEVEL, else home. */
-export const roleOf = (b: Building): Role => (b.level >= ROLE_LEVEL ? b.role : "home");
-/** People a building holds: its level's capacity, a quarter more for a granary. */
-export const capOf = (b: Building) => LEVELS[b.level].cap * (roleOf(b) === "granary" ? 1.25 : 1);
-
-export interface Walker {
-    id: number;
-    tribe: Tribe;
-    x: number;
-    y: number;
-    /** Position at the previous tick, for interpolation. */
-    px: number;
-    py: number;
-    tx: number;
-    ty: number;
-    str: number;
-    kind: number;
-    /** Id of the walker it is fighting; 0 = none. */
-    foe: number;
-    /** Seconds alive (a fresh walker won't rejoin the building it just left). */
-    age: number;
-    /** Distance walked, for the walk cycle. */
-    walked: number;
-    dead: boolean;
-    /** The banner cell this walker has already rallied at (-1 none): then it is free to fight. */
-    rally: number;
-}
-
-export interface Wonder {
-    /** Centre cell of its 3 × 3 site. */
-    i: number;
-    x: number;
-    y: number;
-    progress: number;
-}
-
-export interface TribeState {
-    mana: number;
-    behaviour: Behaviour;
-    totem: number;
-    /** War banner cell, -1 when none is planted. */
-    banner: number;
-    pop: number;
-    /** Highest population reached (sets the era). */
-    peak: number;
-    era: number;
-    /** -1 wrathful .. +1 benevolent. */
-    align: number;
-    wonder: Wonder | null;
-    stats: { built: number; conquered: number; slain: number; lost: number; miracles: number };
-}
-
-export type GameEventType =
-    | "build"
-    | "grow"
-    | "spawn"
-    | "clash"
-    | "die"
-    | "drown"
-    | "sink"
-    | "conquer"
-    | "ruin"
-    | "cast"
-    | "era"
-    | "donate"
-    | "wonder"
-    | "defect"
-    | "won"
-    | "lost";
-export interface GameEvent {
-    type: GameEventType;
-    tribe: Tribe;
-    x: number;
-    y: number;
-    power?: Power;
-    /** The walker, for die / drown / sink. */
-    id?: number;
-}
 
 export class Game {
     readonly world: World;
@@ -404,23 +181,23 @@ export class Game {
             const s = this.world.starts[t];
             for (let k = 0; k < this.diff.walkers[t]; k++) this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
         }
-        this.rivals.push(new Rival(this, 1, this.diff.skill));
-        if (opts.demo) this.rivals.push(new Rival(this, 0, 0.5));
+        this.rivals.push(new Rival(this, RIVAL, this.diff.skill));
+        if (opts.demo) this.rivals.push(new Rival(this, PLAYER, 0.5));
         this.applyChallenge();
         this.count();
     }
 
     /** The band challenge's head start for the rival (core/difficulty.ts CHALLENGES). */
     private applyChallenge() {
-        const rv = this.tribes[1];
+        const rv = this.tribes[RIVAL];
         if (this.challenge === "warchest") rv.mana = 400;
         if (this.challenge === "champion") {
-            const k = this.walkers.find((w) => w.tribe === 1);
-            if (k) ((k.kind = HERO), (k.str += 30));
+            const k = this.walkers.find((w) => w.tribe === RIVAL);
+            if (k) ((k.kind = HERO), (k.str += HERO_STR));
         }
         if (this.challenge === "wonder") {
             // On the first level site near the rival's start, as if it had cast it.
-            const s = this.world.starts[1];
+            const s = this.world.starts[RIVAL];
             const sx = s % N,
                 sy = (s / N) | 0;
             for (let d = 2; d < 10 && !rv.wonder; d++)
@@ -438,7 +215,7 @@ export class Game {
             time: this.time,
             par: this.diff.par,
             byWonder: this.victory === "wonder",
-            lost: this.tribes[0].stats.lost,
+            lost: this.tribes[PLAYER].stats.lost,
         });
     }
 
@@ -528,12 +305,12 @@ export class Game {
     private reachOf(b: Building) {
         const base = this.reachBase(b.tribe);
         if (roleOf(b) !== "tower") return base;
-        return base + (this.world.h[b.i] >= MAX_H - 2 ? 5 : 3);
+        return base + (this.world.h[b.i] >= MAX_H - 2 ? TOWER_HILL_REACH : TOWER_REACH);
     }
 
     /** Shaping reach from people and the totem: INFLUENCE, plus the first band's cushion for the player. */
     private reachBase(t: Tribe) {
-        return INFLUENCE + (t === 0 ? this.diff.reach : 0);
+        return INFLUENCE + (t === PLAYER ? this.diff.reach : 0);
     }
 
     /** Within reach of one of the tribe's buildings (watchtowers further), walkers or its totem. */
@@ -591,7 +368,7 @@ export class Game {
     /** What a power costs tribe t now: wrathful gods pay 15% less for warlike miracles. */
     costOf(t: Tribe, p: Power) {
         const info = powerInfo(p);
-        return Math.round(info.cost * (info.wrath && this.tribes[t].align < -ALIGN_ON ? 0.85 : 1));
+        return Math.round(info.cost * (info.wrath && this.tribes[t].align < -ALIGN_ON ? WRATH_DISCOUNT : 1));
     }
 
     /** Is the 3 × 3 around (x, y) a free, level wonder site? */
@@ -622,7 +399,9 @@ export class Game {
         // Flatten's spread would move the ground under a nearby wonder: never by accident.
         if (
             p === "flatten" &&
-            this.tribes.some((tt) => tt.wonder && Math.max(Math.abs(tt.wonder.x - x), Math.abs(tt.wonder.y - y)) <= 3)
+            this.tribes.some(
+                (tt) => tt.wonder && Math.max(Math.abs(tt.wonder.x - x), Math.abs(tt.wonder.y - y)) <= WONDER_GUARD
+            )
         )
             return "Flattening here would topple a Wonder";
         if (p === "wonder") {
@@ -655,7 +434,7 @@ export class Game {
         } else if (p === "hero") {
             let best: Walker | null = null;
             for (const k of this.walkers) if (k.tribe === t && k.kind !== HERO && (!best || k.str > best.str)) best = k;
-            if (best) ((best.kind = HERO), (best.str += 30));
+            if (best) ((best.kind = HERO), (best.str += HERO_STR));
             ok = !!best;
         } else if (p === "wonder") {
             tr.wonder = { i: idx(x, y), x, y, progress: 0 };
@@ -702,7 +481,7 @@ export class Game {
         for (const b of this.buildings)
             if (b.tribe === t && Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) <= BLESS_R) b.blessed = BLESS_S;
         for (const k of this.walkers)
-            if (k.tribe === t && Math.hypot(k.x - x - 0.5, k.y - y - 0.5) <= BLESS_R) k.str *= 1.25;
+            if (k.tribe === t && Math.hypot(k.x - x - 0.5, k.y - y - 0.5) <= BLESS_R) k.str *= BLESS_HEAL;
     }
 
     setBehaviour(t: Tribe, b: Behaviour) {
@@ -806,7 +585,8 @@ export class Game {
         for (const b of this.buildings) {
             this.tribes[b.tribe].pop += b.pop;
             // Temples count double, a quarter more again for each home around (up to four).
-            if (roleOf(b) === "temple") prayer[b.tribe] += b.pop * (1 + 0.25 * Math.min(4, b.adj ?? 0));
+            if (roleOf(b) === "temple")
+                prayer[b.tribe] += b.pop * (1 + TEMPLE_PER_HOME * Math.min(TEMPLE_HOMES, b.adj ?? 0));
         }
         for (const w of this.walkers) this.tribes[w.tribe].pop += w.str;
         this.tribes.forEach((t, i) => {
@@ -849,11 +629,11 @@ export class Game {
         const cap = capOf(b);
         const role = roleOf(b);
         const tr = this.tribes[b.tribe];
-        let rate = L.grow * (role === "healer" ? 1.5 : b.healed && role === "home" ? 1.2 : 1);
-        if (tr.align > ALIGN_ON) rate *= 1.15;
+        let rate = L.grow * (role === "healer" ? HEALER_GROW : b.healed && role === "home" ? HEALED_GROW : 1);
+        if (tr.align > ALIGN_ON) rate *= KIND_GROW;
         // Foraging: each food patch nearby feeds the settlement a little faster.
         rate *= 1 + FOOD_GROWTH * (b.food ?? 0);
-        if (b.blessed) ((rate *= 2), (b.blessed = Math.max(0, b.blessed - TICK)));
+        if (b.blessed) ((rate *= BLESS_GROW), (b.blessed = Math.max(0, b.blessed - TICK)));
         b.pop = Math.min(cap, b.pop + rate * TICK);
         // Gathering empties the settlements faster (half-full ones send people to the totem).
         const full = tr.behaviour === "gather" ? cap * 0.5 : cap;
@@ -861,7 +641,7 @@ export class Game {
         const str = Math.max(1, Math.floor(b.pop / 2));
         b.pop -= str;
         this.walking[b.tribe]++;
-        const armoury = role === "armoury" && !b.rival ? 1.3 : 1;
+        const armoury = role === "armoury" && !b.rival ? ARMOURY_STR : 1;
         this.addWalker(b.tribe, b.x + 0.5, b.y + 0.5, str * armoury * ERAS[tr.era].str, b.level);
         this.emit("spawn", b.tribe, b.x + 0.5, b.y + 0.5);
     }
@@ -899,7 +679,7 @@ export class Game {
     /** Damage per second a walker deals: stronger walkers, tougher kinds, champions and wrath hit harder. */
     private power(w: Walker) {
         const base = 2 + w.str * 0.25 + w.kind * 0.5 + (w.kind === HERO ? 6 : 0);
-        return base * (this.tribes[w.tribe].align < -ALIGN_ON ? 1.25 : 1);
+        return base * (this.tribes[w.tribe].align < -ALIGN_ON ? WRATH_HIT : 1);
     }
 
     private stepWalker(w: Walker) {
@@ -1123,6 +903,3 @@ export class Game {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** Rival skill for world n (core/difficulty.ts). */
-export const skillFor = (n: number) => difficulty(n).skill;

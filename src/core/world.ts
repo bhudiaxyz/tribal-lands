@@ -276,11 +276,15 @@ export function lower(w: World, x: number, y: number, changed: number[] = []) {
     return true;
 }
 
-/** Random raises and lowers in radius 3, then scattered boulders. */
+/** Radius (cells) of an earthquake's raises and lowers, and of a new swamp. */
+export const QUAKE_R = 3,
+    SWAMP_R = 3;
+
+/** Random raises and lowers within QUAKE_R, then scattered boulders. */
 export function quake(w: World, x: number, y: number, r: () => number, changed: number[]) {
     for (let k = 0; k < 16; k++) {
-        const qx = x + Math.round((r() - 0.5) * 6),
-            qy = y + Math.round((r() - 0.5) * 6);
+        const qx = x + Math.round((r() - 0.5) * 2 * QUAKE_R),
+            qy = y + Math.round((r() - 0.5) * 2 * QUAKE_R);
         if (r() < 0.5) raise(w, qx, qy, changed);
         else lower(w, qx, qy, changed);
     }
@@ -293,12 +297,12 @@ export function volcano(w: World, x: number, y: number, r: () => number, changed
     for (const i of changed) if (r() < 0.35) w.deco[i] = DECO_ROCK;
 }
 
-/** Up to 8 flat, empty land cells within radius 3 become deadly swamp. */
+/** Up to 8 flat, empty land cells within SWAMP_R become deadly swamp. */
 export function swamp(w: World, x: number, y: number, r: () => number, blocked: (i: number) => boolean) {
     let made = 0;
     for (let k = 0; k < 40 && made < 8; k++) {
-        const sx = x + Math.round((r() - 0.5) * 6),
-            sy = y + Math.round((r() - 0.5) * 6);
+        const sx = x + Math.round((r() - 0.5) * 2 * SWAMP_R),
+            sy = y + Math.round((r() - 0.5) * 2 * SWAMP_R);
         if (!inside(sx, sy)) continue;
         const i = idx(sx, sy);
         if (!isLand(w, i) || w.deco[i] === DECO_SWAMP || blocked(i)) continue;

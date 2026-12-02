@@ -26,25 +26,10 @@
  * See also: render/voxel.ts (mesher, shapes), core/game.ts (roles), render/view.ts;
  * CONTRIBUTING.md "10. Characters and buildings".
  */
-import { roleOf, type Building } from "../core/game";
+import { roleOf, type Building } from "../core/rules";
 import { shadeHex as shade, TRIBES } from "../core/palette";
-import {
-    DARKWOOD,
-    DOOR,
-    forEra,
-    gable,
-    geo,
-    GOLD,
-    pyramid,
-    ring,
-    STEEL,
-    STONE,
-    voxelHash,
-    WINDOW,
-    WOOD,
-    type Box,
-    type Geo,
-} from "./voxel";
+import { gable, geo, pyramid, ring, voxelHash, type Box, type Geo } from "./voxel";
+import { DARKWOOD, DOOR, EMBER, forEra, GOLD, STEEL, STONE, WINDOW, WOOD } from "./materials";
 
 export const BUILDING_MODELS = [
     "L0",
@@ -220,7 +205,7 @@ function specialBoxes(model: BuildingModel, p: number, a: number): Box[] {
                 [2, 3, 11, 7, 1, 1, WOOD],
                 ...[3, 5, 7].map((x): Box => [x, 0, 11, 1, 4, 1, shade(STEEL, 0.8)]),
                 [3, 6, 3, 2, 4, 2, STONE],
-                [3, 10, 3, 2, 1, 2, 0xff7a2a, 2],
+                [3, 10, 3, 2, 1, 2, EMBER, 2],
             ];
         case "healer": // House of healing: white walls, green roof, herb garden, green lamps
             return [

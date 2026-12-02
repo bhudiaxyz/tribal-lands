@@ -30,9 +30,10 @@
  * See also: render/voxel.ts (mesher), render/buildings.ts, render/nature.ts, render/view.ts; CONTRIBUTING.md "10. Characters and buildings".
  */
 import * as THREE from "three";
-import { HERO } from "../core/game";
+import { HERO } from "../core/rules";
 import { HAIRS, shadeHex as shade, SKINS, TRIBES } from "../core/palette";
-import { forEra, partMesh, type Box } from "./voxel";
+import { partMesh, type Box } from "./voxel";
+import { forEra, GOLD, STEEL, WOOD } from "./materials";
 
 /** Walker macro-voxel size in world units (render/voxel.ts meshes each as SUB³ micro-voxels). */
 export const VOX = 1 / 28;
@@ -69,10 +70,7 @@ interface Look {
     hair: number;
 }
 
-const STEEL = 0x9aa2ae,
-    WOOD = 0x7a4e2a,
-    GOLD = 0xf2c23a,
-    DARK = 0x1a1418;
+const DARK = 0x1a1418;
 
 /** Boxes per part for each kind. Torso 4 × 5 × 4 at the hip joint, head 4 × 4 × 4. */
 function outfit(kind: number, l: Look) {

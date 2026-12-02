@@ -37,6 +37,8 @@
  */
 import "./styles.css";
 import {
+    ADJ,
+    TEMPLE_HOMES,
     capOf,
     ERAS,
     HERO,
@@ -50,8 +52,8 @@ import {
     powerInfo,
     type Behaviour,
     type GameEvent,
-    type Power,
-} from "./core/game";
+    type Power, PLAYER,
+} from "./core/rules";
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
 import { CHALLENGES, dailyN, difficulty, MODES, STAR_LOSSES, todaySeed } from "./core/difficulty";
@@ -63,6 +65,7 @@ import { KINDS } from "./render/characters";
 import { animatePreviews } from "./render/preview";
 import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
 import { setTerrainDetail } from "./render/terrain";
+import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
 import { setVoxelDetail } from "./render/voxel";
 import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from "./ui/hud";
@@ -300,13 +303,13 @@ function castAt(cell: number, alt: boolean) {
     if (alt) p = p === "lower" ? "raise" : "lower";
     const x = cell % N,
         y = (cell / N) | 0;
-    const why = g.castBlock(0, p, x, y);
+    const why = g.castBlock(PLAYER, p, x, y);
     if (why) {
         sfx.deny();
         message(why === "Not enough mana" ? `${powerInfo(p).name} needs ${powerInfo(p).cost} mana` : why, 1400);
         return;
     }
-    if (g.cast(0, p, x, y)) view.strike();
+    if (g.cast(PLAYER, p, x, y)) view.strike();
 }
 
 /** Overlay tile colours per cell from the game's planning maps (negative red = no tile). */
@@ -323,7 +326,7 @@ function overlayColors(g: Game, mode: number) {
         const ramp = [0xe02a1a, 0xf06a1a, 0xf0b81a, 0x9ad02a, 0x3ac83a, 0x0ab85a];
         flat.forEach((f, i) => f >= 0 && set(i, ramp[levelFor(f)]));
     } else if (mode === 2) {
-        g.influenceMap(0).forEach((v, i) => v && set(i, 0xffb81a));
+        g.influenceMap(PLAYER).forEach((v, i) => v && set(i, 0xffb81a));
     } else if (mode === 3) {
         g.territoryMap().forEach((t, i) => t >= 0 && set(i, TRIBES[t].primary));
     }
@@ -389,8 +392,8 @@ const handlers = {
     behaviour(b: Behaviour | "next") {
         if (!game) return;
         const order: Behaviour[] = ["settle", "gather", "fight"];
-        const next = b === "next" ? order[(order.indexOf(game.tribes[0].behaviour) + 1) % 3] : b;
-        game.setBehaviour(0, next);
+        const next = b === "next" ? order[(order.indexOf(game.tribes[PLAYER].behaviour) + 1) % 3] : b;
+        game.setBehaviour(PLAYER, next);
         sfx.uiSelect();
         const m = BEHAVIOURS.find((m) => m.id === next)!;
         message(`${m.name}: ${m.blurb}`, 1600);
@@ -404,29 +407,39 @@ function centreCell() {
 
 // ---- Events --------------------------------------------------------------------------------------
 
+/** Glowing sparks for casts without a particle preset (terrain casts' clods come from the view itself). */
 const POWER_FX: Partial<Record<Power, [number, number, number]>> = {
-    quake: [0xc8a070, 50, 5],
-    swamp: [0x7aff6a, 30, 2],
-    volcano: [0xff6a1a, 90, 7],
-    flood: [0x6ec6ff, 40, 3],
-    hero: [0xffe070, 60, 4],
     totem: [0xffe070, 24, 2],
     banner: [0xffe070, 16, 2],
-    blessing: [0xfff4c0, 70, 3],
     wonder: [0xffd060, 60, 4],
     flatten: [0xc8a070, 6, 1.5],
+};
+/** Casts with a particle preset (render/fx.ts): eruption, quake dust, spray, bubbles, motes. */
+const POWER_PRESET: Partial<Record<Power, FxKind>> = {
+    quake: "quake",
+    volcano: "volcano",
+    flood: "flood",
+    swamp: "swamp",
+    blessing: "blessing",
 };
 
 function onEvent(e: GameEvent) {
     const g = game!;
-    const mine = e.tribe === 0;
+    const mine = e.tribe === PLAYER;
     if (e.type === "cast") {
         // The rival terraforms constantly: only its miracles are heard.
         const terraform = ["raise", "lower", "flatten", "totem", "banner"].includes(e.power!);
         if (mine || !terraform) sfx[e.power!]?.();
-        const fx = POWER_FX[e.power!];
-        if (fx) view.burst(e.x + 0.5, e.y + 0.5, fx[0], fx[1], fx[2]);
-        else view.burst(e.x + 0.5, e.y + 0.5, 0xfff0c0, 6, 1.5);
+        const fx = POWER_FX[e.power!],
+            preset = POWER_PRESET[e.power!];
+        if (preset) view.fx.play(preset, e.x + 0.5, e.y + 0.5);
+        else if (fx) view.burst(e.x + 0.5, e.y + 0.5, fx[0], fx[1], fx[2]);
+        else if (e.power !== "hero") view.burst(e.x + 0.5, e.y + 0.5, 0xfff0c0, 6, 1.5);
+        if (e.power === "hero") {
+            // The rival casts it anywhere: the column rises from the new champion.
+            const k = g.walkers.filter((w) => w.tribe === e.tribe && w.kind === HERO).sort((a, b) => b.str - a.str)[0];
+            if (k) view.fx.play("hero", k.x, k.y);
+        }
         if (e.power === "quake") view.shake(0.8);
         if (e.power === "volcano") view.shake(1.2);
         if (!mine && !terraform)
@@ -438,24 +451,30 @@ function onEvent(e: GameEvent) {
             message(mine ? "A Wonder is founded! Gather your people to build it." : "The Dusk tribe begins a Wonder!");
         if (mine && e.power === "blessing") message("A blessing falls on your people.");
         if (e.power === "banner" && mine)
-            message(g.tribes[0].banner >= 0 ? "The war banner is planted: fighters rally to it." : "Banner lowered.");
+            message(g.tribes[PLAYER].banner >= 0 ? "The war banner is planted: fighters rally to it." : "Banner lowered.");
         if (overlayMode) refreshOverlay();
         return;
     }
     if (e.type !== "spawn") sfx[e.type]?.();
     const col = TRIBES[e.tribe].primary;
-    if (e.type === "build" || e.type === "grow")
+    if (e.type === "build" || e.type === "grow") {
         view.burst(e.x, e.y, mine ? 0xffe070 : col, e.type === "grow" ? 18 : 10, 2);
+        view.fx.play("build", e.x, e.y);
+    }
+    // Farming: people leaving a settlement fed by food patches carry the harvest out.
+    if (e.type === "spawn" && g.at[Math.floor(e.x) + Math.floor(e.y) * N]?.food) view.fx.play("harvest", e.x, e.y);
     if (e.type === "clash") (view.burst(e.x, e.y, 0xffffff, 8, 2), clashes++);
     if (e.type === "die" || e.type === "drown" || e.type === "sink") {
         view.burst(e.x, e.y, col, 12, 2);
+        if (e.type !== "die") view.fx.play(e.type, e.x, e.y);
         view.fall(e.id!);
     }
     if (e.type === "conquer") {
         view.burst(e.x, e.y, col, 30, 3);
+        view.fx.play("rubble", e.x, e.y, col);
         message(mine ? "A settlement taken!" : "The Dusk tribe takes a settlement!");
     }
-    if (e.type === "ruin" && mine) view.burst(e.x, e.y, 0xc8a070, 16, 2);
+    if (e.type === "ruin") view.fx.play("rubble", e.x, e.y, col);
     if (e.type === "era") {
         view.burst(e.x, e.y, 0xffe070, 50, 4);
         message(`The ${TRIBES[e.tribe].name} enters the ${ERAS[g.tribes[e.tribe].era].name}!`, 2600);
@@ -465,7 +484,7 @@ function onEvent(e: GameEvent) {
         view.burst(e.x, e.y, 0xfff4c0, 30, 3);
         message(mine ? "A Dusk settlement turns to you, won by your kindness!" : "One of your settlements defects!");
     }
-    if (e.type === "wonder") view.burst(e.x, e.y, 0xffd060, 120, 6);
+    if (e.type === "wonder") view.fx.play("wonder", e.x, e.y, col);
     if (e.type === "won") {
         sfx.won();
         if (run.daily) run.record = recordDaily(DAILY_KEY, g.time);
@@ -500,9 +519,9 @@ function showPause(kind: "pause" | "won" | "lost") {
                   ? "The Dusk Wonder is complete"
                   : "Your tribe is no more"
               : "Paused";
-    const s = g.tribes[0].stats;
+    const s = g.tribes[PLAYER].stats;
     const where = run.daily ? `Daily world · ${g.world.name}` : `World ${g.n + 1} · ${g.world.name}`;
-    const tally = `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${s.miracles} miracles · ${ERAS[g.tribes[0].era].name} · ${clock(g.time)}`;
+    const tally = `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${s.miracles} miracles · ${ERAS[g.tribes[PLAYER].era].name} · ${clock(g.time)}`;
     let result = "";
     if (kind === "won" && run.daily)
         result = `Won in ${clock(g.time)} · par ${clock(g.diff.par)}${run.record ? " · today's best!" : ` · today's best ${clock(save.daily[DAILY_KEY])}`}`;
@@ -515,7 +534,7 @@ function showPause(kind: "pause" | "won" | "lost") {
     }
     $("#pause .p-score").textContent =
         kind === "pause"
-            ? `${where} · ${Math.round(g.tribes[0].pop)} people`
+            ? `${where} · ${Math.round(g.tribes[PLAYER].pop)} people`
             : [result, tally].filter(Boolean).join(" — ");
     // Adaptive help: after two losses in a row on a world, offer it one band easier (this attempt only).
     const canEase =
@@ -585,7 +604,7 @@ function info(g: Game, cell: number) {
         const role = roleOf(b);
         const bonus =
             role === "temple" && b.adj
-                ? ` · ${Math.min(4, b.adj)} homes pray with it`
+                ? ` · ${Math.min(TEMPLE_HOMES, b.adj)} homes pray with it`
                 : role !== "home" && b.rival
                   ? role === "armoury"
                       ? " · quarrels with a nearby armoury"
@@ -615,7 +634,7 @@ function info(g: Game, cell: number) {
                 : d === DECO_FLORA
                   ? `Undergrowth · level ${w.h[cell]}`
                   : d === DECO_FOOD
-                    ? "Food: settlements within 3 grow faster"
+                    ? `Food: settlements within ${ADJ} grow faster`
                     : `Land · level ${w.h[cell]}`;
     return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
 }
@@ -685,7 +704,7 @@ function frame(now: number) {
             if (useCentre) cursor = centreCell();
             else if (now > cursorUntil) cursor = -1;
         } else cursor = hoverX >= 0 ? view.pick(hoverX, hoverY) : -1;
-        const ok = cursor >= 0 && !game.castBlock(0, POWERS[selected].id, cursor % N, (cursor / N) | 0);
+        const ok = cursor >= 0 && !game.castBlock(PLAYER, POWERS[selected].id, cursor % N, (cursor / N) | 0);
         drawHud(game, selected, info(game, cursor));
         overlayT -= dt;
         if (overlayMode && overlayT <= 0) refreshOverlay();
@@ -695,7 +714,7 @@ function frame(now: number) {
             const [cx, cy] = view.centre();
             drawMap(game, cx, cy);
         }
-        setWar(Math.min(1, clashes / 6) + (game.tribes[0].behaviour === "fight" ? 0.3 : 0));
+        setWar(Math.min(1, clashes / 6) + (game.tribes[PLAYER].behaviour === "fight" ? 0.3 : 0));
         clashes *= Math.exp(-dt * 0.5);
         view.sync(game, dt, cursor, ok, false);
     } else if (game) {

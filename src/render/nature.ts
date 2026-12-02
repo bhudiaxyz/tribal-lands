@@ -23,15 +23,8 @@
  */
 import { shadeHex as shade } from "../core/palette";
 import type { Biome } from "../core/world";
-import { geo, pyramid, WOOD, type Box, type Geo } from "./voxel";
-
-const LEAF = 0x4a9a34,
-    LEAF_HI = 0x5aae3e,
-    LEAF_LO = 0x3e8a2c,
-    BIRCH = 0xe8e4dc,
-    SNOW = 0xf4f8ff,
-    CHAR = 0x2a2420,
-    EMBER = 0xff7a2a;
+import { geo, pyramid, type Box, type Geo } from "./voxel";
+import { BIRCH, CHAR, EMBER, LEAF, LEAF_HI, LEAF_LO, SNOW, WOOD } from "./materials";
 
 // ---- Trees ---------------------------------------------------------------------------------------
 

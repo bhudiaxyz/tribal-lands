@@ -23,7 +23,9 @@
  *     resetView(), which eases turn, tilt and zoom back to the defaults (the shortest way round).
  *     attract mode orbits slowly. shake(s) for earthquakes and volcanoes.
  *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1.
- *   - burst(x, y, color, n): chips at a cell position (main.ts, on game events).
+ *   - burst(x, y, color, n): glowing chips at a cell position; fx (render/fx.ts): the particle
+ *     presets (fx.play(kind, x, y) on game events, from main.ts), and on its own digging, rubble
+ *     and splash particles from every terrain change, and farming pollen.
  *   - strike() / setFist(on): the hand-of-god cursor slams down on a cast, clenches while sculpting.
  *   - setOverlay(colors): the planning overlay (main.ts builds the colours from the game's maps).
  *   - fall(id): the walker died (main.ts, on die / drown / sink), so its model topples and sinks.
@@ -47,7 +49,8 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { ALIGN_ON, HERO, WONDER_GOAL, type Game, type Walker } from "../core/game";
+import type { Game } from "../core/game";
+import { ALIGN_ON, HERO, WONDER_GOAL, type Walker, PLAYER } from "../core/rules";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
@@ -57,12 +60,14 @@ import { SHAMAN, walkerModel, type Character } from "./characters";
 import { BV, faceGeometry, GLOW, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
 import { bannerGeo, buildingGeo, buildingModel, handGeo, totemGeo, WONDER_STAGES, wonderGeo } from "./buildings";
 import { foodGeos } from "./food";
+import { WorldFx } from "./fx";
 import { natureGeos } from "./nature";
 import {
     CHUNKS,
     MICRO,
     cellX,
     cellZ,
+    H0,
     dirtyChunks,
     snapshot,
     STEP,
@@ -86,7 +91,6 @@ const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Instances per building kind (level × tribe). */
 const BUILD_CAP = 220;
 const DECO_CAP = N * N;
-const H0 = N / 2;
 
 interface WalkerView {
     c: Character;
@@ -112,6 +116,8 @@ export class View {
     private composer: EffectComposer;
     private bloom?: UnrealBloomPass;
     private effects: Effects;
+    /** Particle presets over the pool (render/fx.ts): main.ts plays them on game events. */
+    readonly fx: WorldFx;
     private clouds: ReturnType<typeof createClouds>;
     private birds: ReturnType<typeof createBirds>;
     private hemi = new THREE.HemisphereLight(0xffffff, 0x404040, 1.4);
@@ -216,6 +222,7 @@ export class View {
         this.scene.add(this.hemi, this.sun, this.sun.target, this.land);
         this.scene.fog = new THREE.Fog(0xffffff, 80, 190);
         this.effects = new Effects(this.scene, ts.particles);
+        this.fx = new WorldFx(this.effects);
         this.clouds = createClouds(this.scene, ts.clouds, 7, 0.24, -30);
         this.birds = createBirds(this.scene, ts.birds, 3, 0.13);
         this.waterTex = waterTexture(false);
@@ -292,7 +299,7 @@ export class View {
     }
 
     async warmup() {
-        this.effects.burst(new THREE.Vector3(0, -50, 0), new THREE.Color(0, 0, 0), 1);
+        this.effects.burst(new THREE.Vector3(0, -50, 0), new THREE.Color(0, 0, 0), { n: 4 });
         await this.renderer.compileAsync(this.scene, this.camera);
         this.composer.render();
         this.effects.clear();
@@ -409,11 +416,7 @@ export class View {
     }
 
     burst(x: number, y: number, color: number, n: number, speed = 3) {
-        const w = this.world;
-        if (!w) return;
-        const gy = this.groundAt(x - H0, y - H0) + 0.3;
-        const c = new THREE.Color(color).multiplyScalar(2.2);
-        this.effects.burst(this.v.set(x - H0, gy, y - H0), c, n, speed);
+        this.fx.spark(x, y, color, n, speed);
     }
 
     // ---- World build ---------------------------------------------------------------------------
@@ -440,6 +443,7 @@ export class View {
         this.dying = [];
         this.fallen.clear();
         this.effects.clear();
+        this.fx.setWorld(w, p);
 
         this.scene.background = skyTexture(p.sky);
         (this.scene.fog as THREE.Fog).color.setHex(p.sky[1]);
@@ -535,7 +539,7 @@ export class View {
         this.seenVersion = w.version;
         this.layDecor();
         this.placeWater(0);
-        const s = w.starts[0];
+        const s = w.starts[PLAYER];
         this.focus(s % N, (s / N) | 0);
     }
 
@@ -591,6 +595,7 @@ export class View {
     private refreshTerrain() {
         const w = this.world!;
         this.overlayDirty = true;
+        this.fx.terrain(this.snap, w);
         for (const c of dirtyChunks(this.snap, w)) {
             const m = this.chunks[c];
             m.geometry.dispose();
@@ -700,6 +705,7 @@ export class View {
         }
         this.syncOverlay(g);
 
+        if (!attract) this.fx.ambient(g, dt);
         this.effects.update(dt);
         this.clouds.update(dt, this.origin, this.wind);
         this.placeCamera(dt, attract);

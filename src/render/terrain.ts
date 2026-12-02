@@ -50,7 +50,8 @@ export function setTerrainDetail(micro: number) {
 export const BASE = 6;
 export const CHUNK = 8;
 export const CHUNKS = N / CHUNK;
-const H0 = N / 2;
+/** Half the island (world units): cell (x, y) sits at world (x - H0 + 0.5, ·, y - H0 + 0.5). */
+export const H0 = N / 2;
 
 export const cellX = (x: number) => x - H0 + 0.5;
 export const cellZ = (y: number) => y - H0 + 0.5;
