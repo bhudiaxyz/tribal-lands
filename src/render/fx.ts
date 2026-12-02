@@ -30,7 +30,18 @@ import * as THREE from "three";
 import type { Game } from "../core/game";
 import { ADJ, BLESS_R } from "../core/rules";
 import { topColor, type BiomePalette } from "../core/palette";
-import { DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, idx, inside, N, QUAKE_R, SWAMP_R, type World } from "../core/world";
+import {
+    DECO_FOOD,
+    DECO_ROCK,
+    DECO_SWAMP,
+    DECO_TREE,
+    idx,
+    inside,
+    N,
+    QUAKE_R,
+    SWAMP_R,
+    type World,
+} from "../core/world";
 import type { Effects, Spray } from "../fx/effects";
 import { H0, STEP, type Snapshot } from "./terrain";
 import { DARKWOOD, GOLD, STONE, WOOD } from "./materials";

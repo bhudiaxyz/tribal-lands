@@ -19,12 +19,12 @@
  *
  * See also: CONTRIBUTING.md "12. Checks and tooling".
  */
+import { Game } from "../src/core/game.ts";
 import {
     capOf,
     ERAS,
     FOOD_GROWTH,
     FOOD_MAX,
-    Game,
     LEVELS,
     levelFor,
     powerInfo,
@@ -32,7 +32,7 @@ import {
     roleOf,
     ROLES,
     TICK,
-} from "../src/core/game.ts";
+} from "../src/core/rules.ts";
 import {
     DECO_FLORA,
     DECO_FOOD,
@@ -449,6 +449,17 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
 }
 
 // ---- Games ----
+{
+    // The tutorial's calm world: the Dusk tribe lives and settles but its god never acts.
+    const g = new Game(0, { calm: true });
+    let casts = 0;
+    g.onEvent = (e) => {
+        if (e.type === "cast" && e.tribe === 1) casts++;
+    };
+    for (let t = 0; t < 300 / TICK; t++) g.update(TICK);
+    ok(casts === 0 && g.tribes[1].behaviour === "settle", "calm world: the rival god never casts or marches");
+    ok(g.phase === "play" && g.buildings.some((b) => b.tribe === 1), "calm world: the Dusk tribe still settles");
+}
 function play(n: number, demo: boolean, seconds: number) {
     const g = new Game(n, { demo });
     for (let t = 0; t < seconds / TICK && g.phase === "play"; t++) g.update(TICK);

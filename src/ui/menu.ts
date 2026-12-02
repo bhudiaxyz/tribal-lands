@@ -35,6 +35,8 @@ import { ICONS, pixelIcon } from "./hud";
 export interface MenuItem {
     label: string;
     hint?: string;
+    /** Longer explanation (tooltip and accessible description). */
+    title?: string;
     disabled?: boolean;
     action: () => void;
 }
@@ -60,6 +62,7 @@ export function renderMainMenu(items: MenuItem[]) {
             b.type = "button";
             b.className = "menu-btn";
             b.disabled = !!it.disabled;
+            if (it.title) b.title = it.title;
             b.innerHTML = `<span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ""}`;
             b.addEventListener("click", (e) => {
                 e.stopPropagation();

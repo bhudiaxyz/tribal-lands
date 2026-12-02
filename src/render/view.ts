@@ -20,7 +20,8 @@
  *     voxel rim) and the god's hand above it, the planning overlay; moves the camera; renders.
  *   - Camera: pan(dx, dy) in screen-aligned ground units, rotate(da), tilt(da) (PITCH_MIN ..
  *     PITCH_MAX, from low across the land to nearly top-down), zoom(k), focus(x, y), and
- *     resetView(), which eases turn, tilt and zoom back to the defaults (the shortest way round).
+ *     resetView(), which eases turn, tilt and zoom back to the defaults (the shortest way round);
+ *     glideTo(x, y) eases the camera over to a cell (the tutorial), until the player pans.
  *     attract mode orbits slowly. shake(s) for earthquakes and volcanoes.
  *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1.
  *   - burst(x, y, color, n): glowing chips at a cell position; fx (render/fx.ts): the particle
@@ -186,6 +187,8 @@ export class View {
     private resetting = false;
     private shakeAmt = 0;
     private camT = 0;
+    private glide = new THREE.Vector3();
+    private gliding = false;
     onContextLost = () => {};
 
     constructor(
@@ -308,6 +311,7 @@ export class View {
     // ---- Camera --------------------------------------------------------------------------------
 
     pan(dx: number, dy: number) {
+        if (dx || dy) this.gliding = false;
         const k = this.dist / 30;
         const c = Math.cos(this.yaw),
             s = Math.sin(this.yaw);
@@ -336,6 +340,12 @@ export class View {
     focus(x: number, y: number) {
         this.target.x = cellX(x);
         this.target.z = cellZ(y);
+        this.gliding = false;
+    }
+    /** Ease the camera over to look at cell (x, y) (the tutorial); panning takes over. */
+    glideTo(x: number, y: number) {
+        this.glide.set(cellX(x), 0, cellZ(y));
+        this.gliding = true;
     }
     /** The cell the camera looks at. */
     centre(): [number, number] {
@@ -357,7 +367,13 @@ export class View {
             this.dist += (46 - this.dist) * Math.min(1, dt);
             this.pitch += (PITCH - this.pitch) * Math.min(1, dt);
             this.target.lerp(this.v.set(0, 0, 0), Math.min(1, dt * 0.5));
-        } else if (this.resetting) {
+        } else if (this.gliding) {
+            const k = 1 - Math.exp(-dt * 3);
+            this.target.x += (this.glide.x - this.target.x) * k;
+            this.target.z += (this.glide.z - this.target.z) * k;
+            if (Math.abs(this.glide.x - this.target.x) + Math.abs(this.glide.z - this.target.z) < 0.02) this.gliding = false;
+        }
+        if (!attract && this.resetting) {
             const k = 1 - Math.exp(-dt * 5);
             this.yaw += (YAW - this.yaw) * k;
             this.pitch += (PITCH - this.pitch) * k;
@@ -413,6 +429,22 @@ export class View {
         const x = Math.floor(hit.point.x - n.x * 0.01 + H0),
             y = Math.floor(hit.point.z - n.z * 0.01 + H0);
         return x >= 0 && y >= 0 && x < N && y < N ? idx(x, y) : -1;
+    }
+
+    /**
+     * Where cell i's ground is on screen (client px) into `out`; false when it is behind the
+     * camera or off screen (the tutorial's marker).
+     */
+    screenOf(i: number, out: { x: number; y: number }) {
+        if (!this.world) return false;
+        const x = i % N,
+            y = (i / N) | 0;
+        this.v.set(cellX(x), this.groundAt(cellX(x), cellZ(y)), cellZ(y)).project(this.camera);
+        if (this.v.z > 1 || Math.abs(this.v.x) > 1 || Math.abs(this.v.y) > 1) return false;
+        const r = this.renderer.domElement.getBoundingClientRect();
+        out.x = r.left + ((this.v.x + 1) / 2) * r.width;
+        out.y = r.top + ((1 - this.v.y) / 2) * r.height;
+        return true;
     }
 
     burst(x: number, y: number, color: number, n: number, speed = 3) {

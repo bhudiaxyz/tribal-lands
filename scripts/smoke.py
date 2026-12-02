@@ -3,16 +3,19 @@ smoke — Playwright browser smoke test against `npm run preview` (http://localh
 
 Usage: python scripts/smoke.py [out_dir]   (needs `pip install playwright` + `playwright install chromium`)
 
-Checks, on desktop (1280 x 720), a portrait phone (412 x 860, touch) and a landscape phone
-(860 x 412, touch):
-  - boot reaches the main menu with every item on screen, and no page errors occur;
+Checks, on desktop (1280 x 720), tablets (820 x 1180 and 1180 x 820, touch) and phones
+(412 x 860 and 860 x 412, touch):
+  - boot reaches the main menu with every item on screen, all one width, and no page errors occur;
   - the menu has the Daily world and a Difficulty item that cycles the modes;
   - How to play opens with its carousel preview and pages; New game starts a run;
   - casting Raise at the land under the start changes the terrain (world.version) and spends mana;
   - the camera pans (keys on desktop, the joystick on touch);
   - the view buttons sit on screen clear of the toolbar; holding tilt changes the angle and the
     reset button brings it back;
-  - pause opens and resumes.
+  - pause opens and resumes;
+  - the Tutorial: the coach card is on screen and clear of the HUD's controls; each step advances
+    by doing it with real clicks / taps (raise, flatten, overlay, bless, gather, fight), the
+    marker shows over the world, the step's button is highlighted, and Finish closes it.
 Screenshots of every step go to out_dir (default: shots/). Software GL is slow, so checks poll
 window.__game rather than sleeping fixed times. After mayhem-miner's smoke test.
 """
@@ -40,15 +43,17 @@ def run(p, name, viewport, touch):
     for b in page.query_selector_all(".ls-menu .menu-btn"):
         box = b.bounding_box()
         assert box and box["y"] >= 0 and box["y"] + box["height"] <= viewport["height"], f"{name}: menu item off screen"
+    widths = {round(b.bounding_box()["width"]) for b in page.query_selector_all(".ls-menu .menu-btn")}
+    assert len(widths) == 1, f"{name}: menu items differ in width {widths}"
 
     labels = page.locator(".ls-menu .menu-btn span").all_inner_texts()
-    assert "Daily world" in labels and any(l.startswith("Difficulty:") for l in labels), f"{name}: menu items {labels}"
-    diff = page.locator(".ls-menu .menu-btn", has_text="Difficulty:")
-    before = diff.inner_text()
-    diff.click()
-    assert page.locator(".ls-menu .menu-btn", has_text="Difficulty:").inner_text() != before, f"{name}: difficulty cycles"
-    page.locator(".ls-menu .menu-btn", has_text="Difficulty:").click()
-    page.locator(".ls-menu .menu-btn", has_text="Difficulty:").click()  # back to Chieftain
+    assert "Daily world" in labels and "Difficulty" in labels and "Tutorial" in labels, f"{name}: menu items {labels}"
+    diff = lambda: page.locator(".ls-menu .menu-btn", has_text="Difficulty")
+    before = diff().inner_text()
+    diff().click()
+    assert diff().inner_text() != before, f"{name}: difficulty cycles"
+    diff().click()
+    diff().click()  # back to Chieftain
     page.click(".ls-menu .menu-btn >> nth=0")  # New game: first run shows How to play
     page.wait_for_selector("#sheet.open canvas[data-preview]", state="attached", timeout=10_000)
     for _ in range(3):
@@ -101,13 +106,102 @@ def run(p, name, viewport, touch):
     page.click("#pause nav button >> nth=0")
     page.wait_for_selector("#pause:not(.open)", state="attached", timeout=10_000)
 
+    tutorial(page, name, viewport, touch)
+
     assert not errors, f"{name}: page errors: {errors}"
     browser.close()
     print(f"  {name}: ok")
 
 
+def overlaps(a, b):
+    return not (a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"] or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"])
+
+
+def tutorial(page, name, viewport, touch):
+    page.click("#t-pause")
+    page.wait_for_selector("#pause.open", timeout=10_000)
+    page.locator("#pause nav button", has_text="Main menu").click()
+    page.locator(".ls-menu .menu-btn", has_text="Tutorial").click()
+    page.wait_for_function("window.__game && window.__game.phase === 'play'", timeout=30_000)
+    page.wait_for_selector("#coach:not([hidden])", timeout=10_000)
+    page.wait_for_timeout(1200)
+    step = lambda: page.text_content("#coach-step")
+    title = lambda: page.inner_text("#coach-title")
+    assert step().startswith("Step 1 of"), f"{name}: tutorial starts at step 1"
+
+    # The card: on screen, clear of the toolbar, view buttons, joystick, pause and tribe panel.
+    card = page.locator("#coach").bounding_box()
+    assert card["x"] >= 0 and card["y"] >= 0 and card["x"] + card["width"] <= viewport["width"] and card["y"] + card["height"] <= viewport["height"], f"{name}: coach off screen {card}"
+    for sel in ["#toolbar", "#view-ctl", "#t-pause", ".h-top"] + (["#t-stick"] if touch else []):
+        box = page.locator(sel).bounding_box()
+        assert box and not overlaps(card, box), f"{name}: coach overlaps {sel}"
+    cx, cy = viewport["width"] / 2, viewport["height"] / 2
+    assert not (card["x"] <= cx <= card["x"] + card["width"] and card["y"] <= cy <= card["y"] + card["height"]), f"{name}: coach covers the screen centre"
+    page.wait_for_selector("#coach-mark:not([hidden])", state="attached", timeout=10_000)
+    page.screenshot(path=OUT / f"{name}-tutorial-1.png")
+
+    def tap(x, y):
+        if touch:
+            page.touchscreen.tap(x, y)
+        else:
+            page.mouse.click(x, y)
+
+    def centre():
+        tap(viewport["width"] / 2, viewport["height"] / 2)
+
+    def wait_step(n):
+        page.wait_for_function(f"document.getElementById('coach-step').textContent.startsWith('Step {n} of')", timeout=40_000)
+
+    def press(sel):
+        page.locator(sel).click()
+
+    page.click("#coach-next")
+    wait_step(2)
+    assert page.locator("#view-ctl.coach-hl").count() == 1, f"{name}: view buttons highlighted"
+    page.click("#coach-next")
+    wait_step(3)
+    assert page.locator('[data-power="raise"].coach-hl').count() == 1, f"{name}: raise highlighted"
+    press('[data-power="raise"]')
+    for k in range(3):
+        v = page.evaluate("window.__game.world.version")
+        centre()
+        page.wait_for_function(f"window.__game.world.version > {v}", timeout=30_000)
+    wait_step(4)
+    page.evaluate("window.__game.tribes[0].mana = 400")
+    press('[data-power="flatten"]')
+    # Two different spots (a second Flatten on level ground does nothing).
+    for dx in (0, 1, -1, 2, -2):
+        if page.text_content("#coach-step").startswith("Step 5"):
+            break
+        tap(viewport["width"] / 2 + dx * 60, viewport["height"] / 2 + 40)
+        page.wait_for_timeout(500)
+    wait_step(5)
+    page.screenshot(path=OUT / f"{name}-tutorial-5.png")
+    press('[data-view="overlay"]')
+    wait_step(6)
+    press('[data-view="overlay"]')
+    press('[data-view="overlay"]')
+    press('[data-view="overlay"]')  # off again
+    page.click("#coach-next")  # skip "grow to 4 settlements": it takes minutes of play
+    wait_step(7)
+    page.evaluate("window.__game.tribes[0].mana = 400")
+    press('[data-power="blessing"]')
+    centre()
+    wait_step(8)
+    press('[data-behave="gather"]')
+    wait_step(9)
+    page.screenshot(path=OUT / f"{name}-tutorial-9.png")
+    press('[data-behave="fight"]')
+    wait_step(10)
+    assert page.text_content("#coach-next") == "Finish", f"{name}: last step finishes"
+    page.click("#coach-next")
+    page.wait_for_selector("#coach", state="hidden", timeout=10_000)
+
+
 with sync_playwright() as p:
     run(p, "desktop", {"width": 1280, "height": 720}, False)
+    run(p, "tablet", {"width": 820, "height": 1180}, True)
+    run(p, "tablet-landscape", {"width": 1180, "height": 820}, True)
     run(p, "phone", {"width": 412, "height": 860}, True)
     run(p, "landscape", {"width": 860, "height": 412}, True)
 print("smoke: all passed")

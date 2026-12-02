@@ -79,6 +79,17 @@
             </div>
             <div id="h-info" role="status"></div>
             <div id="h-msg" role="status" aria-live="polite"></div>
+            <aside id="coach" hidden aria-live="polite" aria-labelledby="coach-title">
+                <p id="coach-step"></p>
+                <h3 id="coach-title"></h3>
+                <p id="coach-text"></p>
+                <div id="coach-dots" aria-hidden="true"></div>
+                <nav>
+                    <button id="coach-next" type="button">Next</button>
+                    <button id="coach-end" type="button" class="quiet">End tutorial</button>
+                </nav>
+            </aside>
+            <div id="coach-mark" hidden aria-hidden="true"></div>
             <div id="view-ctl" role="group" aria-label="View">
                 <button type="button" data-view="left" aria-label="Turn the view left" title="Turn left (Q)"></button>
                 <button type="button" data-view="right" aria-label="Turn the view right" title="Turn right (E)"></button>
@@ -143,64 +154,6 @@
             <p id="intro-facts"></p>
         </div>
 
-        <script>
-            // The splash emblem: an isometric voxel island built cube by cube (CSS animates each one
-            // dropping into place, then the island floats under a turning sun). Inline, so it plays
-            // while the game itself is still loading.
-            (function () {
-                var H = [
-                    [0, 1, 1, 1, 0],
-                    [1, 2, 2, 1, 1],
-                    [1, 2, 3, 2, 1],
-                    [1, 1, 2, 2, 1],
-                    [0, 1, 1, 1, 0],
-                ];
-                var TOP = ["#3a8ad8", "#e8d590", "#62b440", "#8c8478"],
-                    LEFT = ["#2a6ab0", "#b8a060", "#3f8a32", "#6a625c"],
-                    RIGHT = ["#1f5590", "#9a8450", "#2f6a28", "#554e48"];
-                var W = 14,
-                    S = W / 2,
-                    D = 12;
-                var out = "",
-                    cubes = [];
-                for (var gy = 0; gy < 5; gy++)
-                    for (var gx = 0; gx < 5; gx++)
-                        for (var gz = 0; gz <= Math.max(H[gy][gx], 0); gz++) cubes.push([gx, gy, gz, H[gy][gx]]);
-                cubes.sort(function (a, b) {
-                    return a[0] + a[1] - (b[0] + b[1]) || a[2] - b[2];
-                });
-                cubes.forEach(function (c) {
-                    var x = 90 + (c[0] - c[1]) * W,
-                        y = 104 + (c[0] + c[1]) * S - c[2] * D;
-                    var k = c[2] === 0 ? 0 : c[2] === c[3] ? (c[3] >= 3 ? 3 : c[3] === 1 ? 1 : 2) : c[2] >= 2 ? 3 : 1;
-                    if (c[2] === 0) k = 0;
-                    var cls = c[2] === 0 ? "w" : "c";
-                    var delay = (c[0] + c[1]) * 0.07 + c[2] * 0.22;
-                    out +=
-                        '<g class="' + cls + '" style="animation-delay:' + delay.toFixed(2) + 's">' +
-                        '<path fill="' + TOP[k] + '" d="M' + x + " " + (y - S) + "l" + W + " " + S + "l-" + W + " " + S + "l-" + W + "-" + S + 'z"/>' +
-                        '<path fill="' + LEFT[k] + '" d="M' + (x - W) + " " + y + "l" + W + " " + S + "v" + D + "l-" + W + "-" + S + 'z"/>' +
-                        '<path fill="' + RIGHT[k] + '" d="M' + (x + W) + " " + y + "l-" + W + " " + S + "v" + D + "l" + W + "-" + S + 'z"/>' +
-                        "</g>";
-                });
-                // Summit: the totem pole and the tribe's banner, then the beam of light from the sun.
-                var tx = 90,
-                    ty = 104 + 4 * S - 3 * D - S;
-                out +=
-                    '<g class="flag" style="animation-delay:1.5s"><rect x="' + (tx - 1.5) + '" y="' + (ty - 26) + '" width="3" height="26" fill="#7a4e2a"/>' +
-                    '<rect class="cloth" x="' + (tx + 1.5) + '" y="' + (ty - 26) + '" width="13" height="8" fill="#2a66d8"/>' +
-                    '<rect x="' + (tx + 1.5) + '" y="' + (ty - 22) + '" width="13" height="2" fill="#f4c430"/></g>';
-                var sun =
-                    '<g class="sun"><g class="rays">' +
-                    Array.from({ length: 12 }, function (_, i) {
-                        return '<rect x="88" y="-2" width="4" height="12" fill="#ffd25a" transform="rotate(' + i * 30 + ' 90 22)"/>';
-                    }).join("") +
-                    '</g><rect x="78" y="10" width="24" height="24" fill="#ffd25a"/><rect x="82" y="6" width="16" height="32" fill="#ffd25a"/><rect x="74" y="14" width="32" height="16" fill="#ffd25a"/><rect x="82" y="14" width="8" height="8" fill="#fff2b0"/></g>' +
-                    '<path class="beam" d="M84 34h12l8 ' + (ty - 60) + 'h-28z" fill="#fff2b0"/>';
-                document.querySelector(".ls-emblem").innerHTML =
-                    '<svg viewBox="0 0 180 190" shape-rendering="crispEdges">' + sun + '<g class="isle">' + out + "</g></svg>";
-            })();
-        </script>
         <script type="module" src="/src/main.ts"></script>
     </body>
 </html>

@@ -1,0 +1,253 @@
+/**
+ * Tutorial — a guided first world, step by step: a coach card says what to do, the button to
+ * press glows, and a marker bobs over the place in the world to do it.
+ *
+ * Purpose
+ *   Shows a newcomer the whole loop by doing it: look around, shape land, flatten for bigger
+ *   homes, read the overlay, grow, bless, gather, fight, win. Each step ends when the player has
+ *   done it (or on Next for the ones that just explain), so nobody reads ahead of the game.
+ *
+ * Operations
+ *   - startTutorial(game, hooks): opens the card at step 1 (main.ts, on a tutorial run: world 1
+ *     with a calm rival, core/game.ts opts.calm). hooks: onFinish, focus(cell) (the camera
+ *     glides to each step's place), showReach(on) (step 1 paints the land around your people).
+ *   - noteTutorial(what): main.ts reports the player's casts (by power id) and "overlay".
+ *   - tutorialFrame(game, screenOf): once a frame in play: advances when the step is done,
+ *     moves the marker over the step's cell (screenOf: render/view.ts), refreshes the highlight.
+ *   - stopTutorial(): closes it (menu, a new run, the end of the world).
+ *
+ * Highlights
+ *   - Device-aware wording (tap / click, swipe / drag) from player/input.ts isTouch; the card sits
+ *     clear of each layout's toolbar, view buttons and joystick (styles.css #coach).
+ *   - Targets are the live toolbar buttons (hud.ts data-power / data-behave, #view-ctl
+ *     data-view), scrolled into view if the toolbar overflows. Numbers in the text come from
+ *     the rules (powerInfo, BLESS_GROW), never retyped.
+ *   - Step checks run every CHECK_EVERY frames; the marker moves every frame (one transform write).
+ *
+ * See also: main.ts (tutorial runs), ui/hud.ts (toolbar), index.html (#coach), styles.css.
+ */
+import type { Game } from "../core/game";
+import { BLESS_GROW, PLAYER, powerInfo, RIVAL } from "../core/rules";
+import { N } from "../core/world";
+import { isTouch } from "../player/input";
+
+/** Settlements the "Grow" step asks for; shaping casts the first steps ask for. */
+const GROW_TO = 4,
+    SHAPES = 3,
+    FLATTENS = 2;
+
+type Tally = Record<string, number>;
+interface Step {
+    title: string;
+    text: string;
+    /** Selector of the controls to highlight. */
+    target?: string;
+    /** The cell to point at, or -1; the camera glides there when the step opens. */
+    mark?: (g: Game) => number;
+    /** What the marker points at. */
+    label?: string;
+    /** Show the planning overlay's reach (where your people are) during this step. */
+    reach?: boolean;
+    /** Done (advance)? Steps without it wait for Next. */
+    done?: (g: Game, t: Tally) => boolean;
+}
+
+const tap = isTouch ? "tap" : "click";
+const mine = (g: Game) => g.buildings.filter((b) => b.tribe === PLAYER);
+/** The player's people: a settlement, else a walker, else the totem. */
+function home(g: Game) {
+    const b = mine(g)[0];
+    if (b) return b.i;
+    const w = g.walkers.find((w) => w.tribe === PLAYER);
+    return w ? Math.floor(w.x) + Math.floor(w.y) * N : g.tribes[PLAYER].totem;
+}
+/** The player's smallest settlement: the one flattening helps most. */
+function smallest(g: Game) {
+    const bs = mine(g);
+    return bs.length ? bs.reduce((a, b) => (b.level < a.level ? b : a)).i : home(g);
+}
+/** The Dusk settlement nearest the player's people. */
+function enemy(g: Game) {
+    const h = home(g);
+    const hx = h % N,
+        hy = (h / N) | 0;
+    let best = -1,
+        bd = Infinity;
+    for (const b of g.buildings)
+        if (b.tribe === RIVAL) {
+            const d = Math.hypot(b.x - hx, b.y - hy);
+            if (d < bd) ((bd = d), (best = b.i));
+        }
+    return best;
+}
+
+const STEPS: Step[] = [
+    {
+        title: "Your people",
+        text: `These are your people, the Dawn tribe, in blue: the gold patch is the land around them. They wander the island and build wherever the land is flat. You don't command them: you are their god, and you shape the world for them.`,
+        mark: home,
+        label: "Your people",
+        reach: true,
+    },
+    {
+        title: "Look around",
+        text: isTouch
+            ? "Drag to move over the land, pinch to zoom and twist two fingers to turn. Slide two fingers up or down to tilt. The view buttons do the same; ⌂ puts the view back."
+            : "Drag, or use WASD or the arrows, to move over the land. The wheel zooms; Q and E (or right-drag) turn the view. The view buttons do the same; ⌂ puts the view back.",
+        target: "#view-ctl",
+    },
+    {
+        title: "Shape the land",
+        text: `Pick Raise land, then ${tap} the ground near your people: each ${tap} lifts it one step and the slopes follow. (${isTouch ? "Long-press" : "Right-click"} to lower instead.) Shape it ${SHAPES} times.`,
+        target: '[data-power="raise"]',
+        mark: home,
+        label: "Here",
+        done: (_, t) => (t.raise ?? 0) + (t.lower ?? 0) >= SHAPES,
+    },
+    {
+        title: "Flat land, bigger homes",
+        text: `A settlement grows with the flat, free land around it, from tent to castle. Pick Flatten and ${tap} (or ${isTouch ? "swipe" : "drag"}) beside your settlement to level the ground.`,
+        target: '[data-power="flatten"]',
+        mark: smallest,
+        label: "Flatten beside it",
+        done: (_, t) => (t.flatten ?? 0) >= FLATTENS,
+    },
+    {
+        title: "See where to build",
+        text: `The overlay shows the land as your people see it: green has room for a big settlement, red only for a tent. Press it again for your reach and your territory, and once more to turn it off.`,
+        target: '[data-view="overlay"]',
+        done: (_, t) => (t.overlay ?? 0) >= 1,
+    },
+    {
+        title: "Grow your tribe",
+        text: `More people make more mana (the blue bar), and mana pays for miracles. Keep making flat land until you have ${GROW_TO} settlements.`,
+        target: ".h-mana",
+        mark: smallest,
+        done: (g) => mine(g).length >= GROW_TO,
+    },
+    {
+        title: "Bless them",
+        text: `When you have ${powerInfo("blessing").cost} mana, pick Blessing and ${tap} among your settlements: they grow ${BLESS_GROW}× as fast for a while.`,
+        target: '[data-power="blessing"]',
+        mark: home,
+        label: "Bless here",
+        done: (_, t) => (t.blessing ?? 0) >= 1,
+    },
+    {
+        title: "Gather",
+        text: `Plant your Totem near your people, then choose Gather: your walkers march to it and join into stronger ones.`,
+        target: '[data-power="totem"], [data-behave="gather"]',
+        mark: home,
+        done: (g) => g.tribes[PLAYER].behaviour === "gather",
+    },
+    {
+        title: "To war",
+        text: `There lives the Dusk tribe. Plant a War banner near them if you like, then choose Fight: your walkers march out to take their settlements.`,
+        target: '[data-power="banner"], [data-behave="fight"]',
+        mark: enemy,
+        label: "The Dusk tribe",
+        done: (g) => g.tribes[PLAYER].behaviour === "fight",
+    },
+    {
+        title: "Win the world",
+        text: `Take every Dusk settlement (or build a Wonder) to win. Switch back to Settle now and then so new fighters keep coming. That's all you need: the land is yours to shape.`,
+        target: '[data-behave="settle"]',
+        mark: enemy,
+    },
+];
+
+const $ = (id: string) => document.getElementById(id)!;
+let step = -1;
+let tally: Tally = {};
+/** What the tutorial asks of main.ts: the end, the camera, the reach overlay. */
+export interface TutorialHooks {
+    onFinish(): void;
+    focus(cell: number): void;
+    showReach(on: boolean): void;
+}
+let hooks: TutorialHooks | null = null;
+let game: Game | null = null;
+let lit: HTMLElement[] = [];
+let markShown = false;
+const at = { x: 0, y: 0 };
+/** Step checks and the marker's cell refresh every few frames (they filter the game's lists). */
+const CHECK_EVERY = 8;
+let frames = 0;
+let cell = -1;
+
+export const tutorialActive = () => step >= 0;
+
+export function startTutorial(g: Game, h: TutorialHooks) {
+    hooks = h;
+    game = g;
+    tally = {};
+    $("coach-next").onclick = () => next();
+    $("coach-end").onclick = () => end();
+    show(0);
+}
+
+function end() {
+    const h = hooks;
+    stopTutorial();
+    h?.onFinish();
+}
+
+export function noteTutorial(what: string) {
+    if (step >= 0) tally[what] = (tally[what] ?? 0) + 1;
+}
+
+export function stopTutorial() {
+    if (step >= 0 && STEPS[step].reach) hooks?.showReach(false);
+    hooks = null;
+    game = null;
+    step = -1;
+    light(null);
+    $("coach").hidden = true;
+    $("coach-mark").hidden = true;
+    markShown = false;
+}
+
+function next() {
+    if (step + 1 < STEPS.length) show(step + 1);
+    else end();
+}
+
+function show(i: number) {
+    if (step >= 0 && STEPS[step].reach && !STEPS[i].reach) hooks?.showReach(false);
+    step = i;
+    frames = 0;
+    const s = STEPS[i];
+    $("coach").hidden = false;
+    $("coach-step").textContent = `Step ${i + 1} of ${STEPS.length}`;
+    $("coach-title").textContent = s.title;
+    $("coach-text").textContent = s.text;
+    $("coach-dots").style.setProperty("--done", String((i + 1) / STEPS.length));
+    // Explaining steps wait for Next; doing steps can be skipped.
+    $("coach-next").textContent = i === STEPS.length - 1 ? "Finish" : s.done ? "Skip" : "Next";
+    $("coach-next").classList.toggle("quiet", !!s.done);
+    $("coach-mark").dataset.label = s.label ?? "";
+    light(s.target ?? null);
+    if (s.reach) hooks?.showReach(true);
+    // Bring the place into view, so nobody has to hunt for it.
+    const c = game && s.mark ? s.mark(game) : -1;
+    if (c >= 0) hooks?.focus(c);
+}
+
+function light(sel: string | null) {
+    for (const el of lit) el.classList.remove("coach-hl");
+    lit = sel ? [...document.querySelectorAll<HTMLElement>(sel)] : [];
+    for (const el of lit) el.classList.add("coach-hl");
+    lit[0]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+export function tutorialFrame(g: Game, screenOf: (i: number, out: { x: number; y: number }) => boolean) {
+    if (step < 0) return;
+    const s = STEPS[step];
+    if (frames++ % CHECK_EVERY === 0) {
+        if (s.done?.(g, tally)) return next();
+        cell = s.mark ? s.mark(g) : -1;
+    }
+    const on = cell >= 0 && screenOf(cell, at);
+    if (on !== markShown) (($("coach-mark").hidden = !on), (markShown = on));
+    if (on) $("coach-mark").style.transform = `translate(${at.x.toFixed(0)}px, ${at.y.toFixed(0)}px)`;
+}

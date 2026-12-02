@@ -7,11 +7,12 @@
  *   whole games headless and the view only ever reads state.
  *
  * Operations
- *   - new Game(n, { demo, seed, shift }): world n with its difficulty (core/difficulty.ts: starting
+ *   - new Game(n, { demo, seed, shift, calm }): world n with its difficulty (core/difficulty.ts: starting
  *     mana and walkers per tribe, the rival's skill, the first band's extra reach), shifted by
  *     whole bands for the player's mode and the adaptive ease; seed replaces the layout (the daily
  *     world). A Rival (core/rival.ts) for tribe 1, and for tribe 0 too in demo / attract mode.
- *     A band challenge world gives the rival its head start (applyChallenge).
+ *     A band challenge world gives the rival its head start (applyChallenge). calm (the
+ *     tutorial): no rival god, so the Dusk tribe only settles.
  *   - stars(): 0-3 for the world so far (won; within par; by Wonder or losing < 10 settlements).
  *   - update(dt): fixed 20 Hz ticks; alpha is the fraction into the next tick (view interpolation).
  *   - cast(tribe, power, x, y) / castBlock(...) / costOf(tribe, power): miracles. Raise, lower,
@@ -95,7 +96,9 @@ import {
     WONDER_GOAL,
     WONDER_GUARD,
     WRATH_DISCOUNT,
-    WRATH_HIT, PLAYER, RIVAL,
+    WRATH_HIT,
+    PLAYER,
+    RIVAL,
 } from "./rules";
 import {
     DECO_FOOD,
@@ -157,8 +160,9 @@ export class Game {
     /**
      * opts.demo: AI for both tribes (attract mode). opts.seed: a layout seed (the daily world).
      * opts.shift: difficulty bands down / up (the player's mode, the adaptive ease).
+     * opts.calm: no rival god (the tutorial): the Dusk people settle but never cast or fight.
      */
-    constructor(n: number, opts: { demo?: boolean; seed?: number; shift?: number } = {}) {
+    constructor(n: number, opts: { demo?: boolean; seed?: number; shift?: number; calm?: boolean } = {}) {
         this.n = n;
         this.shift = opts.shift ?? 0;
         this.diff = difficulty(n, this.shift);
@@ -181,7 +185,7 @@ export class Game {
             const s = this.world.starts[t];
             for (let k = 0; k < this.diff.walkers[t]; k++) this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
         }
-        this.rivals.push(new Rival(this, RIVAL, this.diff.skill));
+        if (!opts.calm) this.rivals.push(new Rival(this, RIVAL, this.diff.skill));
         if (opts.demo) this.rivals.push(new Rival(this, PLAYER, 0.5));
         this.applyChallenge();
         this.count();

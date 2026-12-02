@@ -6,10 +6,12 @@
  *   boot → main menu (over a live attract world, two AI gods at war) → run → pause / won / lost → menu.
  *
  * Operations
+ *   - drawEmblem(): the splash's animated voxel-island emblem, first thing at load.
  *   - startup(): the boot sequence behind the splash, one STEPS stage at a time (mana gauge):
  *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
  *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
- *   - showMenu() / startRun(n, { daily, ease }): Continue (furthest world), New game, Daily world
+ *   - showMenu() / startRun(n, { daily, ease, tutorial }): Continue (furthest world), New game,
+ *     Tutorial (world 1 with a calm rival and the step-by-step coach, ui/tutorial.ts), Daily world
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
  *     (Pilgrim / Chieftain / God-king: a band down or up), Sound.
  *   - End of a world: a win records stars (or the day's best time) and shows what earned each
@@ -52,7 +54,8 @@ import {
     powerInfo,
     type Behaviour,
     type GameEvent,
-    type Power, PLAYER,
+    type Power,
+    PLAYER,
 } from "./core/rules";
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
@@ -69,6 +72,7 @@ import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
 import { setVoxelDetail } from "./render/voxel";
 import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from "./ui/hud";
+import { noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
     closeSheet,
     hideIntro,
@@ -116,7 +120,10 @@ let cursorUntil = 0;
 let useCentre = false;
 let mapT = 0;
 /** The run being played: daily world or campaign, eased or not; the day's best and losses after it ends. */
-let run: { daily: boolean; ease: boolean; record?: boolean; losses?: number } = { daily: false, ease: false };
+let run: { daily: boolean; ease: boolean; tutorial?: boolean; record?: boolean; losses?: number } = {
+    daily: false,
+    ease: false,
+};
 /** Today's daily world: one island and name for everyone on a date (core/difficulty.ts). */
 const DAILY_SEED = todaySeed();
 const DAILY_N = dailyN(DAILY_SEED);
@@ -132,12 +139,75 @@ let overlayT = 0;
 /** The last cell a sculpting drag cast on (-1 when not dragging). */
 let lastDrag = -1;
 const OVERLAYS = ["", "Flat land: greener grows bigger", "Your reach", "Territory"];
+/** OVERLAYS index of the reach map (the tutorial shows it to point out your people). */
+const OVERLAY_REACH = 2;
 const OVERLAY_S = 0.5;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 const body = document.body;
 
 const STEPS = ["Kindling the sun", "Raising the island", "Calling the tribes", "Carving the totems", "Inking the maps"];
+
+/**
+ * The splash emblem: an isometric voxel island built cube by cube (styles.css animates each one
+ * dropping into place, then the island floats under a turning sun). Drawn first thing, so it
+ * plays while the boot steps build the world.
+ */
+function drawEmblem() {
+    // Heights of the 5 × 5 island (0 = sea), and each tier's top / left / right face colours.
+    const H = [
+        [0, 1, 1, 1, 0],
+        [1, 2, 2, 1, 1],
+        [1, 2, 3, 2, 1],
+        [1, 1, 2, 2, 1],
+        [0, 1, 1, 1, 0],
+    ];
+    const TOP = ["#3a8ad8", "#e8d590", "#62b440", "#8c8478"],
+        LEFT = ["#2a6ab0", "#b8a060", "#3f8a32", "#6a625c"],
+        RIGHT = ["#1f5590", "#9a8450", "#2f6a28", "#554e48"];
+    // Cube half-width, half-height of a top face, and side depth (SVG units); the island's origin.
+    const W = 14,
+        S = W / 2,
+        D = 12,
+        OX = 90,
+        OY = 104;
+    const cubes: [number, number, number, number][] = [];
+    for (let gy = 0; gy < 5; gy++)
+        for (let gx = 0; gx < 5; gx++) for (let gz = 0; gz <= H[gy][gx]; gz++) cubes.push([gx, gy, gz, H[gy][gx]]);
+    // Back to front, bottom to top, so nearer cubes paint over farther ones.
+    cubes.sort((a, b) => a[0] + a[1] - (b[0] + b[1]) || a[2] - b[2]);
+    let out = "";
+    for (const [gx, gy, gz, h] of cubes) {
+        const x = OX + (gx - gy) * W,
+            y = OY + (gx + gy) * S - gz * D;
+        // Sea at the bottom; the summit stone; sand on the shore tier; grass between.
+        const k = gz === 0 ? 0 : gz === h ? (h >= 3 ? 3 : h === 1 ? 1 : 2) : gz >= 2 ? 3 : 1;
+        const delay = (gx + gy) * 0.07 + gz * 0.22;
+        out +=
+            `<g class="${gz === 0 ? "w" : "c"}" style="animation-delay:${delay.toFixed(2)}s">` +
+            `<path fill="${TOP[k]}" d="M${x} ${y - S}l${W} ${S}l-${W} ${S}l-${W}-${S}z"/>` +
+            `<path fill="${LEFT[k]}" d="M${x - W} ${y}l${W} ${S}v${D}l-${W}-${S}z"/>` +
+            `<path fill="${RIGHT[k]}" d="M${x + W} ${y}l-${W} ${S}v${D}l${W}-${S}z"/>` +
+            "</g>";
+    }
+    // Summit: the totem pole and the tribe's banner, then the beam of light from the sun.
+    const tx = OX,
+        ty = OY + 4 * S - 3 * D - S;
+    out +=
+        `<g class="flag" style="animation-delay:1.5s"><rect x="${tx - 1.5}" y="${ty - 26}" width="3" height="26" fill="#7a4e2a"/>` +
+        `<rect class="cloth" x="${tx + 1.5}" y="${ty - 26}" width="13" height="8" fill="#2a66d8"/>` +
+        `<rect x="${tx + 1.5}" y="${ty - 22}" width="13" height="2" fill="#f4c430"/></g>`;
+    const rays = Array.from(
+        { length: 12 },
+        (_, i) => `<rect x="88" y="-2" width="4" height="12" fill="#ffd25a" transform="rotate(${i * 30} 90 22)"/>`
+    ).join("");
+    const sun =
+        `<g class="sun"><g class="rays">${rays}</g>` +
+        `<rect x="78" y="10" width="24" height="24" fill="#ffd25a"/><rect x="82" y="6" width="16" height="32" fill="#ffd25a"/>` +
+        `<rect x="74" y="14" width="32" height="16" fill="#ffd25a"/><rect x="82" y="14" width="8" height="8" fill="#fff2b0"/></g>` +
+        `<path class="beam" d="M84 34h12l8 ${ty - 60}h-28z" fill="#fff2b0"/>`;
+    $(".ls-emblem").innerHTML = `<svg viewBox="0 0 180 190" shape-rendering="crispEdges">${sun}<g class="isle">${out}</g></svg>`;
+}
 
 async function step(i: number) {
     $(".ls-gauge span").style.width = `${(i / STEPS.length) * 100}%`;
@@ -196,6 +266,7 @@ function showMenu() {
     wake();
     game = null;
     paused = false;
+    stopTutorial();
     body.classList.remove("playing", "paused");
     $("#pause").classList.remove("open");
     $("#hud").hidden = true;
@@ -208,6 +279,11 @@ function showMenu() {
             : []),
         { label: "New game", action: () => (save.seenHelp ? startRun(0) : howTo(() => startRun(0))) },
         {
+            label: "Tutorial",
+            hint: save.won ? "Step by step" : "New? Start here",
+            action: () => startRun(0, { tutorial: true }),
+        },
+        {
             label: "Daily world",
             hint:
                 save.daily[DAILY_KEY] !== undefined
@@ -218,8 +294,9 @@ function showMenu() {
         { label: "Book of Worlds", disabled: save.reached === 0, action: worldSelect },
         { label: "How to play", action: () => howTo() },
         {
-            label: `Difficulty: ${modeInfo().name}`,
-            hint: modeInfo().blurb,
+            label: "Difficulty",
+            hint: modeInfo().name,
+            title: `${modeInfo().name}: ${modeInfo().blurb}`,
             action: () => (setMode(MODES[(MODES.indexOf(modeInfo()) + 1) % MODES.length].id), showMenu()),
         },
         { label: isMuted() ? "Sound: off" : "Sound: on", action: () => (toggleMute(), showMenu()) },
@@ -261,12 +338,14 @@ function bindings() {
  * Start world n. daily: the daily world (today's seed, a band 3-6 difficulty). ease: the adaptive
  * one-band ease, offered after two losses in a row (this attempt only).
  */
-function startRun(n: number, opts: { daily?: boolean; ease?: boolean } = {}) {
+function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?: boolean } = {}) {
     wake();
     unlock();
-    run = { daily: !!opts.daily, ease: !!opts.ease };
-    const shift = modeInfo().shift - (opts.ease ? 1 : 0);
-    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift });
+    stopTutorial();
+    run = { daily: !!opts.daily, ease: !!opts.ease, tutorial: !!opts.tutorial };
+    // The tutorial: the first world at its gentlest, with a calm rival (no god acting for it).
+    const shift = run.tutorial ? MODES[0].shift : modeInfo().shift - (opts.ease ? 1 : 0);
+    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift, calm: run.tutorial });
     game.onEvent = onEvent;
     paused = false;
     selected = 0;
@@ -280,7 +359,7 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean } = {}) {
     view.sync(game, 0, -1, false, false);
     const ch = game.challenge;
     showIntro(
-        run.daily ? "Daily world" : `World ${n + 1}`,
+        run.tutorial ? "Tutorial" : run.daily ? "Daily world" : `World ${n + 1}`,
         game.world.name,
         [
             worldFacts(n, shift, game.world.biome),
@@ -291,6 +370,15 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean } = {}) {
             .filter(Boolean)
             .join(" · ")
     );
+    if (run.tutorial)
+        startTutorial(game, {
+            onFinish: markHelpSeen,
+            focus: (c) => view.glideTo(c % N, (c / N) | 0),
+            showReach(on) {
+                overlayMode = on ? OVERLAY_REACH : 0;
+                refreshOverlay();
+            },
+        });
     if (isTouch) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
 }
 
@@ -325,7 +413,7 @@ function overlayColors(g: Game, mode: number) {
         const flat = g.flatMap();
         const ramp = [0xe02a1a, 0xf06a1a, 0xf0b81a, 0x9ad02a, 0x3ac83a, 0x0ab85a];
         flat.forEach((f, i) => f >= 0 && set(i, ramp[levelFor(f)]));
-    } else if (mode === 2) {
+    } else if (mode === OVERLAY_REACH) {
         g.influenceMap(PLAYER).forEach((v, i) => v && set(i, 0xffb81a));
     } else if (mode === 3) {
         g.territoryMap().forEach((t, i) => t >= 0 && set(i, TRIBES[t].primary));
@@ -363,6 +451,7 @@ const handlers = {
     overlay() {
         overlayMode = (overlayMode + 1) % OVERLAYS.length;
         refreshOverlay();
+        noteTutorial("overlay");
         sfx.uiMove();
         message(overlayMode ? `Overlay · ${OVERLAYS[overlayMode]}` : "Overlay off", 1400);
     },
@@ -427,6 +516,7 @@ function onEvent(e: GameEvent) {
     const g = game!;
     const mine = e.tribe === PLAYER;
     if (e.type === "cast") {
+        if (mine) noteTutorial(e.power!);
         // The rival terraforms constantly: only its miracles are heard.
         const terraform = ["raise", "lower", "flatten", "totem", "banner"].includes(e.power!);
         if (mine || !terraform) sfx[e.power!]?.();
@@ -451,7 +541,9 @@ function onEvent(e: GameEvent) {
             message(mine ? "A Wonder is founded! Gather your people to build it." : "The Dusk tribe begins a Wonder!");
         if (mine && e.power === "blessing") message("A blessing falls on your people.");
         if (e.power === "banner" && mine)
-            message(g.tribes[PLAYER].banner >= 0 ? "The war banner is planted: fighters rally to it." : "Banner lowered.");
+            message(
+                g.tribes[PLAYER].banner >= 0 ? "The war banner is planted: fighters rally to it." : "Banner lowered."
+            );
         if (overlayMode) refreshOverlay();
         return;
     }
@@ -487,13 +579,16 @@ function onEvent(e: GameEvent) {
     if (e.type === "wonder") view.fx.play("wonder", e.x, e.y, col);
     if (e.type === "won") {
         sfx.won();
-        if (run.daily) run.record = recordDaily(DAILY_KEY, g.time);
+        // A tutorial win (against a calm rival) unlocks nothing; it does count as having learnt.
+        if (run.tutorial) (stopTutorial(), markHelpSeen());
+        else if (run.daily) run.record = recordDaily(DAILY_KEY, g.time);
         else recordWin(g.n, g.stars());
         showPause("won");
     }
     if (e.type === "lost") {
         sfx.lost();
-        run.losses = run.daily ? 0 : recordLoss(g.n);
+        stopTutorial();
+        run.losses = run.daily || run.tutorial ? 0 : recordLoss(g.n);
         showPause("lost");
     }
 }
@@ -520,10 +615,15 @@ function showPause(kind: "pause" | "won" | "lost") {
                   : "Your tribe is no more"
               : "Paused";
     const s = g.tribes[PLAYER].stats;
-    const where = run.daily ? `Daily world · ${g.world.name}` : `World ${g.n + 1} · ${g.world.name}`;
+    const where = run.tutorial
+        ? `Tutorial · ${g.world.name}`
+        : run.daily
+          ? `Daily world · ${g.world.name}`
+          : `World ${g.n + 1} · ${g.world.name}`;
     const tally = `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${s.miracles} miracles · ${ERAS[g.tribes[PLAYER].era].name} · ${clock(g.time)}`;
     let result = "";
-    if (kind === "won" && run.daily)
+    if (kind === "won" && run.tutorial) result = "Tutorial complete: you know the ways of a god";
+    else if (kind === "won" && run.daily)
         result = `Won in ${clock(g.time)} · par ${clock(g.diff.par)}${run.record ? " · today's best!" : ` · today's best ${clock(save.daily[DAILY_KEY])}`}`;
     else if (kind === "won") {
         // Stars, and what earned (or missed) each one.
@@ -539,11 +639,13 @@ function showPause(kind: "pause" | "won" | "lost") {
     // Adaptive help: after two losses in a row on a world, offer it one band easier (this attempt only).
     const canEase =
         kind === "lost" && !run.daily && (run.losses ?? 0) >= 2 && difficulty(g.n, g.shift - 1).band < g.diff.band;
-    const again = () => startRun(g.n, { daily: run.daily });
+    const again = () => startRun(g.n, { daily: run.daily, tutorial: run.tutorial });
     renderButtons($("#pause nav"), [
         ...(kind === "won"
-            ? run.daily
-                ? [{ label: "Play it again", kbd: "Enter", primary: true, action: again }]
+            ? run.tutorial
+                ? [{ label: "Begin world 1", kbd: "Enter", primary: true, action: () => startRun(0) }]
+                : run.daily
+                  ? [{ label: "Play it again", kbd: "Enter", primary: true, action: again }]
                 : [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
             : kind === "lost"
               ? [
@@ -706,6 +808,7 @@ function frame(now: number) {
         } else cursor = hoverX >= 0 ? view.pick(hoverX, hoverY) : -1;
         const ok = cursor >= 0 && !game.castBlock(PLAYER, POWERS[selected].id, cursor % N, (cursor / N) | 0);
         drawHud(game, selected, info(game, cursor));
+        tutorialFrame(game, (i, out) => view.screenOf(i, out));
         overlayT -= dt;
         if (overlayMode && overlayT <= 0) refreshOverlay();
         mapT -= dt;
@@ -786,6 +889,7 @@ function wireEvents() {
     Object.defineProperty(window, "__view", { get: () => view });
 }
 
+drawEmblem();
 wireEvents();
 startup().catch((err) => {
     console.error(err);
