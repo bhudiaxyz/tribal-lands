@@ -15,8 +15,9 @@
  * Highlights
  *   - The UI theme (parchment, gold, sky) lives in styles.css as CSS variables; nothing here
  *     needs to reach the DOM.
+ *   - Colours other files also use come from core/colors.ts (snow, frost stone, dune ochre ...).
  *
- * See also: render/terrain.ts, render/characters.ts, render/buildings.ts, render/nature.ts;
+ * See also: core/colors.ts (shared colours), render/terrain.ts, render/characters.ts, render/buildings.ts, render/nature.ts;
  * CONTRIBUTING.md "9. Look and feel".
  */
 import type { Biome } from "./world";
