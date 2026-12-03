@@ -13,7 +13,10 @@
  *   - showMenu() / startRun(n, { daily, ease, tutorial }): Continue (furthest world), New game,
  *     Tutorial (world 1 with a calm rival and the step-by-step coach, ui/tutorial.ts), Daily world
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
- *     (Pilgrim / Chieftain / God-king: a band down or up), Sound.
+ *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Sound.
+ *   - highScores() / offerScore(g): the online board (db/scores.ts, schema tribal_lands) ranks
+ *     total stars; a win that adds stars and makes the top ten asks for a name. Without the
+ *     Supabase settings the sheet says so and nothing is sent.
  *   - End of a world: a win records stars (or the day's best time) and shows what earned each
  *     star; a loss counts towards the adaptive ease, offered as "Try again, one band easier"
  *     after two losses in a row (that attempt only, never forced).
@@ -60,7 +63,8 @@ import {
 import { Game } from "./core/game";
 import { shadeHex, TRIBES } from "./core/palette";
 import { CHALLENGES, dailyN, difficulty, MODES, STAR_LOSSES, todaySeed } from "./core/difficulty";
-import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode } from "./core/save";
+import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, setName, totalStars } from "./core/save";
+import { NAME_MAX, scoreboard, type ScoreRow } from "./db/scores";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
 import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
@@ -74,6 +78,7 @@ import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from ".
 import { noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
     closeSheet,
+    esc,
     hideIntro,
     howToBody,
     menuBack,
@@ -310,6 +315,7 @@ function showMenu() {
             action: () => startRun(DAILY_N, { daily: true }),
         },
         { label: "Book of Worlds", disabled: save.reached === 0, action: worldSelect },
+        { label: "High scores", hint: save.won ? `${totalStars()} ★` : undefined, action: () => highScores() },
         { label: "How to play", action: () => howTo() },
         {
             label: "Difficulty",
@@ -327,6 +333,83 @@ function worldSelect() {
         body: worldSelectBody(save.reached, save.stars, modeInfo().shift, (n) => (closeSheet(), startRun(n))),
         actions: [{ label: "Back", kbd: "Esc", action: closeSheet }],
     });
+}
+
+const board = scoreboard("tribal_lands");
+
+function scoresBody(rows: ScoreRow[], mine?: ScoreRow) {
+    if (!rows.length) return `<p class="cr-note">No gods on the board yet. Be the first.</p>`;
+    const li = (r: ScoreRow) =>
+        `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score} ★</b></li>`;
+    return `<ol class="scores">${rows.map(li).join("")}</ol>`;
+}
+
+/** The board as a sheet; `then` runs on Back (the end-of-world dialog gets its focus back). */
+async function highScores(then?: () => void, mine?: { username: string; score: number }) {
+    const back = () => (closeSheet(), then?.());
+    const open = (body: string) =>
+        showSheet({
+            title: "High scores",
+            body,
+            actions: [{ label: "Back", primary: true, kbd: "Esc", action: back }],
+            onBack: back,
+        });
+    if (!board.enabled)
+        return open(
+            `<p class="cr-note">Online high scores aren't available in this version. You have ${totalStars()} ★.</p>`
+        );
+    open(`<p class="cr-note">Loading&hellip;</p>`);
+    try {
+        const rows = await board.top();
+        const hit = mine && rows.find((r) => r.username === mine.username && r.score === mine.score);
+        if (sheetOpen()) open(scoresBody(rows, hit));
+    } catch (err) {
+        console.warn(err);
+        if (sheetOpen()) open(`<p class="cr-note">The high-score table can't be reached right now.</p>`);
+    }
+}
+
+/** After a win that added stars: if the total makes the board, ask for a name, send it, show the board. */
+async function offerScore(g: Game) {
+    const score = totalStars();
+    let rows: ScoreRow[];
+    try {
+        rows = await board.top();
+    } catch (err) {
+        return console.warn(err);
+    }
+    if (game !== g || !board.qualifies(score, rows) || sheetOpen()) return;
+    const refocus = () => showPause("won");
+    const form = document.createElement("form");
+    form.className = "name-form";
+    form.innerHTML = `<p class="cr-note">${score} ★ makes the top ${board.limit}. Sign the board, god.</p>
+<label for="hs-name">Name</label>
+<input id="hs-name" name="name" maxlength="${NAME_MAX}" autocomplete="nickname" spellcheck="false" required />`;
+    const input = form.querySelector("input")!;
+    input.value = save.name;
+    const send = async () => {
+        const name = input.value.trim();
+        if (!name) return input.focus();
+        setName(name);
+        try {
+            await board.submit(name, score, `World ${save.reached}`);
+        } catch (err) {
+            console.warn(err);
+        }
+        if (sheetOpen()) highScores(refocus, { username: name.slice(0, NAME_MAX), score });
+    };
+    form.addEventListener("submit", (e) => (e.preventDefault(), send()));
+    showSheet({
+        title: "New high score",
+        body: form,
+        actions: [
+            { label: "Submit", kbd: "Enter", primary: true, action: send },
+            { label: "Skip", kbd: "Esc", action: () => (closeSheet(), refocus()) },
+        ],
+        onBack: () => (closeSheet(), refocus()),
+    });
+    input.focus({ preventScroll: true });
+    input.select();
 }
 
 function howTo(then?: () => void) {
@@ -602,7 +685,11 @@ function onEvent(e: GameEvent) {
         // A tutorial win (against a calm rival) unlocks nothing; it does count as having learnt.
         if (run.tutorial) (stopTutorial(), markHelpSeen());
         else if (run.daily) run.record = recordDaily(DAILY_KEY, g.time);
-        else recordWin(g.n, g.stars());
+        else {
+            const before = totalStars();
+            recordWin(g.n, g.stars());
+            if (board.enabled && totalStars() > before) offerScore(g);
+        }
         showPause("won");
     }
     if (e.type === "lost") {
@@ -862,7 +949,8 @@ function wireEvents() {
     );
     setupMap((x, y) => view.focus(x, y));
     addEventListener("keydown", (e) => {
-        if (e.repeat) return;
+        // Typing a name for the high-score board: only Esc is a shortcut.
+        if (e.repeat || (e.target instanceof HTMLInputElement && e.code !== "Escape")) return;
         if (e.code === "Escape") {
             if (menuBack()) return;
             if (game && game.phase === "play") togglePause();

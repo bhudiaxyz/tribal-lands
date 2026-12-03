@@ -51,6 +51,7 @@ src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
 src/ui/        hud.ts (HUD, toolbar, overview map), menu.ts (menus, sheets, How to play),
                tutorial.ts (the guided first world)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
+src/db/        scores.ts (online high scores over Supabase's REST API; db/high_scores.sql)
 src/main.ts    composition root
 ```
 
@@ -405,9 +406,19 @@ walk, fight, idle and cheer).
 Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait and top-right in
 landscape.
 
-Main menu: Continue, New game, Tutorial, Daily world, Book of Worlds, How to play, Difficulty (the
-mode as its hint, its description as the tooltip), Sound. Every item has the same width, so a hint
-never stretches one; short landscape screens get three narrower columns.
+Main menu: Continue, New game, Tutorial, Daily world, Book of Worlds, High scores, How to play,
+Difficulty (the mode as its hint, its description as the tooltip), Sound. Every item has the same
+width, so a hint never stretches one; short landscape screens get three narrower columns.
+
+**Online high scores** (`src/db/scores.ts`, copied as-is from trench-run): the board ranks each
+player's total stars (`totalStars` in `core/save.ts`), with the furthest world as its level text.
+A win that adds stars and makes the top ten asks for a name (kept in `tl-save` as `name`); the
+tutorial and the daily world never submit. It needs `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY` at build time (`.env.local` locally, git-ignored); without them High
+scores says so and nothing is sent. The board lives in the `tribal_lands` schema on the shared
+games project: run `db/high_scores.sql` once in the Supabase SQL editor, then add the schema under
+Data API → Exposed schemas (else every request answers 406). The anon key is public, so the SQL
+lets it read and insert only.
 
 **Tutorial** (`ui/tutorial.ts`): world 1 at its gentlest, with a calm rival
 (`new Game(n, { calm })`: no rival god, so the Dusk tribe only settles). A coach card walks through

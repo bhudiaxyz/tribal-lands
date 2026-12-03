@@ -1332,3 +1332,67 @@ body.paused #coach-mark {
 #coach-mark[data-label=""]::after {
     display: none;
 }
+
+/* ---- High scores ---------------------------------------------------------------------------- */
+.scores {
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+    counter-reset: rank;
+}
+.scores li {
+    counter-increment: rank;
+    display: grid;
+    grid-template-columns: 2.2em 1fr auto 4.5em;
+    gap: 10px;
+    align-items: baseline;
+    text-align: left;
+    padding: 5px 4px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.scores li::before {
+    content: counter(rank);
+    font: 400 13px var(--display);
+    color: var(--ink-soft);
+}
+.scores span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.scores em {
+    font-style: normal;
+    font-size: 12px;
+    color: var(--ink-soft);
+    white-space: nowrap;
+}
+.scores b {
+    text-align: right;
+    font: 400 15px var(--display);
+    color: #8a5a10;
+}
+.scores li.mine {
+    background: color-mix(in srgb, var(--gold) 28%, transparent);
+}
+.name-form label {
+    display: block;
+    font: 400 13px var(--display);
+    letter-spacing: 0.1em;
+    color: var(--ink-soft);
+    margin-bottom: 6px;
+}
+.name-form input {
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: 16px;
+    padding: 10px;
+    border-radius: var(--radius);
+    border: 1px solid #7a5420;
+    background: var(--light);
+    color: var(--ink);
+    font: 16px var(--text);
+}
+.name-form input:focus-visible {
+    outline: 3px solid var(--gold-hi);
+    outline-offset: 2px;
+}

@@ -5,12 +5,14 @@
  * Operations
  *   - save: the loaded state, merged over defaults so new fields never break an old save:
  *     { reached, won, seenHelp, stars (best per world), daily (fastest win, s, per date key),
- *       mode (Pilgrim / Chieftain / God-king), losses (losses in a row per world) }.
+ *       mode (Pilgrim / Chieftain / God-king), losses (losses in a row per world),
+ *       name (the last name signed on the online board, db/scores.ts) }.
  *   - recordWin(n, stars): unlocks world n + 1, keeps the best stars, clears that world's losses.
  *   - recordLoss(n): one more loss in a row on world n; returns the count (the adaptive ease
  *     offers itself from the second, ui flow in main.ts).
  *   - recordDaily(key, seconds): keeps the day's fastest win; returns whether it was a new best.
- *   - setMode(mode), markHelpSeen().
+ *   - totalStars(): the stars of every world won (the online board's score).
+ *   - setMode(mode), markHelpSeen(), setName(name).
  *
  * Highlights
  *   - Every read and write is try / caught (private mode, quota): progress never crashes play.
@@ -34,12 +36,23 @@ export interface Save {
     mode: Mode;
     /** Losses in a row per world (cleared by a win). */
     losses: Record<number, number>;
+    /** The last name signed on the online high-score board. */
+    name: string;
 }
 
 export const save: Save = load();
 
 function load(): Save {
-    const base: Save = { reached: 0, won: 0, seenHelp: false, stars: {}, daily: {}, mode: "chieftain", losses: {} };
+    const base: Save = {
+        reached: 0,
+        won: 0,
+        seenHelp: false,
+        stars: {},
+        daily: {},
+        mode: "chieftain",
+        losses: {},
+        name: "",
+    };
     try {
         return { ...base, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
     } catch {
@@ -79,6 +92,13 @@ export function recordDaily(key: string, seconds: number) {
 
 export function setMode(mode: Mode) {
     save.mode = mode;
+    write();
+}
+
+export const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
+
+export function setName(name: string) {
+    save.name = name;
     write();
 }
 
