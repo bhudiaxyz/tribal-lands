@@ -16,6 +16,8 @@
  *   - buildingGeo(model, tribe, era): roofs, banners and flags in the tribe's colours; walls,
  *     roofs and metal in the era's materials. Cached.
  *   - totemGeo(tribe, mood): the carved totem pole; its sun disc shows the tribe's alignment.
+ *   - SMOKE_AT: where smoke leaves a model (view.ts). torchGeo(), TORCH_AT: the torch at each
+ *     building's front corner, lit at night.
  *   - bannerGeo(tribe): the war banner. wonderGeo(tribe, stage): a Wonder in WONDER_STAGES
  *     construction stages. handGeo(fist): the god's hand cursor, open or clenched.
  *

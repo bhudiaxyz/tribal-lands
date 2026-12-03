@@ -192,7 +192,7 @@ In attract mode both tribes are AI.
 
 - **Terrain:** 36 chunks of 8 × 8 cells. Only chunks whose cells, or their neighbours, changed
   are rebuilt (`dirtyChunks` against a snapshot); a sea change rebuilds them all.
-- **Water:** one box over the island, its top at `(sea + 0.62) × STEP`. Lava (ember) is an HDR
+- **Water:** one box over the island, its top at `(sea + SEA_TOP) × STEP` (`SEA_TOP` 0.62). Lava (ember) is an HDR
   `MeshBasicMaterial`, so it blooms.
 - **Instancing:** decor (trees, rocks, undergrowth, food) and buildings are InstancedMeshes, one
   per model plus one for its glow voxels. Buildings are keyed by model, tribe and era, created the
@@ -211,6 +211,28 @@ In attract mode both tribes are AI.
   shortest way round; any real input takes over. A slow sway in yaw and pitch keeps the land
   reading in 3D (off under reduced motion). The camera never sinks below the ground beneath it.
   Attract mode turns slowly and returns to the default tilt. Quakes and volcanoes shake it.
+- **Day and night** (`daylight` in `render/view.ts`): a day lasts `DAY_S` (240 game seconds) and a
+  world starts mid-morning. Daylight fades as the sun's height falls from `DUSK_FROM` to `DUSK_TO`,
+  so nights are short. The sun follows its arc (never grazing the land, so shadows stay short),
+  warms at dusk (`DUSK_TINT`) and fades to `NIGHT_SUN`. A second, shadowless moon light rises on
+  the opposite side from `MOONRISE`, as the sun gets low, while the sky's ambient light cools
+  (`NIGHT_TINT`). The sky (`backgroundIntensity`), fog and clouds dim with the hour, and unlit things
+  (particles, drops, falls) dim to `NIGHT_LIT`. Windows and torches glow on: every building has a
+  torch at its front corner (`torchGeo`, `TORCH_AT` in `render/buildings.ts`), lit with a flicker as
+  night falls. Settlements with a smoke hole, chimney or forge (`SMOKE_AT`) send up wisps of smoke
+  (`fx.chimney`).
+- **Weather** (`fx/weather.ts`, `WEATHER` in `render/view.ts`): rain in meadows, blowing sand in
+  dunes, snow in frost worlds, ash with glowing embers in ember worlds. It comes and goes on a slow
+  wave (`WEATHER_S`, 170 s; each biome sets how often) and dims the sun a little. Every drop is a
+  loose micro-voxel cube moved entirely in the vertex shader from a per-drop seed, in a box
+  (`BOX`) around the camera's target that wraps anchored to the world, so the CPU only sets
+  uniforms. The tier sets the number of drops (`weather`, 0 = none).
+- **Waterfalls:** wherever the sea reaches the island's edge, water (lava in ember worlds, glowing)
+  pours off it as falling micro-voxel drops (`createFalls`, `falls` drops per edge cell), thrown
+  outward and shrinking as they fall. Rebuilt only when the edge cells change.
+- **Wind:** trees and undergrowth use `SWAY` / `SWAY_GLOW` (`render/voxel.ts`): the shared materials
+  with a vertex shader that leans each instance from its foot by the square of the height, in
+  world space, in gusts that roll across the island (`SWAY_UNIFORMS`; off under reduced motion).
 - **Sky:** clouds drift below the island (`createClouds(…, scale 0.24, lift −30)`) and birds cross
   above it (`scale 0.13`).
 - **Post:** RenderPass → UnrealBloomPass (bloom tiers) → OutputPass on a HalfFloat MSAA target.
@@ -237,6 +259,13 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
   land gradient, rock, snow, earth, stone, swamp, sky and lights.
 On the high tier models get `SUB` 4 and the terrain `MICRO` 6; elsewhere the micro detail drops
 (`SUB` 3 → 2 → 1, terrain `MICRO` 4 → 2; §14). The macro shapes never change.
+
+**Corner shading** (ambient occlusion, `AO` in `render/voxel.ts`): every face corner darkens by how
+many of the three cells in front of it are solid (`AO` = 1, 0.82, 0.68, 0.56), and each quad is
+split along its brighter diagonal (`quadTriangles`) so the shading doesn't streak. Models get it
+in `voxelFaces` (glowing voxels stay evenly lit); the terrain where a top meets a higher
+neighbour's wall and at the foot of each wall. Baked into vertex colours at meshing time: no cost
+per frame.
 
 **Surface relief** (`voxelFaces`): micro voxels don't just shade a flat face. From `SUB` 3, 22% of
 the micro voxels on an outside edge are knocked off (`NOTCH`), so edges read as hewn stone, rough
@@ -293,7 +322,8 @@ small, few and dim, so they accent the land rather than cover it.
   (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Toolbar icons are 8 × 8
   pixel-art SVGs (`ui/hud.ts` `ICONS`).
 - **Splash emblem:** an isometric voxel island built by `drawEmblem()` in `main.ts`, first thing
-  at load, before the boot steps. CSS drops
+  at load, before the boot steps. Each cube face is `TILES` × `TILES` micro tiles, each its own
+  shade (`voxelHash`), as in the game. CSS drops
   the cubes in tier by tier, then the island floats, the sun turns, the beam pulses and the banner
   waves. The app icon (`public/icons/icon.svg`) is the same island; `python scripts/icons.py`
   renders the PNGs.
@@ -474,13 +504,13 @@ world-detail knobs. `classifyGpu` reads the WebGL renderer string, cores and mem
 overrides it. The Governor steps resolution, then bloom, then shadows down at runtime if frames
 stay slow (its bar is relaxed on the 30 fps tier).
 
-| Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | fps |
-| --- | --- | --- | --- | --- | --- | --- |
-| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 4, 6 | 100%, 30, 9 | display |
-| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 3, 4 | 100%, 20, 7 | 60 |
-| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 3, 4 | 100%, 16, 6 | 60 |
-| low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 60 |
-| very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | 30 |
+| Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | Weather drops, falls per cell | fps |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 4, 6 | 100%, 30, 9 | 7000, 28 | display |
+| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 3, 4 | 100%, 20, 7 | 3500, 18 | 60 |
+| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 3, 4 | 100%, 16, 6 | 3000, 16 | 60 |
+| low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 1500, 10 | 60 |
+| very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | none, 6 | 30 |
 
 Voxel detail is set once at boot, before anything is meshed (`setVoxelDetail`, `setTerrainDetail`),
 because every model's geometry is cached. `scripts/check.ts` asserts reference devices, including

@@ -11,12 +11,14 @@
  *
  * Operations
  *   - voxelFaces(boxes): fills a micro grid from macro boxes (later boxes paint over earlier
- *     ones), emits only faces exposed to air with per-macro and per-micro brightness jitter,
+ *     ones), emits only faces exposed to air with per-macro and per-micro brightness jitter and
+ *     corner shading (AO),
  *     split into a lit set and a glowing set (HDR, blooms). From mayhem-miner's mesher.
  *   - faceGeometry(f, scale): a BufferGeometry at `scale` world units per macro voxel.
  *   - partMesh(boxes, scale, offset): lit + glow meshes in a Group.
  *   - voxelHash(x, y, z): the stable lattice hash all jitter uses.
- *   - SOLID / GLOW: the two shared materials.
+ *   - SOLID / GLOW: the two shared materials; SWAY / SWAY_GLOW the same, bending in the wind
+ *     (SWAY_UNIFORMS: time, strength, direction), for trees and undergrowth.
  *   - setVoxelDetail(sub) / SUB: the tier's micro voxels per macro voxel on models;
  *     setTerrainDetail(micro) / MICRO: micro tiles per terrain cell (render/tier.ts), before meshing.
  *   - AO, quadTriangles(ao), FLAT: corner shading and the quad split, shared with the terrain.

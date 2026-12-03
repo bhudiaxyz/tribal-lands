@@ -109,7 +109,7 @@ export function createWeather(scene: THREE.Scene, max: number) {
     );
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
-    mesh.visible = false;
+    // Always drawn (clear skies show no drops), so its shader compiles at warm-up, not mid-game.
     if (max > 0) scene.add(mesh);
     return {
         set(kind: WeatherKind, colour: THREE.Color, glow?: THREE.Color) {
@@ -121,7 +121,6 @@ export function createWeather(scene: THREE.Scene, max: number) {
             uniforms.uEmbers.value = glow ? EMBERS : 0;
         },
         update(t: number, centre: THREE.Vector3, amount: number, light: number, wind: THREE.Vector2) {
-            mesh.visible = max > 0 && amount > 0.001;
             uniforms.uTime.value = t;
             uniforms.uCentre.value.copy(centre);
             uniforms.uAmount.value = amount;

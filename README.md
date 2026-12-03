@@ -46,7 +46,9 @@ day. Lose a world twice and you'll be offered a gentler try.
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
 wastes with their lava seas), each with six kinds of tree, six plants, six food crops and six
 shapes of stone. The land answers every miracle: clods fly when you dig, settlements crumble into
-rubble, volcanoes spit lava and smoke, quakes raise dust and fields give off pollen. Worlds come in bands
+rubble, volcanoes spit lava and smoke, quakes raise dust and fields give off pollen. Days turn to moonlit nights, when torches
+light up the settlements and chimneys smoke; rain, snow, ash or blowing sand come and go with
+each land, trees sway in the wind, and the sea pours off the island's edge. Worlds come in bands
 of ten, from Very Easy to Godlike, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
 raise causeways to reach you.
 

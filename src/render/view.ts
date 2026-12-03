@@ -33,6 +33,10 @@
  *   - warmup(), degrade() (Governor), resize().
  *
  * Highlights
+ *   - Day and night (daylight): the sun's arc, dusk, a rising moon light and cooler sky light,
+ *     the sky, fog and clouds dimmed by the hour; torches at every building lit at night; smoke
+ *     from chimneys (SMOKE_AT); weather per biome (WEATHER, fx/weather.ts) and waterfalls off the
+ *     island's edge (layFalls); trees and undergrowth sway (render/voxel.ts SWAY).
  *   - Cell (x, y) → world (x - N/2 + 0.5, h * STEP, y - N/2 + 0.5).
  *   - Lava seas (ember biome) are HDR, so they bloom; so do windows, the totem's sun and champions.
  *   - Water and lava are textured on the terrain's micro grid (one texel per micro voxel, a shade
