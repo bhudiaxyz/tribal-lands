@@ -17,7 +17,6 @@
  *     including neighbours whose side faces depend on a changed cell. snapshot(w) takes one.
  *   - undersideGeometry(p): the island's flat underside.
  *   - cellX / cellZ: world x / z of a cell centre.
- *   - setTerrainDetail(micro): the tier's micro tiles per cell (render/tier.ts), before meshing.
  *
  * Highlights
  *   - Only dirty chunks rebuild, so raising land stays smooth even at micro-voxel detail.
@@ -28,24 +27,9 @@
 import * as THREE from "three";
 import { shadeHex as shade, topColor, type BiomePalette } from "../core/palette";
 import { DECO_SWAMP, idx, inside, N, type World } from "../core/world";
-import { voxelHash } from "./voxel";
+import { AO, FLAT, faceSetGeometry, MICRO, quadTriangles, voxelHash, type FaceSet } from "./voxel";
 
 export const STEP = 0.5;
-/**
- * Micro-voxel tiles per cell edge (a micro-voxel is 1 / MICRO world units): 4 on capable tiers,
- * 2 on old devices (render/tier.ts). Set once at boot, before any terrain is meshed.
- */
-export let MICRO = 4;
-let M = 1 / MICRO;
-let ROWS = Math.round(STEP * MICRO);
-/** Micro relief: a tuft or pebble one half-micro-voxel proud of the top. */
-let RELIEF = 0.5 * M;
-export function setTerrainDetail(micro: number) {
-    MICRO = Math.max(2, Math.round(micro));
-    M = 1 / MICRO;
-    ROWS = Math.round(STEP * MICRO);
-    RELIEF = 0.5 * M;
-}
 /** Levels of rock below sea level 0 to the island's underside. */
 export const BASE = 6;
 export const CHUNK = 8;
@@ -85,6 +69,8 @@ export function dirtyChunks(prev: Snapshot, w: World): Set<number> {
     return out;
 }
 
+const FOOT = [AO[1], AO[1], 1, 1];
+
 const DIRS = [
     [1, 0],
     [-1, 0],
@@ -92,13 +78,16 @@ const DIRS = [
     [0, -1],
 ];
 
-class Buf {
+class Buf implements FaceSet {
     pos: number[] = [];
     nrm: number[] = [];
     col: number[] = [];
     private c = new THREE.Color();
-    /** A quad from corner o along edges u and v (counter-clockwise seen from the normal side). */
-    quad(o: number[], u: number[], v: number[], n: number[], hex: number, k: number) {
+    /**
+     * A quad from corner o along edges u and v (counter-clockwise seen from the normal side).
+     * ao: per-corner shade (o, o + u, o + u + v, o + v), split along the brighter diagonal.
+     */
+    quad(o: number[], u: number[], v: number[], n: number[], hex: number, k: number, ao = FLAT) {
         this.c.setHex(hex).multiplyScalar(k);
         const p = [
             o,
@@ -106,17 +95,14 @@ class Buf {
             [o[0] + u[0] + v[0], o[1] + u[1] + v[1], o[2] + u[2] + v[2]],
             [o[0] + v[0], o[1] + v[1], o[2] + v[2]],
         ];
-        for (const i of [0, 1, 2, 0, 2, 3]) {
+        for (const i of quadTriangles(ao)) {
             this.pos.push(p[i][0], p[i][1], p[i][2]);
             this.nrm.push(n[0], n[1], n[2]);
-            this.col.push(this.c.r, this.c.g, this.c.b);
+            this.col.push(this.c.r * ao[i], this.c.g * ao[i], this.c.b * ao[i]);
         }
     }
     geometry() {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-        g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nrm, 3));
-        g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+        const g = faceSetGeometry(this);
         g.computeBoundingSphere();
         return g;
     }
@@ -130,6 +116,10 @@ export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number) 
 }
 
 function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
+    // Micro-voxel size, rows per level, and the relief of a tuft or pebble (half a micro voxel).
+    const M = 1 / MICRO,
+        ROWS = Math.round(STEP * MICRO),
+        RELIEF = 0.5 * M;
     const i = idx(x, y);
     const h = w.h[i];
     const top = h * STEP;
@@ -138,6 +128,22 @@ function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
     const land = h > w.sea;
     const base = w.deco[i] === DECO_SWAMP ? p.swamp : topColor(p, h, w.sea);
     const cell = 0.92 + 0.1 * voxelHash(x, h, y);
+    // Corner shading where the top meets a higher neighbour's wall (render/voxel.ts AO).
+    const up = (dx: number, dy: number) => inside(x + dx, y + dy) && w.h[idx(x + dx, y + dy)] > h;
+    const W = up(-1, 0),
+        E = up(1, 0),
+        S = up(0, -1),
+        Nn = up(0, 1);
+    const shaded = W || E || S || Nn || up(-1, -1) || up(1, -1) || up(-1, 1) || up(1, 1);
+    /** The shade of a top corner at micro position (a, c) of the cell, 0..MICRO each. */
+    const occ = (a: number, c: number) => {
+        const ex = a === 0 ? -1 : a === MICRO ? 1 : 0,
+            ez = c === 0 ? -1 : c === MICRO ? 1 : 0;
+        const s1 = ex < 0 ? W : ex > 0 && E,
+            s2 = ez < 0 ? S : ez > 0 && Nn;
+        return AO[s1 && s2 ? 3 : +s1 + +s2 + +(!!ex && !!ez && up(ex, ez))];
+    };
+    const ao = [1, 1, 1, 1];
     // Top: MICRO × MICRO micro-voxel tiles; a few stand proud as tufts (lighter) or pebbles.
     for (let sy = 0; sy < MICRO; sy++)
         for (let sx = 0; sx < MICRO; sx++) {
@@ -155,6 +161,12 @@ function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
                 b.quad([ax, top, az + M], [0, RELIEF, 0], [0, 0, -M], [-1, 0, 0], hex, j * 0.85);
                 b.quad([ax + M, top, az + M], [0, RELIEF, 0], [-M, 0, 0], [0, 0, 1], hex, j * 0.75);
                 b.quad([ax, top, az], [0, RELIEF, 0], [M, 0, 0], [0, 0, -1], hex, j * 0.75);
+            } else if (shaded) {
+                ao[0] = occ(sx, sy);
+                ao[1] = occ(sx, sy + 1);
+                ao[2] = occ(sx + 1, sy + 1);
+                ao[3] = occ(sx + 1, sy);
+                b.quad([ax, top, az], [0, 0, M], [M, 0, 0], [0, 1, 0], base, j, ao);
             } else b.quad([ax, top, az], [0, 0, M], [M, 0, 0], [0, 1, 0], base, j);
         }
     // Sides: per exposed level, MICRO × ROWS micro-voxel tiles.
@@ -191,7 +203,9 @@ function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
                         [0, M, 0],
                         [dx, 0, dy],
                         rowHex,
-                        j
+                        j,
+                        // The foot of a wall standing on lower ground shades into the crease.
+                        row === 0 && l === nh && nh > -BASE ? FOOT : FLAT
                     );
                 }
             }

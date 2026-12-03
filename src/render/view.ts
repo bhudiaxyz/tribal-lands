@@ -56,16 +56,40 @@ import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
+import { createFalls, createWeather, type WeatherKind } from "../fx/weather";
 import { Effects } from "../fx/effects";
 import { SHAMAN, walkerModel, type Character } from "./characters";
-import { BV, faceGeometry, GLOW, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
-import { bannerGeo, buildingGeo, buildingModel, handGeo, totemGeo, WONDER_STAGES, wonderGeo } from "./buildings";
+import {
+    BV,
+    faceGeometry,
+    GLOW,
+    MICRO,
+    SOLID,
+    SWAY,
+    SWAY_GLOW,
+    SWAY_UNIFORMS,
+    voxelFaces,
+    voxelHash,
+    type Box,
+    type Geo,
+} from "./voxel";
+import {
+    bannerGeo,
+    buildingGeo,
+    buildingModel,
+    handGeo,
+    SMOKE_AT,
+    TORCH_AT,
+    torchGeo,
+    totemGeo,
+    WONDER_STAGES,
+    wonderGeo,
+} from "./buildings";
 import { foodGeos } from "./food";
 import { WorldFx } from "./fx";
 import { natureGeos } from "./nature";
 import {
     CHUNKS,
-    MICRO,
     cellX,
     cellZ,
     H0,
@@ -77,7 +101,7 @@ import {
     type Snapshot,
 } from "./terrain";
 import type { TierSettings } from "./tier";
-import { CLOUD, GLOW_GOLD, WHITE } from "../core/colors";
+import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, SNOW, WHITE } from "../core/colors";
 
 const FOV = 38;
 /** Camera tilt above the horizon (radians): the default, and the range the player can tilt through. */
@@ -98,6 +122,52 @@ const TINT_BRIGHT = 0.18,
     TINT_WARM = 0.2;
 /** Instances per building kind (level × tribe). */
 const BUILD_CAP = 220;
+/** Torches: at most this many (one per building). */
+const TORCH_CAP = 800;
+/** Wisps of smoke per second from each smoking building (SMOKE_AT). */
+const SMOKE_RATE = 0.45;
+/** Light intensities at noon. */
+const SUN_I = 2.4,
+    HEMI_I = 1.4;
+
+/**
+ * Day and night (game seconds): a day lasts DAY_S; a world starts DAWN_AT of the way through one
+ * (mid-morning). Daylight fades as the sun's height (sin of the day's angle) falls from DUSK_FROM
+ * to DUSK_TO, so nights are short and day dominates. At full night the sun keeps NIGHT_SUN of its
+ * strength, the sky NIGHT_HEMI / NIGHT_SKY, and unlit things (dust, rain, falls) NIGHT_LIT.
+ * Moonlight (MOON_I, from MOON_AT, opposite the sun, no shadows) rises from MOONRISE, as the sun
+ * gets low, to full at DUSK_TO, and the sky's ambient light cools with it.
+ */
+const DAY_S = 240,
+    DAWN_AT = 0.1,
+    DUSK_FROM = -0.3,
+    DUSK_TO = -0.72;
+const MOONRISE = -0.05,
+    MOON_I = 0.9,
+    MOON_AT: [number, number, number] = [24, 36, -12];
+const NIGHT_SUN = 0.06,
+    NIGHT_HEMI = 0.42,
+    NIGHT_SKY = 0.12,
+    NIGHT_LIT = 0.4;
+/** Moonlight, the night sky's tint, and the low sun's glow at dusk and dawn. */
+const MOON = 0x8494d0,
+    NIGHT_TINT = 0x22305a,
+    DUSK_TINT = 0xff9a5a;
+/** The sea's top above its level (levels): the water box and the falls off the edge. */
+const SEA_TOP = 0.62;
+
+/**
+ * Weather per biome: what falls, how often (it comes while a slow wave of period WEATHER_S is
+ * above `often`: -1 always .. 1 never) and how much it dims the sun.
+ */
+const WEATHER_S = 170;
+const WEATHER: Record<string, { kind: WeatherKind; often: number; overcast: number }> = {
+    meadow: { kind: "rain", often: 0.25, overcast: 0.4 },
+    dunes: { kind: "sand", often: 0.55, overcast: 0.15 },
+    frost: { kind: "snow", often: -0.1, overcast: 0.3 },
+    ember: { kind: "ash", often: -0.5, overcast: 0.15 },
+};
+const RAIN = 0x9ab4d0;
 const DECO_CAP = N * N;
 
 interface WalkerView {
@@ -128,8 +198,9 @@ export class View {
     readonly fx: WorldFx;
     private clouds: ReturnType<typeof createClouds>;
     private birds: ReturnType<typeof createBirds>;
-    private hemi = new THREE.HemisphereLight(WHITE, 0x404040, 1.4);
-    private sun = new THREE.DirectionalLight(WHITE, 2.4);
+    private hemi = new THREE.HemisphereLight(WHITE, 0x404040, HEMI_I);
+    private sun = new THREE.DirectionalLight(WHITE, SUN_I);
+    private moon = new THREE.DirectionalLight(MOON, 0);
     private terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     private world: World | null = null;
     private game: Game | null = null;
@@ -184,7 +255,22 @@ export class View {
     private v = new THREE.Vector3();
     private s = new THREE.Vector3(1, 1, 1);
     private ray = new THREE.Raycaster();
-    private wind = new THREE.Vector2(1, 0.3).normalize();
+    private wind = SWAY_UNIFORMS.uWind.value;
+    private weather: ReturnType<typeof createWeather>;
+    private falls: ReturnType<typeof createFalls>;
+    private fallsKey = "";
+    private torches: THREE.InstancedMesh[];
+    private torchFlame = GLOW.clone();
+    /** The world's own sky, fog, light and cloud colours, which the day cycle dims and tints. */
+    private sky = {
+        fog: new THREE.Color(),
+        sun: new THREE.Color(),
+        hemi: new THREE.Color(),
+        lit: new THREE.Color(),
+        shade: new THREE.Color(),
+    };
+    private c2 = new THREE.Color();
+    private v2 = new THREE.Vector3();
     private origin = new THREE.Vector3(0, 0.001, 0);
     // Camera state.
     private target = new THREE.Vector3();
@@ -217,7 +303,6 @@ export class View {
         });
         el.addEventListener("webglcontextrestored", () => (this.lost = false));
 
-        this.sun.position.set(-22, 40, 16);
         if (ts.shadowMap) {
             this.sun.castShadow = true;
             this.sun.shadow.mapSize.set(ts.shadowMap, ts.shadowMap);
@@ -230,12 +315,23 @@ export class View {
             this.sun.shadow.normalBias = 0.03;
             if (ts.softShadows) this.sun.shadow.radius = 2;
         }
-        this.scene.add(this.hemi, this.sun, this.sun.target, this.land);
+        this.moon.position.set(...MOON_AT);
+        this.scene.add(this.hemi, this.sun, this.sun.target, this.moon, this.land);
         this.scene.fog = new THREE.Fog(WHITE, 80, 190);
         this.effects = new Effects(this.scene, ts.particles);
         this.fx = new WorldFx(this.effects);
         this.clouds = createClouds(this.scene, ts.clouds, 7, 0.24, -30);
         this.birds = createBirds(this.scene, ts.birds, 3, 0.13);
+        this.weather = createWeather(this.scene, ts.weather);
+        this.falls = createFalls(this.scene, ts.falls);
+        if (REDUCED_MOTION) SWAY_UNIFORMS.uSway.value = 0;
+        const tg = torchGeo();
+        this.torches = [
+            new THREE.InstancedMesh(tg.solid, SOLID, TORCH_CAP),
+            new THREE.InstancedMesh(tg.glow!, this.torchFlame, TORCH_CAP),
+        ];
+        for (const m of this.torches) ((m.count = 0), (m.frustumCulled = false), this.scene.add(m));
+        this.torches[0].castShadow = true;
         this.waterTex = waterTexture(false);
         this.lavaTex = waterTexture(true);
 
@@ -487,15 +583,25 @@ export class View {
         this.fx.setWorld(w, p);
 
         this.scene.background = skyTexture(p.sky);
-        (this.scene.fog as THREE.Fog).color.setHex(p.sky[1]);
-        this.hemi.color.setHex(p.hemiSky);
+        this.sky.fog.setHex(p.sky[1]);
+        this.sky.hemi.setHex(p.hemiSky);
         this.hemi.groundColor.setHex(p.hemiGround);
-        this.sun.color.setHex(p.sun);
-        this.clouds.setColors(
-            new THREE.Color(w.biome === "ember" ? 0x8a5a5a : CLOUD),
-            new THREE.Color(w.biome === "ember" ? 0x3a1a20 : 0xb3a6c4),
-            0.9
-        );
+        this.sky.sun.setHex(p.sun);
+        this.sky.lit.setHex(w.biome === "ember" ? 0x8a5a5a : CLOUD);
+        this.sky.shade.setHex(w.biome === "ember" ? 0x3a1a20 : 0xb3a6c4);
+        const wx = WEATHER[w.biome];
+        if (wx.kind === "ash")
+            this.weather.set(
+                "ash",
+                new THREE.Color(GREYSTONE).multiplyScalar(0.7),
+                new THREE.Color(EMBER).multiplyScalar(2)
+            );
+        else
+            this.weather.set(
+                wx.kind,
+                new THREE.Color(wx.kind === "rain" ? RAIN : wx.kind === "snow" ? SNOW : p.sand).multiplyScalar(0.55)
+            );
+        this.fallsKey = "";
 
         this.chunks = [];
         for (let cy = 0; cy < CHUNKS; cy++)
@@ -538,11 +644,11 @@ export class View {
         // Food patches are their own models (render/food.ts), drawn with the decor.
         const all = [...nat.trees, ...nat.rocks, ...nat.flora, ...foodGeos(w.biome)];
         all.forEach((geo, k) => {
-            const ms = instanced(geo, DECO_CAP);
-            // Trees and undergrowth take a colour shift per instance (TINT_*).
+            // Trees and undergrowth sway in the wind and take a colour shift per instance (TINT_*).
             const rocksFrom = nat.trees.length,
                 floraFrom = rocksFrom + nat.rocks.length;
             const plant = k < rocksFrom || (k >= floraFrom && k < floraFrom + nat.flora.length);
+            const ms = plant ? instanced(geo, DECO_CAP, SWAY, SWAY_GLOW) : instanced(geo, DECO_CAP);
             if (plant)
                 ms[0].instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(DECO_CAP * 3).fill(1), 3);
             this.decoStart.push(this.deco.length);
@@ -587,6 +693,7 @@ export class View {
         this.seenVersion = w.version;
         this.layDecor();
         this.placeWater(0);
+        this.layFalls();
         const s = w.starts[PLAYER];
         this.focus(s % N, (s / N) | 0);
     }
@@ -637,7 +744,7 @@ export class View {
 
     private placeWater(t: number) {
         const w = this.world!;
-        const top = (w.sea + 0.62) * STEP + Math.sin(t * 1.3) * 0.015;
+        const top = (w.sea + SEA_TOP) * STEP + Math.sin(t * 1.3) * 0.015;
         this.water.scale.y = top;
         this.water.position.y = top / 2 + 0.01;
         // Drift in whole micro-voxel steps, so the grid never smears between texels.
@@ -658,6 +765,75 @@ export class View {
         this.snap = snapshot(w);
         this.seenVersion = w.version;
         this.layDecor();
+        this.layFalls();
+    }
+
+    /** Waterfalls (or lavafalls) wherever the sea reaches the island's edge; rebuilt only when that changes. */
+    private layFalls() {
+        const w = this.world!;
+        const edges: number[][] = [];
+        const top = (w.sea + SEA_TOP) * STEP;
+        for (let k = 0; k < N; k++)
+            for (const [x, y, nx, nz] of [
+                [k, 0, 0, -1],
+                [k, N - 1, 0, 1],
+                [0, k, -1, 0],
+                [N - 1, k, 1, 0],
+            ])
+                if (w.h[idx(x, y)] <= w.sea) edges.push([cellX(x), top, cellZ(y), nx, nz]);
+        const key = edges.map((e) => e.join()).join("|");
+        if (key === this.fallsKey) return;
+        this.fallsKey = key;
+        const p = this.pal;
+        this.falls.set(edges, new THREE.Color(p.sea).multiplyScalar(p.glowSea ? 1.6 : 1), !!p.glowSea);
+    }
+
+    /**
+     * Day and night, and the weather: light, sky and fog by the hour, dimmed under cloud; the
+     * torches' glow. Returns the light on unlit things (dust, drops, falls), 0..1.
+     */
+    private daylight(g: Game): number {
+        const a = (g.time / DAY_S + DAWN_AT) * Math.PI * 2;
+        const height = Math.sin(a);
+        const day = THREE.MathUtils.smoothstep(height, DUSK_TO, DUSK_FROM);
+        // The low sun's warm glow, strongest halfway through dusk (and dawn).
+        const dusk = Math.max(0, 1 - Math.abs(height - (DUSK_FROM + DUSK_TO) / 2) * 2.2) * 0.45;
+        const wx = WEATHER[g.world.biome];
+        const amount = clamp(((Math.sin((g.time / WEATHER_S) * Math.PI * 2) - wx.often) / (1 - wx.often)) * 1.6, 0, 1);
+        const sky = 1 - wx.overcast * amount;
+        const mix = (k: number, night: number) => night + (1 - night) * k;
+        // The sun along its arc (never grazing the land, so shadows stay short), warm as it sets,
+        // fading out; the moon rising opposite as the sun gets low.
+        const moon = 1 - THREE.MathUtils.smoothstep(height, DUSK_TO, MOONRISE);
+        this.sun.position.set(-Math.cos(a) * 30, Math.max(0.5, Math.abs(height)) * 40, 16);
+        this.sun.intensity = SUN_I * mix(day, NIGHT_SUN) * sky;
+        this.sun.color
+            .copy(this.sky.sun)
+            .lerp(this.c.setHex(MOON), (1 - day) * 0.5)
+            .lerp(this.c.setHex(DUSK_TINT), dusk);
+        this.moon.intensity = MOON_I * moon * (0.7 + 0.3 * sky);
+        this.hemi.intensity = HEMI_I * mix(day, NIGHT_HEMI) * (0.85 + 0.15 * sky);
+        this.hemi.color.copy(this.sky.hemi).lerp(this.c.setHex(NIGHT_TINT), moon * 0.6);
+        const bg = mix(day, NIGHT_SKY) * (0.8 + 0.2 * sky);
+        this.scene.backgroundIntensity = bg;
+        (this.scene.fog as THREE.Fog).color
+            .copy(this.sky.fog)
+            .lerp(this.c.setHex(NIGHT_TINT), (1 - day) * 0.5)
+            .lerp(this.c.setHex(DUSK_TINT), dusk * 0.4)
+            .multiplyScalar(bg);
+        this.clouds.setColors(
+            this.c.copy(this.sky.lit).multiplyScalar(bg),
+            this.c2.copy(this.sky.shade).multiplyScalar(bg),
+            0.9
+        );
+        const lit = mix(day, NIGHT_LIT) * (0.85 + 0.15 * sky);
+        this.weather.update(this.camT, this.target, amount, lit, this.wind);
+        // Torches light up as the day goes, and flicker.
+        const night = 1 - day;
+        const t = this.camT;
+        this.torchFlame.color.setScalar(night * (0.85 + 0.15 * Math.sin(t * 13) * Math.sin(t * 7.3)));
+        this.torches[1].visible = night > 0.02;
+        return lit;
     }
 
     // ---- Frame ---------------------------------------------------------------------------------
@@ -673,6 +849,7 @@ export class View {
         const counts = this.buildCounts;
         for (const k of counts.keys()) counts.set(k, 0);
         this.s.set(1, 1, 1);
+        let torches = 0;
         for (const b of g.buildings) {
             const model = buildingModel(b),
                 era = g.tribes[b.tribe].era;
@@ -690,6 +867,25 @@ export class View {
             this.q.setFromAxisAngle(this.v.set(0, 1, 0), Math.floor(voxelHash(b.x, 9, b.y) * 4) * (Math.PI / 2));
             this.m4.compose(this.v.set(cellX(b.x), w.h[b.i] * STEP, cellZ(b.y)), this.q, this.s);
             for (const m of ms) m.setMatrixAt(n, this.m4);
+            // A torch at the front corner, and smoke from the chimney, turned with the building.
+            const x0 = cellX(b.x),
+                y0 = w.h[b.i] * STEP,
+                z0 = cellZ(b.y);
+            if (torches < TORCH_CAP) {
+                this.v.set((TORCH_AT[0] - 6) * BV, 0, (TORCH_AT[1] - 6) * BV).applyQuaternion(this.q);
+                this.m4.setPosition(x0 + this.v.x, y0, z0 + this.v.z);
+                for (const m of this.torches) m.setMatrixAt(torches, this.m4);
+                torches++;
+            }
+            const smoke = SMOKE_AT[model];
+            if (smoke && Math.random() < dt * SMOKE_RATE) {
+                this.v.set((smoke[0] - 6) * BV, smoke[1] * BV, (smoke[2] - 6) * BV).applyQuaternion(this.q);
+                this.fx.chimney(this.v.add(this.v2.set(x0, y0, z0)));
+            }
+        }
+        for (const m of this.torches) {
+            m.count = torches;
+            m.instanceMatrix.needsUpdate = true;
         }
         for (const [k, ms] of this.buildings)
             for (const m of ms) {
@@ -760,6 +956,10 @@ export class View {
         this.syncOverlay(g);
 
         if (!attract) this.fx.ambient(g, dt);
+        const lit = this.daylight(g);
+        this.effects.light = lit;
+        this.falls.update(this.camT, lit);
+        SWAY_UNIFORMS.uTime.value = this.camT;
         this.effects.update(dt);
         this.clouds.update(dt, this.origin, this.wind);
         this.placeCamera(dt, attract);
@@ -888,11 +1088,11 @@ export class View {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
-function instanced(g: Geo, cap: number) {
+function instanced(g: Geo, cap: number, solid: THREE.Material = SOLID, glow: THREE.Material = GLOW) {
     const out: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = [
-        new THREE.InstancedMesh(g.solid, SOLID, cap),
+        new THREE.InstancedMesh(g.solid, solid, cap),
     ];
-    if (g.glow) out.push(new THREE.InstancedMesh(g.glow, GLOW, cap));
+    if (g.glow) out.push(new THREE.InstancedMesh(g.glow, glow, cap));
     out[0].castShadow = true;
     out[0].receiveShadow = true;
     for (const m of out) m.count = 0;

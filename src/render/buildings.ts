@@ -294,6 +294,35 @@ export function buildingGeo(model: BuildingModel, tribe: number, era = 0): Geo {
     return g;
 }
 
+/**
+ * Where smoke leaves a building (macro voxels, as the boxes): the smoke hole of a tent, yurt, hut
+ * or longhouse, the cottage's chimney, the armoury's forge. Others don't smoke.
+ */
+export const SMOKE_AT: Partial<Record<BuildingModel, [number, number, number]>> = {
+    L0: [6.5, 13, 6.5],
+    L1: [6, 10, 6],
+    L2: [9, 11, 3],
+    L3: [6, 8, 6],
+    yurt: [6, 7, 6],
+    armoury: [4, 11, 4],
+};
+
+/** Torch at a building's front corner (TORCH_AT, macro voxels), lit as night falls (view.ts). */
+export const TORCH_AT: [number, number] = [12.6, 11.4];
+let torch: Geo | null = null;
+/** A torch post: the post lit, the flame glowing (the view scales its glow by the night). */
+export function torchGeo(): Geo {
+    return (torch ??= geo(
+        [
+            [0, 0, 0, 1, 6, 1, DARKWOOD],
+            [0, 6, 0, 1, 1, 1, STEEL],
+            [0, 7, 0, 1, 2, 1, FLAME, 2.4],
+        ],
+        0.5,
+        0.5
+    ));
+}
+
 // ---- Totem ---------------------------------------------------------------------------------------
 
 /** The totem's sun disc by alignment mood: 0 neutral gold, 1 benevolent white-gold, 2 wrathful red. */

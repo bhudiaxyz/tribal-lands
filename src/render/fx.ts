@@ -13,6 +13,7 @@
  *   - play(kind, x, y, tint?): an event's effect: rubble (a settlement ruined or taken), build,
  *     harvest, volcano (blast, lava fountain, smoke), quake (a circle of dust and clods), flood,
  *     swamp, blessing (rising motes), drown, sink, hero, wonder.
+ *   - chimney(p): a wisp of smoke at a world point (the view, from settlements' chimneys).
  *   - terrain(prev, world): from the cells that changed since the last terrain snapshot: clods
  *     and dust where ground rose or fell (any power, either god), splinters where trees went,
  *     stone chips for boulders, bubbles in new swamp, harvest chips where crops were cleared,
@@ -122,6 +123,19 @@ const SMOKE: Spray = {
     glow: false,
     life: 2.2,
 };
+/** From chimneys and smoke holes: one wisp at a time, slow and thin. */
+const CHIMNEY: Spray = {
+    n: 1,
+    speed: 0.25,
+    up: 1,
+    gravity: -0.35,
+    drag: 0.8,
+    spread: 0.03,
+    size: 0.9,
+    vary: 0.2,
+    glow: false,
+    life: 2.6,
+};
 /** Over the quake's circle. */
 const QUAKE_DUST: Spray = {
     n: 1,
@@ -191,6 +205,7 @@ export class WorldFx {
     private pollenT = 0;
     private foodCells: number[] = [];
     private pollen = cols([0xe8f080, 0xfff4b0], 1.2);
+    private smoke = cols([0x8a847e, 0xa8a29a, 0x6a6460]);
 
     constructor(private effects: Effects) {}
 
@@ -281,6 +296,11 @@ export class WorldFx {
                 e.stream(p, cols([GOLD, GLOW_PALE], 1.5), { ...MOTES, spread: 1.6 }, 50, 3);
                 break;
         }
+    }
+
+    /** A wisp of smoke from a chimney (world point: view.ts knows the building's turn). */
+    chimney(p: THREE.Vector3) {
+        this.effects.burst(p, this.smoke, CHIMNEY);
     }
 
     /** The colour of the ground at a cell (its top by height). */

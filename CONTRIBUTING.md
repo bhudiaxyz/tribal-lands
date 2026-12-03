@@ -224,7 +224,7 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 
 | Object | Macro | Micro | Where |
 | --- | --- | --- | --- |
-| Terrain columns | 1 cell (a level is 0.5 tall) | 1/6 tiles (high tier) or 1/4, plus a few tufts and pebbles | `render/terrain.ts` (`MICRO`) |
+| Terrain columns | 1 cell (a level is 0.5 tall) | 1/6 tiles (high tier) or 1/4, plus a few tufts and pebbles | `render/terrain.ts` (`MICRO` in `render/voxel.ts`) |
 | Water and lava | 1 cell shade | 1/6 or 1/4 texels, drifting in whole texels | `render/view.ts` (`waterTexture`) |
 | Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/48 (`SUB` = 4, high tier), 1/36 (`SUB` = 3) | `render/voxel.ts` |
 | Overlay tiles | 11/12 cell | 1/48 or 1/36 | `render/view.ts` (`overlayMesh`) |

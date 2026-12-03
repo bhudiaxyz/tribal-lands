@@ -58,7 +58,7 @@ import {
     PLAYER,
 } from "./core/rules";
 import { Game } from "./core/game";
-import { TRIBES } from "./core/palette";
+import { shadeHex, TRIBES } from "./core/palette";
 import { CHALLENGES, dailyN, difficulty, MODES, STAR_LOSSES, todaySeed } from "./core/difficulty";
 import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode } from "./core/save";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
@@ -67,10 +67,9 @@ import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupIn
 import { KINDS } from "./render/characters";
 import { animatePreviews } from "./render/preview";
 import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
-import { setTerrainDetail } from "./render/terrain";
 import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
-import { setVoxelDetail } from "./render/voxel";
+import { setTerrainDetail, setVoxelDetail, voxelHash } from "./render/voxel";
 import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from "./ui/hud";
 import { noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
@@ -163,9 +162,26 @@ function drawEmblem() {
         [1, 1, 2, 2, 1],
         [0, 1, 1, 1, 0],
     ];
-    const TOP = ["#3a8ad8", "#e8d590", "#62b440", "#8c8478"],
-        LEFT = ["#2a6ab0", "#b8a060", "#3f8a32", "#6a625c"],
-        RIGHT = ["#1f5590", "#9a8450", "#2f6a28", "#554e48"];
+    const TOP = [0x3a8ad8, 0xe8d590, 0x62b440, 0x8c8478],
+        LEFT = [0x2a6ab0, 0xb8a060, 0x3f8a32, 0x6a625c],
+        RIGHT = [0x1f5590, 0x9a8450, 0x2f6a28, 0x554e48];
+    /** Micro voxels per cube edge: each face is TILES × TILES micro tiles, each its own shade, as in the game. */
+    const TILES = 3;
+    const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+    // One face: its base colour, then the micro tiles over it, spanned by edges e1, e2 from corner o.
+    const face = (c: number, o: [number, number], e1: [number, number], e2: [number, number], seed: number) => {
+        const [ax, ay] = [e1[0] / TILES, e1[1] / TILES],
+            [bx, by] = [e2[0] / TILES, e2[1] / TILES];
+        let f = `<path fill="${hex(c)}" d="M${o[0]} ${o[1]}l${e1[0]} ${e1[1]}l${e2[0]} ${e2[1]}l${-e1[0]} ${-e1[1]}z"/>`;
+        for (let i = 0; i < TILES; i++)
+            for (let j = 0; j < TILES; j++) {
+                const k = 0.9 + 0.18 * voxelHash(seed, i, j);
+                const x = +(o[0] + i * ax + j * bx).toFixed(2),
+                    y = +(o[1] + i * ay + j * by).toFixed(2);
+                f += `<path fill="${hex(shadeHex(c, k))}" d="M${x} ${y}l${+ax.toFixed(2)} ${+ay.toFixed(2)}l${+bx.toFixed(2)} ${+by.toFixed(2)}l${+(-ax).toFixed(2)} ${+(-ay).toFixed(2)}z"/>`;
+            }
+        return f;
+    };
     // Cube half-width, half-height of a top face, and side depth (SVG units); the island's origin.
     const W = 14,
         S = W / 2,
@@ -186,9 +202,9 @@ function drawEmblem() {
         const delay = (gx + gy) * 0.07 + gz * 0.22;
         out +=
             `<g class="${gz === 0 ? "w" : "c"}" style="animation-delay:${delay.toFixed(2)}s">` +
-            `<path fill="${TOP[k]}" d="M${x} ${y - S}l${W} ${S}l-${W} ${S}l-${W}-${S}z"/>` +
-            `<path fill="${LEFT[k]}" d="M${x - W} ${y}l${W} ${S}v${D}l-${W}-${S}z"/>` +
-            `<path fill="${RIGHT[k]}" d="M${x + W} ${y}l-${W} ${S}v${D}l${W}-${S}z"/>` +
+            face(TOP[k], [x, y - S], [W, S], [-W, S], gx * 97 + gy * 31 + gz * 7) +
+            face(LEFT[k], [x - W, y], [W, S], [0, D], gx * 89 + gy * 37 + gz * 11 + 1) +
+            face(RIGHT[k], [x + W, y], [-W, S], [0, D], gx * 83 + gy * 41 + gz * 13 + 2) +
             "</g>";
     }
     // Summit: the totem pole and the tribe's banner, then the beam of light from the sun.

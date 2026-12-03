@@ -10,6 +10,7 @@
  * Operations
  *   - new Effects(scene, max): allocates the pool: one InstancedMesh of unit cubes. max is the
  *     tier's particle budget; every spray's count scales with it (render/tier.ts particles).
+ *   - light: daylight on the unlit chips (render/view.ts day cycle).
  *   - burst(p, colours, spray, n?): chips at a world point, each a colour picked from `colours`.
  *     A Spray describes the motion (speed, upward share, gravity, drag, spawn radius, life, size)
  *     and the look: glowing sparks dim and bloom as they die, dust / rubble / water keep their
@@ -86,6 +87,8 @@ export class Effects {
     private streams: Stream[] = [];
     private n = 0;
     private max: number;
+    /** Daylight on unlit dust, rubble and smoke, 0..1 (the view lowers it at night); sparks keep glowing. */
+    light = 1;
     /** Count scale for this tier's budget. */
     private k: number;
     private m4 = new THREE.Matrix4();
@@ -198,7 +201,7 @@ export class Effects {
                 this.s.setScalar(CHIP * this.size[w] * (glow ? 0.4 + 0.6 * f : f))
             );
             this.mesh.setMatrixAt(w, this.m4);
-            const d = glow ? f : 1;
+            const d = glow ? f : this.light;
             this.mesh.setColorAt(w, this.c.setRGB(this.base[j] * d, this.base[j + 1] * d, this.base[j + 2] * d));
             w++;
         }

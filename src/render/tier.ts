@@ -53,13 +53,16 @@ export interface TierSettings {
     particles: number;
     /** Micro voxels per macro voxel on models (render/voxel.ts SUB): 1 = macro voxels only. */
     sub: number;
-    /** Micro-voxel tiles per cell edge on the terrain and water (render/terrain.ts MICRO, ≥ 2). */
+    /** Micro-voxel tiles per cell edge on the terrain and water (render/voxel.ts MICRO, ≥ 2). */
     micro: number;
     /** Share of undergrowth drawn, 0..1 (trees and stones always are). */
     flora: number;
     /** Drifting voxel clouds, and birds per flock (0 = none). */
     clouds: number;
     birds: number;
+    /** Rain, snow, ash or sand drops (fx/weather.ts; 0 = no weather), and waterfall drops per edge cell. */
+    weather: number;
+    falls: number;
 }
 
 const MP = 1e6;
@@ -78,6 +81,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         flora: 1,
         clouds: 30,
         birds: 9,
+        weather: 7000,
+        falls: 28,
     },
     "mobile-high": {
         dprCap: 2,
@@ -93,6 +98,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         flora: 1,
         clouds: 20,
         birds: 7,
+        weather: 3500,
+        falls: 18,
     },
     mid: {
         dprCap: 1.5,
@@ -108,6 +115,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         flora: 1,
         clouds: 16,
         birds: 6,
+        weather: 3000,
+        falls: 16,
     },
     low: {
         dprCap: 1,
@@ -123,6 +132,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         flora: 0.8,
         clouds: 10,
         birds: 5,
+        weather: 1500,
+        falls: 10,
     },
     "very-low": {
         dprCap: 1,
@@ -138,6 +149,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         flora: 0.5,
         clouds: 6,
         birds: 0,
+        weather: 0,
+        falls: 6,
     },
 };
 
