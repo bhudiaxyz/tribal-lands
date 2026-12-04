@@ -227,10 +227,17 @@ export const SWAY_UNIFORMS = {
     uTime: { value: 0 },
     uSway: { value: 0.022 },
     uWind: { value: new THREE.Vector2(1, 0.3).normalize() },
+    /** Seasons: a tint on swaying plants (render/view.ts sets it per frame; white = none). */
+    uSeason: { value: new THREE.Color(1, 1, 1) },
 };
-function swaying<M extends THREE.Material>(m: M): M {
+function swaying<M extends THREE.Material>(m: M, season = false): M {
     m.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, SWAY_UNIFORMS);
+        // The season tints lit plants only; glowing parts keep their colour.
+        if (season)
+            sh.fragmentShader = sh.fragmentShader
+                .replace("#include <common>", "#include <common>\nuniform vec3 uSeason;")
+                .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= uSeason;");
         sh.vertexShader = sh.vertexShader
             .replace(
                 "#include <common>",
@@ -253,7 +260,7 @@ function swaying<M extends THREE.Material>(m: M): M {
     };
     return m;
 }
-export const SWAY = swaying(SOLID.clone());
+export const SWAY = swaying(SOLID.clone(), true);
 export const SWAY_GLOW = swaying(GLOW.clone());
 
 /** Lit + glow meshes for a set of boxes, at voxel size `scale`, shifted by `offset` voxels. */

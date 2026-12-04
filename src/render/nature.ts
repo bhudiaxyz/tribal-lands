@@ -643,3 +643,58 @@ export interface NatureNames {
     flora: string[];
     rocks: string[];
 }
+
+// ---- Wildlife ------------------------------------------------------------------------------------
+
+/** Each land's animal: scenery only (render/view.ts wanders a few over the land). */
+export const WILDLIFE: Record<Biome, { name: string; blurb: string }> = {
+    meadow: { name: "Red deer", blurb: "They graze the meadows and bound off when the land moves." },
+    dunes: { name: "Sand hare", blurb: "Long-eared and quick, at home among the dunes." },
+    frost: { name: "Snow hare", blurb: "White as the steppe, and hard to spot in winter." },
+    ember: { name: "Ember beetle", blurb: "It feeds on the heat of the ash and glows for it." },
+};
+
+const wildCache = new Map<Biome, Geo>();
+/** The land's animal, side-on along +x: body, legs, head, and a tail or ears by kind. */
+export function wildlifeGeo(biome: Biome): Geo {
+    let g = wildCache.get(biome);
+    if (g) return g;
+    const boxes: Box[] =
+        biome === "ember"
+            ? [
+                  [0, 0, 0, 1, 1, 1, CHAR],
+                  [3, 0, 0, 1, 1, 1, CHAR],
+                  [0, 0, 2, 1, 1, 1, CHAR],
+                  [3, 0, 2, 1, 1, 1, CHAR],
+                  [0, 1, 0, 4, 1, 3, shade(CHAR, 1.3)],
+                  [1, 2, 1, 2, 1, 1, EMBER, 1.6],
+                  [4, 1, 1, 1, 1, 1, FLAME, 1.4],
+              ]
+            : biome === "meadow"
+              ? [
+                    [0, 0, 0, 1, 3, 1, UMBER],
+                    [4, 0, 0, 1, 3, 1, UMBER],
+                    [0, 0, 2, 1, 3, 1, UMBER],
+                    [4, 0, 2, 1, 3, 1, UMBER],
+                    [0, 3, 0, 5, 2, 3, BARK],
+                    [5, 4, 1, 1, 3, 1, BARK],
+                    [5, 6, 0, 2, 2, 3, shade(BARK, 1.05)],
+                    [5, 8, 0, 1, 2, 1, WOOD],
+                    [5, 8, 2, 1, 2, 1, WOOD],
+                    [-1, 4, 1, 1, 1, 1, WHITE],
+                ]
+              : [
+                    [0, 0, 0, 1, 1, 1, biome === "frost" ? WHITE : SANDSTONE],
+                    [3, 0, 0, 1, 1, 1, biome === "frost" ? WHITE : SANDSTONE],
+                    [0, 0, 2, 1, 1, 1, biome === "frost" ? WHITE : SANDSTONE],
+                    [3, 0, 2, 1, 1, 1, biome === "frost" ? WHITE : SANDSTONE],
+                    [0, 1, 0, 4, 2, 3, biome === "frost" ? SNOW : SANDSTONE],
+                    [3, 3, 0, 2, 2, 3, biome === "frost" ? SNOW : shade(SANDSTONE, 1.05)],
+                    [3, 5, 0, 1, 3, 1, biome === "frost" ? WHITE : shade(SANDSTONE, 0.9)],
+                    [3, 5, 2, 1, 3, 1, biome === "frost" ? WHITE : shade(SANDSTONE, 0.9)],
+                    [-1, 2, 1, 1, 1, 1, WHITE],
+                ];
+    g = geo(boxes, 2.5, 1.5);
+    wildCache.set(biome, g);
+    return g;
+}

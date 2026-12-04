@@ -256,8 +256,46 @@ function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
     }
 }
 
+/** The island's underside hangs UNDER_D levels deep at its middle, tapering to nothing at the rim. */
+const UNDER_D = 10;
+/**
+ * The underside: a column of rock under every cell, deepest in the middle and ragged (a hash per
+ * cell), so the island reads as a lump of earth torn from the ground. Darker the deeper it hangs.
+ */
 export function undersideGeometry(p: BiomePalette) {
     const b = new Buf();
-    b.quad([-H0, -BASE * STEP, -H0], [N, 0, 0], [0, 0, N], [0, -1, 0], shade(p.stone, 0.5), 1);
+    const top = -BASE * STEP;
+    const depth = new Float32Array(N * N);
+    for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+            const r = Math.hypot(x + 0.5 - N / 2, y + 0.5 - N / 2) / (N / 2);
+            // Flat-topped profile: deep almost to the rim, so it shows below the edges at a low tilt.
+            const k = Math.max(0, 1 - r ** 4);
+            depth[x + y * N] = Math.round(UNDER_D * k * (0.55 + 0.45 * voxelHash(x, y, 41))) * STEP;
+        }
+    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= N || y >= N ? 0 : depth[x + y * N]);
+    for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+            const d = depth[x + y * N],
+                X = x - H0,
+                Z = y - H0,
+                bot = top - d;
+            b.quad(
+                [X, bot, Z],
+                [1, 0, 0],
+                [0, 0, 1],
+                [0, -1, 0],
+                shade(p.stone, 0.5),
+                0.75 - 0.35 * (d / (UNDER_D * STEP))
+            );
+            // Sides only where the neighbour hangs shorter; quad's u × v is the face normal.
+            const side = (nd: number, o: number[], v: number[], n: number[]) => {
+                if (nd < d) b.quad(o, [0, d - nd, 0], v, n, shade(p.stone, 0.5), 0.6);
+            };
+            side(at(x, y - 1), [X, bot, Z], [1, 0, 0], [0, 0, -1]);
+            side(at(x, y + 1), [X + 1, bot, Z + 1], [-1, 0, 0], [0, 0, 1]);
+            side(at(x - 1, y), [X, bot, Z + 1], [0, 0, -1], [-1, 0, 0]);
+            side(at(x + 1, y), [X + 1, bot, Z], [0, 0, 1], [1, 0, 0]);
+        }
     return b.geometry();
 }

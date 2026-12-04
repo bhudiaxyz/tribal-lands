@@ -7,6 +7,7 @@
  *   the flow; this module only renders and reports choices. Follows mayhem-miner's menu module.
  *
  * Operations
+ *   - clock(s): seconds as m:ss.
  *   - renderMainMenu(items) / renderButtons(host, actions): plain buttons; first enabled takes focus.
  *   - showSheet / closeSheet / sheetOpen: the modal sheet; Esc / gamepad B = onBack.
  *   - menuNav(dx, dy) / menuSelect() / menuBack(): arrows and pad move focus spatially.
@@ -44,7 +45,7 @@ import {
 import { FOOD_NAMES } from "../render/food";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
 import { KINDS } from "../render/characters";
-import { NATURE_NAMES } from "../render/nature";
+import { NATURE_NAMES, WILDLIFE } from "../render/nature";
 import { ICONS, pixelIcon } from "./hud";
 
 export interface MenuItem {
@@ -66,6 +67,8 @@ let onSheetBack: (() => void) | null = null;
 let introTimer = 0;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+/** Seconds as m:ss. */
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const esc = (s: string) =>
     s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -314,6 +317,7 @@ const NATURE: Slide[] = BIOMES.flatMap((b) => {
             meta: `stone · ${where}`,
             blurb: "Stone blocks building. Earthquakes and volcanoes leave more; reshape the land to clear it.",
         },
+        { id: `a:${b}`, name: WILDLIFE[b].name, meta: `wildlife · ${where}`, blurb: WILDLIFE[b].blurb },
     ];
 });
 const PEOPLE: Slide[] = [

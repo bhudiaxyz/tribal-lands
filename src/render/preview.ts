@@ -8,7 +8,7 @@
  * Operations
  *   - animatePreviews(root): animates every canvas[data-preview] under root with ONE small
  *     WebGL renderer. Ids: "w0".."w6" walker kinds, "shaman", "b:<model>" buildings
- *     (render/buildings.ts BUILDING_MODELS), "totem", "wonder", "banner", "site",
+ *     (render/buildings.ts BUILDING_MODELS), "totem", "wonder", "banner", "site", "a:<biome>" (wildlife),
  *     "n:<biome>:<trees|flora|rocks>:<i>" nature, "f:<biome>:<i>" food.
  *     Each frame reads the canvas's current data-preview (a carousel just changes the attribute), poses / turns the model (walkers cycle walk, fight, idle and cheer every
  *     2.5 s; the shaman dances), renders, and copies the image into the canvas.
@@ -29,7 +29,7 @@ import { GLOW, SOLID, type Geo } from "./voxel";
 import type { Biome } from "../core/world";
 import { bannerGeo, buildingGeo, siteGeo, totemGeo, WONDER_STAGES, wonderGeo, type BuildingModel } from "./buildings";
 import { foodGeos } from "./food";
-import { natureGeos, type NatureGeos } from "./nature";
+import { natureGeos, wildlifeGeo, type NatureGeos } from "./nature";
 import { WHITE } from "../core/colors";
 
 const SIZE = 192;
@@ -49,6 +49,7 @@ function make(id: string): { c: Character; scale: number; mode: Mode } {
         return { c: still(buildingGeo(id.slice(2) as BuildingModel, 0)), scale: 1.9, mode: "idle" };
     if (id === "totem") return { c: still(totemGeo(0)), scale: 1.2, mode: "idle" };
     if (id === "wonder") return { c: still(wonderGeo(0, WONDER_STAGES - 1)), scale: 0.55, mode: "idle" };
+    if (id.startsWith("a:")) return { c: still(wildlifeGeo(id.slice(2) as Biome)), scale: 3.4, mode: "idle" };
     if (id === "site") return { c: still(siteGeo(0)), scale: 1.2, mode: "idle" };
     if (id === "banner") return { c: still(bannerGeo(0)), scale: 1.3, mode: "idle" };
     if (id.startsWith("f:")) {

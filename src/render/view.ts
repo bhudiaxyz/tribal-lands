@@ -95,6 +95,7 @@ import {
     SMOKE_AT,
     TORCH_AT,
     torchGeo,
+    scaffoldGeo,
     siteGeo,
     totemGeo,
     WONDER_STAGES,
@@ -102,7 +103,7 @@ import {
 } from "./buildings";
 import { foodGeos } from "./food";
 import { WorldFx } from "./fx";
-import { natureGeos } from "./nature";
+import { natureGeos, wildlifeGeo } from "./nature";
 import {
     CHUNKS,
     cellX,
@@ -214,6 +215,10 @@ export class View {
     private clouds: ReturnType<typeof createClouds>;
     private birds: ReturnType<typeof createBirds>;
     private hemi = new THREE.HemisphereLight(WHITE, 0x404040, HEMI_I);
+    /** Lava light: a warm glow from below on ember worlds, flickering, strongest at night. */
+    private lavaLight = new THREE.HemisphereLight(0x000000, EMBER, 0);
+    private lavaOn = false;
+    private seasons = false;
     private sun = new THREE.DirectionalLight(WHITE, SUN_I);
     private moon = new THREE.DirectionalLight(MOON, 0);
     private terrainMat = terrainMaterial();
@@ -257,6 +262,12 @@ export class View {
     /** Sea ice on a frozen shore (Game.ice), rebuilt when it freezes or melts. */
     private ice!: THREE.InstancedMesh;
     private iceVersion = -1;
+    /** Wildlife (render/nature.ts WILDLIFE): a few animals wandering the land, scenery only. */
+    private wild: THREE.InstancedMesh[] = [];
+    private animals: { x: number; y: number; tx: number; ty: number; wait: number; yaw: number; hop: number }[] = [];
+    /** Scaffolding round settlements that just grew a level (scaffold()): cell and seconds left. */
+    private scaffolds = new THREE.InstancedMesh(scaffoldGeo().solid, SOLID, SCAFFOLD_CAP);
+    private building: { i: number; t: number }[] = [];
     /** Fog of war: a bank of cloud over every cell the player hasn't explored (Game.explored). */
     private fog!: THREE.InstancedMesh;
     private fogVersion = -1;
@@ -339,7 +350,10 @@ export class View {
             if (ts.softShadows) this.sun.shadow.radius = 2;
         }
         this.moon.position.set(...MOON_AT);
-        this.scene.add(this.hemi, this.sun, this.sun.target, this.moon, this.land);
+        this.scaffolds.count = 0;
+        this.scaffolds.castShadow = true;
+        this.scaffolds.frustumCulled = false;
+        this.scene.add(this.hemi, this.lavaLight, this.sun, this.sun.target, this.moon, this.land);
         this.scene.fog = new THREE.Fog(WHITE, 80, 190);
         this.effects = new Effects(this.scene, ts.particles);
         this.fx = new WorldFx(this.effects);
@@ -628,6 +642,10 @@ export class View {
         this.hemi.groundColor.setHex(p.hemiGround);
         this.sky.sun.setHex(p.sun);
         this.diorama?.uniforms.uGrade.value.set(...GRADE[w.biome]);
+        this.lavaOn = w.biome === "ember";
+        this.lavaLight.intensity = 0;
+        this.seasons = w.biome === "meadow";
+        SWAY_UNIFORMS.uSeason.value.setRGB(1, 1, 1);
         this.sky.lit.setHex(w.biome === "ember" ? 0x8a5a5a : CLOUD);
         this.sky.shade.setHex(w.biome === "ember" ? 0x3a1a20 : 0xb3a6c4);
         const wx = WEATHER[w.biome];
@@ -730,6 +748,19 @@ export class View {
         this.fog.count = 0;
         this.fog.renderOrder = 3;
         this.land.add(this.fog);
+        this.land.add(this.scaffolds);
+        this.building = [];
+        const wg = wildlifeGeo(w.biome);
+        this.wild = [new THREE.InstancedMesh(wg.solid, SOLID, WILD_N)];
+        if (wg.glow) this.wild.push(new THREE.InstancedMesh(wg.glow, GLOW, WILD_N));
+        for (const m of this.wild) ((m.castShadow = true), (m.frustumCulled = false), this.land.add(m));
+        this.animals = [];
+        for (let k = 0; k < WILD_N * 8 && this.animals.length < WILD_N; k++) {
+            const x = 1 + Math.random() * (N - 2),
+                y = 1 + Math.random() * (N - 2);
+            if (w.h[Math.floor(x) + Math.floor(y) * N] > w.sea)
+                this.animals.push({ x, y, tx: x, ty: y, wait: Math.random() * 4, yaw: Math.random() * 6.3, hop: 0 });
+        }
         this.fogVersion = -1;
 
         // Holy sites: one mesh pair each, its geometry swapped when the holder changes.
@@ -985,6 +1016,9 @@ export class View {
             wo.group.position.set(cellX(tr.wonder.x), w.h[tr.wonder.i] * STEP, cellZ(tr.wonder.y));
         });
 
+        this.syncScaffolds(g, dt);
+        this.syncWildlife(g, dt);
+
         // Holy sites: on their cell, the altar in the holder's colour.
         w.sites.forEach((s, k) => {
             const site = this.sites[k];
@@ -1043,6 +1077,13 @@ export class View {
 
         if (!attract) this.fx.ambient(g, dt);
         const lit = this.daylight(g);
+        if (this.lavaOn) {
+            const flicker = REDUCED_MOTION
+                ? 1
+                : 0.85 + 0.1 * Math.sin(this.camT * 1.3) + 0.05 * Math.sin(this.camT * 4.1);
+            this.lavaLight.intensity = LAVA_I * flicker * (1.6 - 0.6 * lit);
+        }
+        if (this.seasons) seasonTint(g.time, SWAY_UNIFORMS.uSeason.value);
         this.effects.light = lit;
         this.falls.update(this.camT, lit);
         SWAY_UNIFORMS.uTime.value = TERRAIN_NOW.value = this.camT;
@@ -1116,6 +1157,66 @@ export class View {
         this.fog.count = n;
         this.fog.instanceMatrix.needsUpdate = true;
         alpha.needsUpdate = true;
+    }
+
+    /** Animals graze, then trot to a nearby land cell; they sit on the ground and hop as they go. */
+    private syncWildlife(g: Game, dt: number) {
+        const w = g.world;
+        const land = (x: number, y: number) =>
+            x >= 1 && y >= 1 && x < N - 1 && y < N - 1 && w.h[Math.floor(x) + Math.floor(y) * N] > w.sea;
+        this.animals.forEach((a, n) => {
+            const dx = a.tx - a.x,
+                dy = a.ty - a.y,
+                d = Math.hypot(dx, dy);
+            if (d < 0.05) {
+                a.hop = 0;
+                if ((a.wait -= dt) < 0) {
+                    const tx = a.x + (Math.random() - 0.5) * WILD_ROAM * 2,
+                        ty = a.y + (Math.random() - 0.5) * WILD_ROAM * 2;
+                    if (land(tx, ty)) ((a.tx = tx), (a.ty = ty), (a.wait = 2 + Math.random() * 6));
+                }
+            } else {
+                const step = Math.min(d, WILD_SPEED * dt);
+                if (!land(a.x + (dx / d) * step, a.y + (dy / d) * step)) ((a.tx = a.x), (a.ty = a.y));
+                else ((a.x += (dx / d) * step), (a.y += (dy / d) * step));
+                a.yaw = Math.atan2(-dy, dx);
+                a.hop += dt * 9;
+            }
+            const i = Math.floor(a.x) + Math.floor(a.y) * N;
+            const lift = REDUCED_MOTION ? 0 : Math.abs(Math.sin(a.hop)) * 0.08;
+            this.q.setFromAxisAngle(UP, a.yaw);
+            this.s.setScalar(1);
+            this.m4.compose(
+                this.v.set(cellX(a.x - 0.5), Math.max(w.h[i], w.sea) * STEP + lift, cellZ(a.y - 0.5)),
+                this.q,
+                this.s
+            );
+            for (const m of this.wild) m.setMatrixAt(n, this.m4);
+        });
+        for (const m of this.wild) ((m.count = this.animals.length), (m.instanceMatrix.needsUpdate = true));
+    }
+
+    /** A settlement grew a level: scaffolding goes up round it for a moment. */
+    scaffold(x: number, y: number) {
+        const i = Math.floor(x) + Math.floor(y) * N;
+        const s = this.building.find((b) => b.i === i);
+        if (s) s.t = SCAFFOLD_S;
+        else if (this.building.length < SCAFFOLD_CAP) this.building.push({ i, t: SCAFFOLD_S });
+    }
+
+    private syncScaffolds(g: Game, dt: number) {
+        if (!this.building.length && !this.scaffolds.count) return;
+        this.building = this.building.filter((b) => (b.t -= dt) > 0);
+        this.q.identity();
+        this.building.forEach((b, n) => {
+            // Rises fast, stands, sinks away at the end.
+            const k = Math.min(1, (SCAFFOLD_S - b.t) / 0.25, b.t / 0.5);
+            this.s.set(1, Math.max(0.01, k), 1);
+            this.v.set(cellX(b.i % N), g.world.h[b.i] * STEP, cellZ((b.i / N) | 0));
+            this.scaffolds.setMatrixAt(n, this.m4.compose(this.v, this.q, this.s));
+        });
+        this.scaffolds.count = this.building.length;
+        this.scaffolds.instanceMatrix.needsUpdate = true;
     }
 
     private syncIce(g: Game) {
@@ -1424,6 +1525,33 @@ function blobGeometry() {
 
 /** Geometry for a mesh with nothing to draw (a model without glowing parts). */
 const EMPTY = new THREE.BufferGeometry();
+
+const UP = new THREE.Vector3(0, 1, 0);
+/** Wildlife: animals per world, cells they roam per trot, and their speed (cells a second). */
+const WILD_N = 8,
+    WILD_ROAM = 3,
+    WILD_SPEED = 1.1;
+/** Scaffolding: seconds it stands round a settlement that grew, and how many at once. */
+const SCAFFOLD_S = 3,
+    SCAFFOLD_CAP = 24;
+/** Lava light's strength from below (ember worlds), before the flicker and the night boost. */
+const LAVA_I = 0.55;
+/** A year: four seasons over SEASON_DAYS days (meadows only), as tints on swaying plants. */
+const SEASON_DAYS = 4;
+const SEASON_TINTS: [number, number, number][] = [
+    [1, 1, 1], // spring
+    [1.04, 1, 0.82], // summer: drier
+    [1.3, 0.82, 0.5], // autumn: russet
+    [0.92, 0.96, 1.04], // winter: frosted
+];
+function seasonTint(time: number, out: THREE.Color) {
+    const y = ((time / (DAY_S * SEASON_DAYS)) % 1) * SEASON_TINTS.length;
+    const a = SEASON_TINTS[Math.floor(y)],
+        b = SEASON_TINTS[(Math.floor(y) + 1) % SEASON_TINTS.length];
+    // Each season holds, then turns quickly into the next.
+    const t = THREE.MathUtils.smoothstep(y % 1, 0.75, 1);
+    out.setRGB(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+}
 
 /** Fog banks: a cell-wide macro-voxel column FOG_H voxels tall, scaled FOG_LOW .. FOG_LOW + FOG_VARY per cell. */
 const FOG_H = 16,

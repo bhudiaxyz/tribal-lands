@@ -390,6 +390,39 @@ export function siteGeo(owner: number): Geo {
     return g;
 }
 
+// ---- Scaffolding ---------------------------------------------------------------------------------
+
+let scaffoldCache: Geo | null = null;
+/** Scaffolding round a settlement that has just grown a level: corner poles, plank rings, braces. */
+export function scaffoldGeo(): Geo {
+    if (scaffoldCache) return scaffoldCache;
+    const W = 14,
+        boxes: Box[] = [];
+    for (const [x, z] of [
+        [0, 0],
+        [W - 1, 0],
+        [0, W - 1],
+        [W - 1, W - 1],
+    ])
+        boxes.push([x, 0, z, 1, 16, 1, DARKWOOD]);
+    for (const y of [5, 10, 15]) {
+        const c = shade(WOOD, 0.92 + 0.03 * (y / 5));
+        boxes.push(
+            [1, y, 0, W - 2, 1, 1, c],
+            [1, y, W - 1, W - 2, 1, 1, c],
+            [0, y, 1, 1, 1, W - 2, c],
+            [W - 1, y, 1, 1, 1, W - 2, c]
+        );
+    }
+    // A brace up each front face, in steps (voxels don't run diagonally).
+    for (let k = 0; k < 5; k++)
+        boxes.push(
+            [2 + k * 2, 1 + k * 2, 0, 2, 1, 1, shade(WOOD, 0.8)],
+            [2 + k * 2, 1 + k * 2, W - 1, 2, 1, 1, shade(WOOD, 0.8)]
+        );
+    return (scaffoldCache = geo(boxes, W / 2, W / 2));
+}
+
 // ---- War banner ----------------------------------------------------------------------------------
 
 const bannerCache = new Map<number, Geo>();

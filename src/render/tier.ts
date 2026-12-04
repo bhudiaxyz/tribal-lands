@@ -8,9 +8,9 @@
  *     high         desktop discrete GPU / Apple Silicon: DPR 2, 4x MSAA, bloom, soft shadows,
  *                  finest terrain (models SUB 2 on every tier above very-low), uncapped frame rate
  *     mobile-high  flagship phone / tablet, any WebGL2 iPad / iPhone: DPR 2 (≤ 3.7 MP), 2x MSAA,
- *                  bloom, soft shadows, full detail, 60 fps cap
+ *                  bloom, soft shadows, terrain 4 per cell, 60 fps cap
  *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, no
- *                  shadows, full detail, 60 fps
+ *                  shadows, terrain 4 per cell, 60 fps
  *     low          older Intel UHD/HD, 2018-19 budget phones, software GL on desktop: DPR 1, no
  *                  MSAA / bloom / shadows, coarser terrain (2 per cell), 60 fps
  *     very-low     2016-18 phones (Adreno 5xx, older Mali, PowerVR), ≤ 4 cores or ≤ 2 GB: DPR 1

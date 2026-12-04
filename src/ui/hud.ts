@@ -14,6 +14,8 @@
  *     writes still cost a style recalculation every frame on phones): the world, the balance of
  *     the tribes, mana, the era, the alignment marker, both wonders' progress. Unaffordable
  *     powers dim; costs show the wrathful discount.
+ *   - overlayColors(game, mode) / OVERLAYS / OVERLAY_REACH: the planning overlay's tile colours.
+ *   - cellInfo(game, cell): the hover line (a settlement, Wonder, walker or the land; "Fog" when unexplored).
  *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
  *     and walkers as dots; clicking it calls onMapPick(x, y).
  *   - message(text, ms): a fading status line.
@@ -22,9 +24,27 @@
  * See also: main.ts, index.html (#hud), styles.css.
  */
 import type { Game } from "../core/game";
-import { MAX_MANA, ALIGN_ON, ERAS, POWERS, WONDER_GOAL, type Behaviour, PLAYER } from "../core/rules";
+import {
+    ADJ,
+    ALIGN_ON,
+    capOf,
+    ERAS,
+    HERO,
+    LEVELS,
+    levelFor,
+    MAX_MANA,
+    PLAYER,
+    POWERS,
+    roleOf,
+    ROLES,
+    TEMPLE_HOMES,
+    WONDER_GOAL,
+    type Behaviour,
+    type Building,
+} from "../core/rules";
 import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
-import { DECO_SWAMP, N } from "../core/world";
+import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "../core/world";
+import { KINDS } from "../render/characters";
 import { CLOUD } from "../core/colors";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -241,4 +261,84 @@ export function drawMap(g: Game, camX: number, camY: number) {
     x.strokeStyle = "#ffe070";
     x.lineWidth = 1;
     x.strokeRect(camX * MAP_PX - 8, camY * MAP_PX - 8, 16, 16);
+}
+
+// ---- Planning overlay and hover info --------------------------------------------------------------
+
+export const OVERLAYS = ["", "Flat land: greener grows bigger", "Your reach", "Territory"];
+/** OVERLAYS index of the reach map (the tutorial shows it to point out your people). */
+export const OVERLAY_REACH = 2;
+
+/** Overlay tile colours per cell from the game's planning maps (negative red = no tile). */
+export function overlayColors(g: Game, mode: number) {
+    const out = new Float32Array(N * N * 3).fill(-1);
+    const set = (i: number, hex: number) => {
+        out[i * 3] = ((hex >> 16) & 255) / 255;
+        out[i * 3 + 1] = ((hex >> 8) & 255) / 255;
+        out[i * 3 + 2] = (hex & 255) / 255;
+    };
+    if (mode === 1) {
+        // Flat land: red (a tent at best) through yellow to green (room for a castle).
+        const flat = g.flatMap();
+        const ramp = [0xe02a1a, 0xf06a1a, 0xf0b81a, 0x9ad02a, 0x3ac83a, 0x0ab85a];
+        flat.forEach((f, i) => f >= 0 && set(i, ramp[levelFor(f)]));
+    } else if (mode === OVERLAY_REACH) {
+        g.influenceMap(PLAYER).forEach((v, i) => v && set(i, 0xffb81a));
+    } else if (mode === 3) {
+        g.territoryMap().forEach((t, i) => t >= 0 && set(i, TRIBES[t].primary));
+    }
+    return out;
+}
+
+/** "Cottage", or for a specialist "Temple (keep)". */
+function buildingName(b: Building) {
+    const r = roleOf(b);
+    const level = LEVELS[b.level].name;
+    return r === "home" ? level : `${ROLES.find((x) => x.id === r)!.name} (${level.toLowerCase()})`;
+}
+
+/** What the hover line says about a cell (under the fog: nothing but fog). */
+export function cellInfo(g: Game, cell: number) {
+    if (cell < 0) return "";
+    if (!g.explored[cell]) return "Fog";
+    const w = g.world;
+    const b = g.at[cell];
+    if (b) {
+        // Adjacency, as the rules apply it (core/game.ts neighbours).
+        const role = roleOf(b);
+        const bonus =
+            role === "temple" && b.adj
+                ? ` · ${Math.min(TEMPLE_HOMES, b.adj)} homes pray with it`
+                : role !== "home" && b.rival
+                  ? role === "armoury"
+                      ? " · quarrels with a nearby armoury"
+                      : ""
+                  : role === "home" && b.healed
+                    ? " · tended by healers"
+                    : b.blessed
+                      ? " · blessed"
+                      : "";
+        return `${TRIBES[b.tribe].name} ${buildingName(b).toLowerCase()} · ${Math.floor(b.pop)} / ${Math.floor(capOf(b))} people${bonus}`;
+    }
+    const wt = g.wonderAt(cell);
+    if (wt >= 0)
+        return `${TRIBES[wt].name} Wonder · ${Math.floor((g.tribes[wt].wonder!.progress / WONDER_GOAL) * 100)}% built`;
+    const k = g.walkers.find((k) => Math.floor(k.x) + Math.floor(k.y) * N === cell);
+    if (k)
+        return `${TRIBES[k.tribe].name} ${KINDS[k.kind].name.toLowerCase()} · strength ${Math.ceil(k.str)}${k.kind === HERO ? " · champion" : ""}`;
+    if (w.h[cell] <= w.sea) return "Water";
+    const d = w.deco[cell];
+    const what =
+        d === DECO_TREE
+            ? "Trees"
+            : d === DECO_ROCK
+              ? "Boulders"
+              : d === DECO_SWAMP
+                ? "Swamp"
+                : d === DECO_FLORA
+                  ? `Undergrowth · level ${w.h[cell]}`
+                  : d === DECO_FOOD
+                    ? `Food: settlements within ${ADJ} grow faster`
+                    : `Land · level ${w.h[cell]}`;
+    return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
 }

@@ -17,7 +17,7 @@ starting with where your people are.
 - **Desktop:** click to use the selected power (right click lowers or raises instead). Drag or use
   WASD / arrows to look around, Q / E to turn, R / V to tilt (or right-drag: sideways turns, up /
   down tilts), wheel or Z / X to zoom, and 0 or Home to reset the view. Keys 1-8 pick a power,
-  F / G / H set Settle / Gather / Fight. Esc pauses, M toggles sound.
+  F / G / H set Settle / Gather / Fight. T changes the game speed, Esc pauses, M toggles sound.
 - **Phone and tablet:** tap to use a power, long-press for the opposite. Drag or use the joystick
   to look around, pinch to zoom, twist with two fingers to turn, and slide two fingers up or down
   to tilt. Powers and behaviours are on the toolbar.
@@ -55,7 +55,9 @@ wastes with their lava seas), each with six kinds of tree, six plants, six food 
 shapes of stone. The land answers every miracle: clods fly when you dig, settlements crumble into
 rubble, volcanoes spit lava and smoke, quakes raise dust and fields give off pollen. Days turn to moonlit nights, when torches
 light up the settlements and chimneys smoke; rain, snow, ash or blowing sand come and go with
-each land, trees sway in the wind, and the sea pours off the island's edge. Worlds come in bands
+each land, trees sway in the wind and turn with the seasons, deer and hares graze, lava lights the ember
+lands from below, settlements stand in scaffolding as they grow, and the sea pours off the
+island's edge. Worlds come in bands
 of ten, from Very Easy to Godlike, the islands growing larger as you go, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
 raise causeways to reach you.
 

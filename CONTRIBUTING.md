@@ -48,8 +48,9 @@ src/render/    reads game state, never writes it
   preview.ts     How to play turntables
   tier.ts        GPU tiers and the Governor
 src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
-src/ui/        hud.ts (HUD, toolbar, overview map), menu.ts (menus, sheets, How to play),
-               tutorial.ts (the guided first world)
+src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info), menu.ts (menus,
+               sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
+               emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
 src/db/        scores.ts (online high scores over Supabase's REST API; db/high_scores.sql)
 src/main.ts    composition root
@@ -221,7 +222,7 @@ In attract mode both tribes are AI.
 
 ## 8. Rendering
 
-- **Terrain:** 36 chunks of 8 × 8 cells. Only chunks whose cells, or their neighbours, changed
+- **Terrain:** chunks of 8 × 8 cells (`CHUNKS` per side, from the world's size, `fitTerrain`). Only chunks whose cells, or their neighbours, changed
   are rebuilt (`dirtyChunks` against a snapshot); a sea change rebuilds them all.
 - **Water:** one box over the island, its top at `(sea + SEA_TOP) × STEP` (`SEA_TOP` 0.62). Lava (ember) is an HDR
   `MeshBasicMaterial`, so it blooms.
@@ -275,6 +276,18 @@ In attract mode both tribes are AI.
 - **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`).
 - **Holy sites:** a ring of standing stones round a glowing altar (`siteGeo(owner)`), tinted by
   holder.
+- **Scaffolding:** a settlement that grows a level stands in scaffolding for `SCAFFOLD_S`
+  (`scaffoldGeo` in `render/buildings.ts`, one InstancedMesh; `view.scaffold` on "grow" events).
+- **Wildlife:** `WILD_N` animals per world (`WILDLIFE` / `wildlifeGeo` in `render/nature.ts`: red
+  deer, sand hares, snow hares, ember beetles) graze and trot between nearby land cells. Scenery
+  only: the rules never see them.
+- **Lava light:** on ember worlds a second hemisphere light glows `EMBER` from below, flickering
+  and stronger at night (`LAVA_I`).
+- **Seasons** (meadows): a year of four seasons over `SEASON_DAYS` days tints the swaying plants
+  (`uSeason` in `SWAY_UNIFORMS`, lit parts only): spring, a drier summer, a russet autumn, a frosted
+  winter.
+- **Underside:** a column of rock under every cell (`undersideGeometry`), hanging up to `UNDER_D`
+  levels and ragged, deep almost to the rim so it shows below the edges at a low tilt.
 - **Fog of war:** a cell-wide column of cloud voxels over each unexplored cell (`syncFog`, on
   `fogVersion`), low and faint beside explored land and thickening to opaque `FOG_FADE` cells out
   (per-instance opacity, `FOG_MATERIAL`, cache key "fog-fade"; blended, not hashed, which read as
@@ -321,10 +334,10 @@ the micro voxels on an outside edge are knocked off (`NOTCH`), so edges read as 
 wood and worn cloth. Only edges of something at least a block thick (three or more solid
 neighbours) are notched, so ropes and staffs stay whole. From `SUB` 2, 5% of upward faces carry one
 micro voxel standing proud (`BUMP`): grain, moss, thatch. Glowing voxels (eyes, windows, embers)
-keep their exact shape. Cost, measured on the attract world: +10% model triangles at `SUB` 3, +3%
-at `SUB` 2. `SUB` 4 / `MICRO` 6 on the high tier roughly doubles the triangle count (to about 2.7M
-visible), which only the discrete GPUs and Apple Silicon that classify as high take. The grid now
-uses numeric keys, so meshing every model at boot got faster, not slower.
+keep their exact shape. No tier uses `SUB` 3 or more now (§9: finer micro voxels
+read as fuzz at the game's distance), so models carry the `SUB` 2 relief only (+3% model
+triangles, measured on the attract world); the notches return if a tier raises `sub`. The grid
+uses numeric keys, so meshing every model at boot is quick.
 
 **Particles** (`fx/effects.ts` pool, `render/fx.ts` presets). One InstancedMesh of loose micro
 cubes. A `Spray` gives the motion (speed, upward share, gravity, drag, spawn radius, life, size)
@@ -370,7 +383,7 @@ small, few and dim, so they accent the land rather than cover it.
   text below 11 px). The splash title is made bold with a thin outline in the letters' own colour
   (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Toolbar icons are 8 × 8
   pixel-art SVGs (`ui/hud.ts` `ICONS`).
-- **Splash emblem:** an isometric voxel island built by `drawEmblem()` in `main.ts`, first thing
+- **Splash emblem:** an isometric voxel island built by `drawEmblem()` in `ui/emblem.ts`, first thing
   at load, before the boot steps. Each cube face is `TILES` × `TILES` micro tiles, each its own
   shade (`voxelHash`), as in the game. CSS drops
   the cubes in tier by tier, then the island floats, the sun turns, the beam pulses and the banner
@@ -463,7 +476,7 @@ stars (`totalStars` in `core/save.ts`), with the furthest world as the level tex
 (`scoresBody`), the row just signed highlighted. **High scores** is this device's: `tl-save`
 `scores` (`localQualifies`, `addLocalScore`; best first, ties to the earlier row, `LOCAL_MAX`
 kept; asserted in `scripts/check.ts`). **Hall of fame** is online (`src/db/scores.ts`, copied
-as-is from trench-run). A win that adds stars and makes either table asks for a name once (kept in
+as-is from trench-run). A won world whose score (§13) makes either table asks for a name once (kept in
 `tl-save` as `name`) and signs each table it qualifies for; Skip still keeps the row on this
 device, under the last name used. The tutorial and the daily world never count. The Hall of Fame
 needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time (`.env.local` locally,
@@ -500,7 +513,9 @@ controls and of the screen centre. A tutorial win records no world, but marks he
   - undergrowth, specialist roles, pathfinding round water and the stuck report
   - flatten, the war banner, adjacency, eras, the Wonder win, alignment, Blessing, food, the
     overlays (they match the rules), the difficulty curve
-  - the daily world, modes, stars and every band challenge
+  - the daily world, modes, stars, the score and every band challenge
+  - weather (rain, ash, sand, sea ice: freezing, crossing, melting), holy sites, world goals
+    (stones, raid), rival personas, boons, fog of war, the local High scores table, island size
   - the tutorial's calm world (the rival god never acts; the Dusk tribe still settles)
   - deterministic replays and AI-vs-AI growth
   - an idle player surviving world 1, and a strong rival beating an idle player on at least 6 of
@@ -508,7 +523,8 @@ controls and of the screen centre. A tutorial win records no world, but marks he
   - the GPU tiers
 - `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop,
   tablets in portrait and landscape, and phones in portrait and landscape. It checks the menu
-  (every item on screen and one width, the Daily world, Tutorial and the Difficulty cycle), How to
+  (every item on screen and one width, the Daily world, Tutorial and the Difficulty cycle; the
+Tutorial button is matched exactly, beside Advanced tutorial), How to
   play, casting, panning, the view buttons (on screen, clear of the toolbar, tilt and reset
   working), pause, and the whole tutorial with real clicks and taps (the card on screen and clear
   of the HUD's controls and the centre, each step advancing, highlights and the marker).

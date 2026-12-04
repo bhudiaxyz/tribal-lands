@@ -6,7 +6,7 @@
  *   boot → main menu (over a live attract world, two AI gods at war) → run → pause / won / lost → menu.
  *
  * Operations
- *   - drawEmblem(): the splash's animated voxel-island emblem, first thing at load.
+ *   - drawEmblem (ui/emblem.ts): the splash's animated voxel-island emblem, first thing at load.
  *   - startup(): the boot sequence behind the splash, one STEPS stage at a time (mana gauge):
  *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
  *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
@@ -15,9 +15,9 @@
  *     tutorial (ADVANCED_N, calm, the coach's second course), Daily world
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
  *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Sound.
- *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables of world scores: High scores
+ *   - highScores() / hallOfFame() / offerScore(g) (ui/scores.ts): two top-ten tables of world scores: High scores
  *     on this device (core/save.ts) and the online Hall of Fame (db/scores.ts, schema
- *     tribal_lands). A win that adds stars and makes either asks for a name once and signs each
+ *     tribal_lands). A won world whose score makes either asks for a name once and signs each
  *     it made. Without the Supabase settings the Hall of Fame says so and nothing is sent.
  *   - End of a world: a win records stars (or the day's best time) and shows what earned each
  *     star; a loss counts towards the adaptive ease, offered as "Try again, one band easier"
@@ -26,7 +26,7 @@
  *     with the game's refusal reason shown as a message; the god's hand strikes on success. With
  *     Flatten selected a drag sculpts: castAt on every new cell the drag crosses.
  *   - Planning overlay (O / the overlay button): off → flat land → reach → territory, coloured
- *     from Game.flatMap / influenceMap / territoryMap and refreshed every OVERLAY_S.
+ *     by ui/hud.ts overlayColors and refreshed every OVERLAY_S; the hover line is hud.ts cellInfo.
  *   - onEvent(e): Game events → sfx, chips, camera shake, messages (eras, wonders, defections,
  *     blessings, banners), war music, win / loss (by conquest or by Wonder).
  *   - Idle (after thrust-force): when nothing animates (paused, game over, a sheet over the menu,
@@ -44,21 +44,12 @@
  */
 import "./styles.css";
 import {
-    ADJ,
-    TEMPLE_HOMES,
-    capOf,
     ERAS,
     HERO,
-    LEVELS,
-    levelFor,
     POWERS,
-    WONDER_GOAL,
     SITE_MANA,
     WEATHER,
     WEATHER_NOTE,
-    ROLES,
-    roleOf,
-    type Building,
     powerInfo,
     type Behaviour,
     type GameEvent,
@@ -66,7 +57,7 @@ import {
     PLAYER,
 } from "./core/rules";
 import { Game } from "./core/game";
-import { shadeHex, TRIBES } from "./core/palette";
+import { TRIBES } from "./core/palette";
 import {
     BOONS,
     boonsFor,
@@ -79,33 +70,33 @@ import {
     STAR_LOSSES,
     todaySeed,
 } from "./core/difficulty";
-import {
-    addLocalScore,
-    localQualifies,
-    markHelpSeen,
-    recordDaily,
-    recordLoss,
-    recordWin,
-    save,
-    setMode,
-    setName,
-    totalStars,
-} from "./core/save";
-import { NAME_MAX, scoreboard, type ScoreRow } from "./db/scores";
-import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "./core/world";
+import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./core/save";
+import { N } from "./core/world";
 import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
-import { KINDS } from "./render/characters";
 import { animatePreviews } from "./render/preview";
 import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
 import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
-import { setTerrainDetail, setVoxelDetail, voxelHash } from "./render/voxel";
-import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from "./ui/hud";
+import { setTerrainDetail, setVoxelDetail } from "./render/voxel";
+import {
+    BEHAVIOURS,
+    buildToolbar,
+    cellInfo,
+    drawHud,
+    drawMap,
+    message,
+    OVERLAY_REACH,
+    overlayColors,
+    OVERLAYS,
+    setupMap,
+} from "./ui/hud";
+import { drawEmblem } from "./ui/emblem";
+import { hallOfFame, highScores, offerScore } from "./ui/scores";
 import { ADVANCED_N, noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
+    clock,
     closeSheet,
-    esc,
     hideIntro,
     howToBody,
     menuBack,
@@ -163,8 +154,6 @@ const DAILY_N = dailyN(DAILY_SEED);
 const DAILY_KEY = String(DAILY_SEED);
 const DAILY_PAR = difficulty(DAILY_N).par;
 const modeInfo = () => MODES.find((m) => m.id === save.mode) ?? MODES[1];
-/** Seconds as m:ss. */
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 let clashes = 0;
 /** Planning overlay: 0 off, then OVERLAYS[1..3]; refreshed every OVERLAY_S while shown. */
 let overlayMode = 0;
@@ -174,94 +163,12 @@ let speed = 1;
 let overlayT = 0;
 /** The last cell a sculpting drag cast on (-1 when not dragging). */
 let lastDrag = -1;
-const OVERLAYS = ["", "Flat land: greener grows bigger", "Your reach", "Territory"];
-/** OVERLAYS index of the reach map (the tutorial shows it to point out your people). */
-const OVERLAY_REACH = 2;
 const OVERLAY_S = 0.5;
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 const body = document.body;
 
 const STEPS = ["Kindling the sun", "Raising the island", "Calling the tribes", "Carving the totems", "Inking the maps"];
-
-/**
- * The splash emblem: an isometric voxel island built cube by cube (styles.css animates each one
- * dropping into place, then the island floats under a turning sun). Drawn first thing, so it
- * plays while the boot steps build the world.
- */
-function drawEmblem() {
-    // Heights of the 5 × 5 island (0 = sea), and each tier's top / left / right face colours.
-    const H = [
-        [0, 1, 1, 1, 0],
-        [1, 2, 2, 1, 1],
-        [1, 2, 3, 2, 1],
-        [1, 1, 2, 2, 1],
-        [0, 1, 1, 1, 0],
-    ];
-    const TOP = [0x3a8ad8, 0xe8d590, 0x62b440, 0x8c8478],
-        LEFT = [0x2a6ab0, 0xb8a060, 0x3f8a32, 0x6a625c],
-        RIGHT = [0x1f5590, 0x9a8450, 0x2f6a28, 0x554e48];
-    /** Micro voxels per cube edge: each face is TILES × TILES micro tiles, each its own shade, as in the game. */
-    const TILES = 3;
-    const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
-    // One face: its base colour, then the micro tiles over it, spanned by edges e1, e2 from corner o.
-    const face = (c: number, o: [number, number], e1: [number, number], e2: [number, number], seed: number) => {
-        const [ax, ay] = [e1[0] / TILES, e1[1] / TILES],
-            [bx, by] = [e2[0] / TILES, e2[1] / TILES];
-        let f = `<path fill="${hex(c)}" d="M${o[0]} ${o[1]}l${e1[0]} ${e1[1]}l${e2[0]} ${e2[1]}l${-e1[0]} ${-e1[1]}z"/>`;
-        for (let i = 0; i < TILES; i++)
-            for (let j = 0; j < TILES; j++) {
-                const k = 0.9 + 0.18 * voxelHash(seed, i, j);
-                const x = +(o[0] + i * ax + j * bx).toFixed(2),
-                    y = +(o[1] + i * ay + j * by).toFixed(2);
-                f += `<path fill="${hex(shadeHex(c, k))}" d="M${x} ${y}l${+ax.toFixed(2)} ${+ay.toFixed(2)}l${+bx.toFixed(2)} ${+by.toFixed(2)}l${+(-ax).toFixed(2)} ${+(-ay).toFixed(2)}z"/>`;
-            }
-        return f;
-    };
-    // Cube half-width, half-height of a top face, and side depth (SVG units); the island's origin.
-    const W = 14,
-        S = W / 2,
-        D = 12,
-        OX = 90,
-        OY = 104;
-    const cubes: [number, number, number, number][] = [];
-    for (let gy = 0; gy < 5; gy++)
-        for (let gx = 0; gx < 5; gx++) for (let gz = 0; gz <= H[gy][gx]; gz++) cubes.push([gx, gy, gz, H[gy][gx]]);
-    // Back to front, bottom to top, so nearer cubes paint over farther ones.
-    cubes.sort((a, b) => a[0] + a[1] - (b[0] + b[1]) || a[2] - b[2]);
-    let out = "";
-    for (const [gx, gy, gz, h] of cubes) {
-        const x = OX + (gx - gy) * W,
-            y = OY + (gx + gy) * S - gz * D;
-        // Sea at the bottom; the summit stone; sand on the shore tier; grass between.
-        const k = gz === 0 ? 0 : gz === h ? (h >= 3 ? 3 : h === 1 ? 1 : 2) : gz >= 2 ? 3 : 1;
-        const delay = (gx + gy) * 0.07 + gz * 0.22;
-        out +=
-            `<g class="${gz === 0 ? "w" : "c"}" style="animation-delay:${delay.toFixed(2)}s">` +
-            face(TOP[k], [x, y - S], [W, S], [-W, S], gx * 97 + gy * 31 + gz * 7) +
-            face(LEFT[k], [x - W, y], [W, S], [0, D], gx * 89 + gy * 37 + gz * 11 + 1) +
-            face(RIGHT[k], [x + W, y], [-W, S], [0, D], gx * 83 + gy * 41 + gz * 13 + 2) +
-            "</g>";
-    }
-    // Summit: the totem pole and the tribe's banner, then the beam of light from the sun.
-    const tx = OX,
-        ty = OY + 4 * S - 3 * D - S;
-    out +=
-        `<g class="flag" style="animation-delay:1.5s"><rect x="${tx - 1.5}" y="${ty - 26}" width="3" height="26" fill="#7a4e2a"/>` +
-        `<rect class="cloth" x="${tx + 1.5}" y="${ty - 26}" width="13" height="8" fill="#2a66d8"/>` +
-        `<rect x="${tx + 1.5}" y="${ty - 22}" width="13" height="2" fill="#f4c430"/></g>`;
-    const rays = Array.from(
-        { length: 12 },
-        (_, i) => `<rect x="88" y="-2" width="4" height="12" fill="#ffd25a" transform="rotate(${i * 30} 90 22)"/>`
-    ).join("");
-    const sun =
-        `<g class="sun"><g class="rays">${rays}</g>` +
-        `<rect x="78" y="10" width="24" height="24" fill="#ffd25a"/><rect x="82" y="6" width="16" height="32" fill="#ffd25a"/>` +
-        `<rect x="74" y="14" width="32" height="16" fill="#ffd25a"/><rect x="82" y="14" width="8" height="8" fill="#fff2b0"/></g>` +
-        `<path class="beam" d="M84 34h12l8 ${ty - 60}h-28z" fill="#fff2b0"/>`;
-    $(".ls-emblem").innerHTML =
-        `<svg viewBox="0 0 180 190" shape-rendering="crispEdges">${sun}<g class="isle">${out}</g></svg>`;
-}
 
 async function step(i: number) {
     $(".ls-gauge span").style.width = `${(i / STEPS.length) * 100}%`;
@@ -394,104 +301,6 @@ function worldSelect() {
     });
 }
 
-/** The online Hall of Fame. */
-const board = scoreboard("tribal_lands");
-
-function scoresBody(rows: ScoreRow[], mine?: ScoreRow, empty = "No gods on the board yet. Be the first.") {
-    if (!rows.length) return `<p class="cr-note">${empty}</p>`;
-    const li = (r: ScoreRow) =>
-        `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score}</b></li>`;
-    return `<ol class="scores">${rows.map(li).join("")}</ol>`;
-}
-
-/** A scores sheet; `then` runs on Back (the end-of-world panel gets its focus back). */
-function scoresSheet(title: string, body: string, then?: () => void) {
-    const back = () => (closeSheet(), then?.());
-    showSheet({ title, body, actions: [{ label: "Back", primary: true, kbd: "Esc", action: back }], onBack: back });
-}
-
-/** This device's High scores (save.scores); `mine` is highlighted. */
-function highScores(then?: () => void, mine?: ScoreRow) {
-    const note = `<p class="cr-note">On this device: your best worlds.</p>`;
-    scoresSheet("High scores", note + scoresBody(save.scores, mine, "No scores yet. Win a world to set one."), then);
-}
-
-/** The online Hall of Fame (board); the row matching `mine` is highlighted. */
-async function hallOfFame(then?: () => void, mine?: { username: string; score: number }) {
-    const open = (body: string) => scoresSheet("Hall of fame", body, then);
-    if (!board.enabled) return open(`<p class="cr-note">The Hall of Fame isn't available in this version.</p>`);
-    open(`<p class="cr-note">Loading&hellip;</p>`);
-    try {
-        const rows = await board.top();
-        const hit = mine && rows.find((r) => r.username === mine.username && r.score === mine.score);
-        if (sheetOpen()) open(scoresBody(rows, hit));
-    } catch (err) {
-        console.warn(err);
-        if (sheetOpen()) open(`<p class="cr-note">The Hall of Fame can't be reached right now.</p>`);
-    }
-}
-
-/**
- * After a world won: if its score (Game.score) makes this device's High scores or the online Hall
- * of Fame, one name prompt signs each it qualifies for, then shows the best table it made.
- * Skipping still keeps the row on this device (under the last name used).
- */
-async function offerScore(g: Game) {
-    const score = g.score();
-    const local = localQualifies(score);
-    let fame = false;
-    if (board.enabled)
-        try {
-            fame = board.qualifies(score, await board.top());
-        } catch (err) {
-            console.warn(err);
-        }
-    if (game !== g || (!local && !fame) || sheetOpen()) return;
-    const level = `World ${g.n + 1} · ${g.world.name}`;
-    const refocus = () => showPause("won");
-    const form = document.createElement("form");
-    form.className = "name-form";
-    const made =
-        fame && local ? "your High scores and the Hall of Fame" : fame ? "the Hall of Fame" : "your High scores";
-    form.innerHTML = `<p class="cr-note">A score of ${score} makes ${made}. Sign it, god.</p>
-<label for="hs-name">Name</label>
-<input id="hs-name" name="name" maxlength="${NAME_MAX}" autocomplete="nickname" spellcheck="false" required />`;
-    const input = form.querySelector("input")!;
-    input.value = save.name;
-    const send = async () => {
-        const name = input.value.trim().slice(0, NAME_MAX);
-        if (!name) return input.focus();
-        setName(name);
-        const row = local ? addLocalScore(name, score, level) : undefined;
-        if (fame)
-            try {
-                await board.submit(name, score, level);
-            } catch (err) {
-                console.warn(err);
-            }
-        if (!sheetOpen()) return;
-        if (fame) hallOfFame(refocus, { username: name, score });
-        else highScores(refocus, row);
-    };
-    const skip = () => {
-        if (local) addLocalScore(save.name || "God", score, level);
-        closeSheet();
-        refocus();
-    };
-    form.addEventListener("submit", (e) => (e.preventDefault(), send()));
-    showSheet({
-        title: "New high score",
-        body: form,
-        actions: [
-            { label: "Submit", kbd: "Enter", primary: true, action: send },
-            { label: "Skip", kbd: "Esc", action: skip },
-        ],
-        onBack: skip,
-    });
-    input.focus({ preventScroll: true });
-    input.select();
-}
-
 function howTo(then?: () => void) {
     wake();
     let stop = () => {};
@@ -589,27 +398,6 @@ function castAt(cell: number, alt: boolean) {
         return;
     }
     if (g.cast(PLAYER, p, x, y)) view.strike();
-}
-
-/** Overlay tile colours per cell from the game's planning maps (negative red = no tile). */
-function overlayColors(g: Game, mode: number) {
-    const out = new Float32Array(N * N * 3).fill(-1);
-    const set = (i: number, hex: number) => {
-        out[i * 3] = ((hex >> 16) & 255) / 255;
-        out[i * 3 + 1] = ((hex >> 8) & 255) / 255;
-        out[i * 3 + 2] = (hex & 255) / 255;
-    };
-    if (mode === 1) {
-        // Flat land: red (a tent at best) through yellow to green (room for a castle).
-        const flat = g.flatMap();
-        const ramp = [0xe02a1a, 0xf06a1a, 0xf0b81a, 0x9ad02a, 0x3ac83a, 0x0ab85a];
-        flat.forEach((f, i) => f >= 0 && set(i, ramp[levelFor(f)]));
-    } else if (mode === OVERLAY_REACH) {
-        g.influenceMap(PLAYER).forEach((v, i) => v && set(i, 0xffb81a));
-    } else if (mode === 3) {
-        g.territoryMap().forEach((t, i) => t >= 0 && set(i, TRIBES[t].primary));
-    }
-    return out;
 }
 
 function refreshOverlay() {
@@ -751,6 +539,7 @@ function onEvent(e: GameEvent) {
     const col = TRIBES[e.tribe].primary;
     if (e.type === "build" || e.type === "grow") {
         view.burst(e.x, e.y, mine ? GLOW_GOLD : col, e.type === "grow" ? 18 : 10, 2);
+        if (e.type === "grow") view.scaffold(e.x, e.y);
         view.fx.play("build", e.x, e.y);
     }
     // Farming: people leaving a settlement fed by food patches carry the harvest out.
@@ -806,7 +595,11 @@ function onEvent(e: GameEvent) {
             recordWin(g.n, g.stars());
             const boon = BOONS.find((b) => before < b.stars && totalStars() >= b.stars);
             if (boon) message(`New boon · ${boon.name}: ${boon.blurb}`, 3600);
-            offerScore(g);
+            offerScore(
+                g,
+                () => game === g,
+                () => showPause("won")
+            );
         }
         showPause("won");
     }
@@ -916,57 +709,6 @@ function togglePause() {
 
 // ---- Frame ---------------------------------------------------------------------------------------
 
-/** "Cottage", or for a specialist "Temple (keep)". */
-function buildingName(b: Building) {
-    const r = roleOf(b);
-    const level = LEVELS[b.level].name;
-    return r === "home" ? level : `${ROLES.find((x) => x.id === r)!.name} (${level.toLowerCase()})`;
-}
-
-function info(g: Game, cell: number) {
-    if (cell < 0) return "";
-    const w = g.world;
-    const b = g.at[cell];
-    if (b) {
-        // Adjacency, as the rules apply it (core/game.ts neighbours).
-        const role = roleOf(b);
-        const bonus =
-            role === "temple" && b.adj
-                ? ` · ${Math.min(TEMPLE_HOMES, b.adj)} homes pray with it`
-                : role !== "home" && b.rival
-                  ? role === "armoury"
-                      ? " · quarrels with a nearby armoury"
-                      : ""
-                  : role === "home" && b.healed
-                    ? " · tended by healers"
-                    : b.blessed
-                      ? " · blessed"
-                      : "";
-        return `${TRIBES[b.tribe].name} ${buildingName(b).toLowerCase()} · ${Math.floor(b.pop)} / ${Math.floor(capOf(b))} people${bonus}`;
-    }
-    const wt = g.wonderAt(cell);
-    if (wt >= 0)
-        return `${TRIBES[wt].name} Wonder · ${Math.floor((g.tribes[wt].wonder!.progress / WONDER_GOAL) * 100)}% built`;
-    const k = g.walkers.find((k) => Math.floor(k.x) + Math.floor(k.y) * N === cell);
-    if (k)
-        return `${TRIBES[k.tribe].name} ${KINDS[k.kind].name.toLowerCase()} · strength ${Math.ceil(k.str)}${k.kind === HERO ? " · champion" : ""}`;
-    if (w.h[cell] <= w.sea) return "Water";
-    const d = w.deco[cell];
-    const what =
-        d === DECO_TREE
-            ? "Trees"
-            : d === DECO_ROCK
-              ? "Boulders"
-              : d === DECO_SWAMP
-                ? "Swamp"
-                : d === DECO_FLORA
-                  ? `Undergrowth · level ${w.h[cell]}`
-                  : d === DECO_FOOD
-                    ? `Food: settlements within ${ADJ} grow faster`
-                    : `Land · level ${w.h[cell]}`;
-    return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
-}
-
 // ---- Frame loop and idle (after thrust-force) -----------------------------------------------------
 
 /** Seconds of frames after activity stops (dialogs finish animating), before the loop sleeps. */
@@ -1033,7 +775,7 @@ function frame(now: number) {
             else if (now > cursorUntil) cursor = -1;
         } else cursor = hoverX >= 0 ? view.pick(hoverX, hoverY) : -1;
         const ok = cursor >= 0 && !game.castBlock(PLAYER, POWERS[selected].id, cursor % N, (cursor / N) | 0);
-        drawHud(game, selected, info(game, cursor));
+        drawHud(game, selected, cellInfo(game, cursor));
         tutorialFrame(game, (i, out) => view.screenOf(i, out));
         overlayT -= dt;
         if (overlayMode && overlayT <= 0) refreshOverlay();
@@ -1116,7 +858,7 @@ function wireEvents() {
     Object.defineProperty(window, "__view", { get: () => view });
 }
 
-drawEmblem();
+drawEmblem($(".ls-emblem"));
 wireEvents();
 startup().catch((err) => {
     console.error(err);
