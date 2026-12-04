@@ -41,9 +41,12 @@ def run(p, name, viewport, touch):
     page.wait_for_selector("#boot.ready .menu-btn", timeout=120_000)
     page.wait_for_timeout(800)
     page.screenshot(path=OUT / f"{name}-menu.png")
+    # The menu may scroll (phones upright, short screens): every item must be reachable, fully on screen once scrolled to.
     for b in page.query_selector_all(".ls-menu .menu-btn"):
+        b.scroll_into_view_if_needed()
         box = b.bounding_box()
         assert box and box["y"] >= 0 and box["y"] + box["height"] <= viewport["height"], f"{name}: menu item off screen"
+    page.eval_on_selector(".ls-menu", "m => m.scrollTo(0, 0)")
     widths = {round(b.bounding_box()["width"]) for b in page.query_selector_all(".ls-menu .menu-btn")}
     assert len(widths) == 1, f"{name}: menu items differ in width {widths}"
 

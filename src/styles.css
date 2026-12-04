@@ -635,15 +635,20 @@ body.playing #boot {
 #boot.ready .ls-tip {
     display: none;
 }
-/* The main menu: one size of button everywhere, in one column, or two on shorter screens, so the
-   live island behind it stays in view. */
+/* The main menu (after bedrock-dash): a compact, centred grid of identical buttons, two columns
+   (one on phones held upright), so the live island behind it stays in view. Where it would fill too
+   much of the screen it scrolls in a window --menu-rows buttons tall (a half button showing that
+   there's more), fading at the foot. */
 .ls-menu {
     display: none;
     grid-template-columns: repeat(var(--menu-cols, 1), var(--menu-w));
-    gap: 6px;
+    grid-auto-rows: var(--menu-h);
+    gap: var(--menu-gap);
     justify-content: center;
     margin: 12px auto;
     --menu-w: min(236px, calc(100vw - 32px));
+    --menu-h: 40px;
+    --menu-gap: 6px;
 }
 #boot.ready .ls-menu {
     display: grid;
@@ -671,7 +676,7 @@ body.playing #boot {
 .menu-btn {
     /* One size for every item, so a long hint never stretches its button out of line. */
     width: 100%;
-    height: 40px;
+    height: var(--menu-h, 40px);
     min-height: 0;
     padding: 0 14px;
     gap: 10px;
@@ -707,22 +712,34 @@ body.playing #boot {
 #boot.ready .ls-controls {
     display: block;
 }
-/* Medium-height screens (laptops, tablets and phones on their side): two columns, wide enough
-   screens only (two buttons and the gap). */
-@media (max-height: 820px) and (min-width: 520px) {
+/* Two columns wherever two buttons and the gap fit. */
+@media (min-width: 520px) {
     .ls-menu {
         --menu-cols: 2;
     }
 }
-/* Phones upright: one column that scrolls, so the menu never covers most of the island. Room
-   round the buttons for their shadow and focus ring. */
-@media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
+/* The scrolling window: phones upright (one column, about 4½ buttons) and short screens (two
+   columns, about 3½ rows). The extra foot padding lets the last button scroll clear of the fade;
+   the side padding keeps the buttons' shadow and focus ring. */
+@media (orientation: portrait) and (max-width: 600px), (max-height: 560px) {
     .ls-menu {
-        max-height: 38vh;
+        --menu-rows: 3.5;
+        max-height: calc(var(--menu-h) * var(--menu-rows) + var(--menu-gap) * (var(--menu-rows) - 0.5));
         overflow-y: auto;
         overscroll-behavior: contain;
-        padding: 4px 6px 8px;
-        mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+        scroll-snap-type: y proximity;
+        scroll-padding-bottom: 30px;
+        padding: 4px 6px 26px;
+        mask-image: linear-gradient(#000 0 80%, transparent);
+    }
+    .ls-menu .menu-btn {
+        scroll-snap-align: start;
+    }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+    .ls-menu {
+        --menu-cols: 1;
+        --menu-rows: 4.5;
     }
     .ls-emblem {
         width: 120px;
@@ -735,10 +752,10 @@ body.playing #boot {
         height: 120px;
     }
 }
+/* Short screens drop the splash decoration first (as trench-run), so the menu and the island keep the room. */
 @media (max-height: 560px) {
     .ls-emblem {
-        width: 84px;
-        height: 84px;
+        display: none;
     }
     .ls-rule,
     .ls-sub {
@@ -748,17 +765,7 @@ body.playing #boot {
         margin: 6px auto;
     }
 }
-/* Phones on their side: three columns, so every item fits above the fold. */
-@media (max-height: 420px) and (min-width: 760px) {
-    .ls-menu {
-        --menu-cols: 3;
-    }
-}
 @media (max-height: 420px) {
-    .ls-emblem {
-        width: 56px;
-        height: 56px;
-    }
     .ls-title {
         font-size: 28px;
         margin: 2px 0;
