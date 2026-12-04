@@ -57,7 +57,7 @@ import {
 } from "../src/core/world.ts";
 import { rng } from "../src/core/random.ts";
 import { PERSONAS, personaFor } from "../src/core/rival.ts";
-import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/core/save.ts";
+import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/store/local.ts";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
 import {
     bandName,
@@ -536,6 +536,17 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     const b = g.tribes[0].mana;
     for (let k = 0; k < 20; k++) g.update(TICK);
     ok(withSite > g.tribes[0].mana - b + 1, "a held site adds mana");
+}
+
+// ---- Behaviour changes are told ----
+{
+    const g = new Game(5, { seed: 3 });
+    const told: string[] = [];
+    g.onEvent = (e) => e.type === "behave" && told.push(g.tribes[e.tribe].behaviour);
+    g.setBehaviour(RIVAL, "fight");
+    g.setBehaviour(RIVAL, "fight");
+    g.setBehaviour(RIVAL, "gather");
+    ok(told.join() === "fight,gather", `behave: told once per change (${told.join()})`);
 }
 
 // ---- Fog of war ----

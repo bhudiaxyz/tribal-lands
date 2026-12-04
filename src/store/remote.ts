@@ -1,5 +1,5 @@
 /**
- * Scores — an online high-score board on the shared games Supabase project, through its REST API.
+ * Remote store — an online high-score board on the shared games Supabase project, through its REST API.
  *
  * Purpose
  *   Loads the top scores and adds new ones. Game-agnostic and dependency-free, so the same

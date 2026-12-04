@@ -27,6 +27,7 @@ import type { Game } from "../core/game";
 import {
     ADJ,
     ALIGN_ON,
+    BLESS_R,
     capOf,
     ERAS,
     HERO,
@@ -41,11 +42,22 @@ import {
     WONDER_GOAL,
     type Behaviour,
     type Building,
+    type Power,
 } from "../core/rules";
 import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
-import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_SWAMP, DECO_TREE, N } from "../core/world";
+import {
+    DECO_FLORA,
+    DECO_FOOD,
+    DECO_ROCK,
+    DECO_SWAMP,
+    DECO_TREE,
+    N,
+    QUAKE_R,
+    SWAMP_R,
+    VOLCANO_RISE,
+} from "../core/world";
 import { KINDS } from "../render/characters";
-import { CLOUD } from "../core/colors";
+import { CLOUD, REFUSE } from "../core/colors";
 
 const $ = (id: string) => document.getElementById(id)!;
 const last = new Map<string, string>();
@@ -192,6 +204,20 @@ const MAP_PX = 2;
 let mapVersion = -1,
     mapFog = -1;
 let mapGame: Game | null = null;
+/** Overview map alerts (mapAlert): a pulsing ring per place, until its time (performance.now ms). */
+const alerts: { x: number; y: number; until: number }[] = [];
+const ALERT_MS = 4000,
+    ALERT_APART = 6;
+/**
+ * Point the player at trouble on the overview map: a ring pulses there for ALERT_MS. Alerts closer
+ * than ALERT_APART cells to a live one only renew it, so a long battle is one ring, not dozens.
+ */
+export function mapAlert(x: number, y: number) {
+    const now = performance.now();
+    const near = alerts.find((a) => a.until > now && Math.hypot(a.x - x, a.y - y) < ALERT_APART);
+    if (near) near.until = now + ALERT_MS;
+    else alerts.push({ x, y, until: now + ALERT_MS });
+}
 const terrainImg = document.createElement("canvas");
 
 export function setupMap(onPick: (x: number, y: number) => void) {
@@ -258,9 +284,47 @@ export function drawMap(g: Game, camX: number, camY: number) {
         x.fillStyle = k.tribe ? "#ffb0a0" : "#ffffff";
         x.fillRect(Math.floor(k.x) * MAP_PX, Math.floor(k.y) * MAP_PX, MAP_PX, MAP_PX);
     }
+    // Alerts: a red ring that pulses outward.
+    const now = performance.now();
+    for (let k = alerts.length - 1; k >= 0; k--) {
+        const a = alerts[k];
+        if (a.until <= now) {
+            alerts.splice(k, 1);
+            continue;
+        }
+        const r = MAP_PX * (2 + ((now / 500) % 1) * 3);
+        x.strokeStyle = hex(REFUSE);
+        x.lineWidth = 2;
+        x.beginPath();
+        x.arc(a.x * MAP_PX, a.y * MAP_PX, r, 0, Math.PI * 2);
+        x.stroke();
+    }
     x.strokeStyle = "#ffe070";
     x.lineWidth = 1;
     x.strokeRect(camX * MAP_PX - 8, camY * MAP_PX - 8, 16, 16);
+}
+
+/**
+ * The cast preview's reach (Chebyshev cells round the cursor) for a power, from the rules' own
+ * radii; 0 for one-cell powers (the cursor alone marks them), -1 for none (the flood takes the sea).
+ */
+export function castRadius(p: Power) {
+    switch (p) {
+        case "flatten":
+            return 1;
+        case "blessing":
+            return BLESS_R;
+        case "quake":
+            return QUAKE_R;
+        case "swamp":
+            return SWAMP_R;
+        case "volcano":
+            return VOLCANO_RISE - 1;
+        case "flood":
+            return -1;
+        default:
+            return 0;
+    }
 }
 
 // ---- Planning overlay and hover info --------------------------------------------------------------

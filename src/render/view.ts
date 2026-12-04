@@ -67,7 +67,18 @@ import {
     PLAYER,
 } from "../core/rules";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
-import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, MAX_N, N, type World } from "../core/world";
+import {
+    DECO_FLORA,
+    DECO_FOOD,
+    DECO_ROCK,
+    DECO_TREE,
+    idx,
+    MAX_N,
+    N,
+    QUAKE_R,
+    VOLCANO_RISE,
+    type World,
+} from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
 import { createFalls, createWeather } from "../fx/weather";
@@ -115,12 +126,15 @@ import {
     STEP,
     terrainChunk,
     terrainMaterial,
+    TERRAIN_CLOUD,
+    TERRAIN_HOT,
     TERRAIN_NOW,
+    TERRAIN_QUAKES,
     undersideGeometry,
     type Snapshot,
 } from "./terrain";
 import type { TierSettings } from "./tier";
-import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, ICE, SNOW, WHITE } from "../core/colors";
+import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, ICE, REFUSE, SNOW, WHITE } from "../core/colors";
 
 const FOV = 38;
 /** Camera tilt above the horizon (radians): the default, and the range the player can tilt through. */
@@ -265,6 +279,12 @@ export class View {
     /** Wildlife (render/nature.ts WILDLIFE): a few animals wandering the land, scenery only. */
     private wild: THREE.InstancedMesh[] = [];
     private animals: { x: number; y: number; tx: number; ty: number; wait: number; yaw: number; hop: number }[] = [];
+    /** Cast preview: a tile on every cell the selected power reaches round the cursor (castArea). */
+    private preview = previewMesh();
+    private previewR = 0;
+    /** Miracle impact rings (impact()): a square of tiles sweeping out to the area hit, fading. */
+    private rings = previewMesh(RING_CAP);
+    private impacts: { x: number; y: number; r: number; t: number; col: THREE.Color }[] = [];
     /** Scaffolding round settlements that just grew a level (scaffold()): cell and seconds left. */
     private scaffolds = new THREE.InstancedMesh(scaffoldGeo().solid, SOLID, SCAFFOLD_CAP);
     private building: { i: number; t: number }[] = [];
@@ -350,6 +370,8 @@ export class View {
             if (ts.softShadows) this.sun.shadow.radius = 2;
         }
         this.moon.position.set(...MOON_AT);
+        this.scene.add(this.preview, this.rings);
+        this.rings.material.opacity = 0.6;
         this.scaffolds.count = 0;
         this.scaffolds.castShadow = true;
         this.scaffolds.frustumCulled = false;
@@ -1050,6 +1072,9 @@ export class View {
 
         this.syncWalkers(g, dt, t);
 
+        this.syncPreview(g, attract ? -1 : cursor, cursorOk);
+        this.syncImpacts(g, dt);
+
         // Cursor over the hovered cell, and the god's hand above it.
         this.cursor.visible = cursor >= 0 && !attract;
         this.hand.visible = this.cursor.visible;
@@ -1059,7 +1084,7 @@ export class View {
             const top = Math.max(w.h[cursor], w.sea) * STEP;
             this.cursor.position.set(cellX(x), top + 0.01, cellZ(y));
             this.cursor.material.color
-                .setHex(cursorOk ? GLOW_GOLD : 0xff5040)
+                .setHex(cursorOk ? GLOW_GOLD : REFUSE)
                 .multiplyScalar(1.6 + Math.sin(this.camT * 6) * 0.4);
             // Hover and bob; on a strike, slam down and spring back. Clenched while sculpting.
             this.handHit = Math.max(0, this.handHit - dt * 3);
@@ -1077,6 +1102,7 @@ export class View {
 
         if (!attract) this.fx.ambient(g, dt);
         const lit = this.daylight(g);
+        TERRAIN_CLOUD.value = CLOUD_SHADE * lit;
         if (this.lavaOn) {
             const flicker = REDUCED_MOTION
                 ? 1
@@ -1194,6 +1220,99 @@ export class View {
             for (const m of this.wild) m.setMatrixAt(n, this.m4);
         });
         for (const m of this.wild) ((m.count = this.animals.length), (m.instanceMatrix.needsUpdate = true));
+    }
+
+    /** A quake at cell (x, y): the land's micro tiles judder round it for QUAKE_S (off under reduced motion). */
+    quakeAt(x: number, y: number) {
+        if (REDUCED_MOTION) return;
+        const q = TERRAIN_QUAKES.value.reduce((a, b) => (b.z < a.z ? b : a));
+        q.set(cellX(x), cellZ(y), this.camT, QUAKE_R + 1);
+    }
+    /** A volcano at cell (x, y): its crater's tiles glow ember as they cool, for HOT_S. */
+    hotAt(x: number, y: number) {
+        TERRAIN_HOT.value.set(cellX(x), cellZ(y), this.camT, VOLCANO_RISE);
+    }
+
+    /** A miracle lands at cell (x, y): a ring of tiles in `color` sweeps out over its area (r cells). */
+    impact(x: number, y: number, r: number, color: number) {
+        if (r <= 0) return;
+        if (this.impacts.length >= RING_MAX) this.impacts.shift();
+        this.impacts.push({
+            x: Math.floor(x),
+            y: Math.floor(y),
+            r: Math.min(r, PREVIEW_R),
+            t: 0,
+            col: new THREE.Color(color),
+        });
+    }
+
+    private syncImpacts(g: Game, dt: number) {
+        const m = this.rings;
+        if (!this.impacts.length) return void (m.visible = false);
+        m.visible = true;
+        const w = g.world;
+        let n = 0;
+        this.q.identity();
+        this.c.setRGB(0, 0, 0);
+        for (const im of this.impacts) {
+            im.t += dt / RING_S;
+            // The ring sweeps out one Chebyshev step at a time, fading as it goes.
+            const d = Math.min(im.r, Math.floor(im.t * (im.r + 1)));
+            const fade = Math.max(0, 1 - im.t);
+            this.s.setScalar(1);
+            for (let dy = -d; dy <= d; dy++)
+                for (let dx = -d; dx <= d; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) !== d || n >= RING_CAP) continue;
+                    const x = im.x + dx,
+                        y = im.y + dy;
+                    if (x < 0 || y < 0 || x >= N || y >= N) continue;
+                    const i = x + y * N;
+                    m.setMatrixAt(
+                        n,
+                        this.m4.compose(
+                            this.v.set(cellX(x), Math.max(w.h[i], w.sea) * STEP + 0.03, cellZ(y)),
+                            this.q,
+                            this.s
+                        )
+                    );
+                    m.setColorAt(n++, this.c.copy(im.col).multiplyScalar(fade));
+                }
+        }
+        this.impacts = this.impacts.filter((im) => im.t < 1);
+        m.count = n;
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+
+    /** The selected power's reach round the cursor, in cells (ui/hud.ts castRadius); ≤ 0 shows none. */
+    castArea(r: number) {
+        this.previewR = r;
+    }
+
+    private syncPreview(g: Game, cursor: number, ok: boolean) {
+        const r = Math.min(this.previewR, PREVIEW_R);
+        const p = this.preview;
+        p.visible = cursor >= 0 && r > 0;
+        if (!p.visible) return;
+        const w = g.world,
+            cx = cursor % N,
+            cy = (cursor / N) | 0;
+        let n = 0;
+        this.q.identity();
+        this.s.setScalar(1);
+        for (let dy = -r; dy <= r; dy++)
+            for (let dx = -r; dx <= r; dx++) {
+                const x = cx + dx,
+                    y = cy + dy;
+                if ((!dx && !dy) || x < 0 || y < 0 || x >= N || y >= N) continue;
+                const i = x + y * N;
+                this.v.set(cellX(x), Math.max(w.h[i], w.sea) * STEP + 0.02, cellZ(y));
+                p.setMatrixAt(n++, this.m4.compose(this.v, this.q, this.s));
+            }
+        p.count = n;
+        p.instanceMatrix.needsUpdate = true;
+        p.material.color.setHex(ok ? GLOW_GOLD : REFUSE);
+        p.material.opacity = PREVIEW_A * (REDUCED_MOTION ? 1 : 0.8 + 0.2 * Math.sin(this.camT * 5));
     }
 
     /** A settlement grew a level: scaffolding goes up round it for a moment. */
@@ -1527,6 +1646,27 @@ function blobGeometry() {
 const EMPTY = new THREE.BufferGeometry();
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** Impact rings: seconds one takes to sweep out and fade, how many at once, and their tiles' cap. */
+const RING_S = 0.7,
+    RING_MAX = 4,
+    RING_CAP = RING_MAX * 8 * 4;
+/** Cast preview: the widest reach drawn (cells round the cursor), and its tiles' opacity. */
+const PREVIEW_R = 4,
+    PREVIEW_A = 0.28;
+/** The cast preview's tiles: one thin macro-voxel tile per cell, meshed as micro voxels, tinted like the cursor. */
+function previewMesh(cap = (2 * PREVIEW_R + 1) ** 2) {
+    const tile = faceGeometry(voxelFaces([[0, 0, 0, 10, 1, 10, WHITE]]).solid, BV).translate(-5 * BV, 0, -5 * BV);
+    const m = new THREE.InstancedMesh(
+        tile,
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: PREVIEW_A, depthWrite: false, vertexColors: true }),
+        cap
+    );
+    m.frustumCulled = false;
+    m.renderOrder = 5;
+    m.visible = false;
+    return m;
+}
+
 /** Wildlife: animals per world, cells they roam per trot, and their speed (cells a second). */
 const WILD_N = 8,
     WILD_ROAM = 3,
@@ -1534,6 +1674,8 @@ const WILD_N = 8,
 /** Scaffolding: seconds it stands round a settlement that grew, and how many at once. */
 const SCAFFOLD_S = 3,
     SCAFFOLD_CAP = 24;
+/** Cloud shadows' darkening of the land in full daylight (render/terrain.ts TERRAIN_CLOUD). */
+const CLOUD_SHADE = 0.35;
 /** Lava light's strength from below (ember worlds), before the flicker and the night boost. */
 const LAVA_I = 0.55;
 /** A year: four seasons over SEASON_DAYS days (meadows only), as tints on swaying plants. */

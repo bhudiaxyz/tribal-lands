@@ -40,6 +40,8 @@ export const LEAF = 0x4a9a34,
     SNOW = 0xf4f8ff,
     /** Sea ice along a frozen shore (render/view.ts). */
     ICE = 0xcfe6f2,
+    /** The cursor and cast preview where a power can't be used (render/view.ts). */
+    REFUSE = 0xff5040,
     CHAR = 0x2a2420,
     EMBER = 0xff7a2a;
 

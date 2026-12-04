@@ -9,6 +9,24 @@ and their tribe settles, grows and fights on its own. Mechanics follow the genre
 settle by flat land, mana from population, divine powers, a rival god). Everything else is
 original: worlds, names, art, sound.
 
+## Contents
+
+1. [Overview](#1-overview)
+2. [Sources and reuse](#2-sources-and-reuse)
+3. [Architecture](#3-architecture)
+4. [Worlds](#4-worlds)
+5. [Terraforming](#5-terraforming)
+6. [Rules](#6-rules)
+7. [Rival AI](#7-rival-ai)
+8. [Rendering](#8-rendering)
+9. [Look and feel](#9-look-and-feel)
+10. [Characters and buildings](#10-characters-and-buildings)
+11. [Input and UI](#11-input-and-ui)
+12. [Checks and tooling](#12-checks-and-tooling)
+13. [Difficulty](#13-difficulty)
+14. [Device tiers](#14-device-tiers)
+15. [Frame loop and idle](#15-frame-loop-and-idle)
+
 ## 2. Sources and reuse
 
 The structure, style and much of the code come from the sibling projects:
@@ -33,7 +51,7 @@ src/core/      pure rules, no DOM or three.js
   rival.ts       the rival god's AI (only Game.cast)
   difficulty.ts  the difficulty curve: bands of ten worlds
   colors.ts      every shared colour, named (pure, no imports)
-  palette.ts, save.ts, random.ts
+  palette.ts, random.ts
 src/render/    reads game state, never writes it
   voxel.ts       shared: the macro / micro mesher (with surface relief), materials, Geo builder,
                  roof and wall shapes, the tier's voxel detail
@@ -52,7 +70,8 @@ src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info),
                sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
                emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
-src/db/        scores.ts (online high scores over Supabase's REST API; db/high_scores.sql)
+src/store/     local.ts (the tl-save localStorage record: progress, stars, the High scores table),
+               remote.ts (the online Hall of Fame over Supabase's REST API; db/high_scores.sql)
 src/main.ts    composition root
 ```
 
@@ -267,15 +286,30 @@ In attract mode both tribes are AI.
   world space, in gusts that roll across the island (`SWAY_UNIFORMS`; off under reduced motion).
 - **Sky:** clouds drift below the island (`createClouds(…, scale 0.24, lift −30)`) and birds cross
   above it (`scale 0.13`).
-- **Terrain edits ease in:** rebuilt chunks keep each vertex's old height (`Buf.rise`) and the
-  terrain shader (`terrainMaterial`, cache key "terrain-rise") eases it to the new one over
-  `RISE_S` (off under reduced motion).
+- **Terrain edits ease in:** rebuilt chunks keep each vertex's old height and its column's own
+  random (`Buf.rise`), and the terrain shader (`terrainMaterial`, cache key "terrain-rise") pops
+  each column into place after its own short wait (up to `STAGGER_S`) with a small overshoot,
+  over `RISE_S` (off under reduced motion). Columns move whole; while they move, walls reach down
+  to every neighbour's old height as well (`column(…, prevH)`), so no gap opens between them.
+- **Quakes and craters** (`view.quakeAt` / `view.hotAt`): a quake sends a ripple through the land
+  from its epicentre for `QUAKE_S` (`TERRAIN_QUAKES`, up to `QUAKES` at once; a function of position
+  only, so shared corners move together), and the micro tiles crack, flickering darker (`Buf.tile`,
+  a random per micro tile). A volcano's crater tiles glow ember as they cool, for `HOT_S`
+  (`TERRAIN_HOT`, bloom). Reduced motion keeps the glow and drops the ripple.
 - **Shore:** `layShore` bakes a texture at one texel per micro voxel: depth by distance from land
   (deeper water darker) and foam along the shore, read by the water shader (`shoreWater`, cache key
   "water-shore").
 - **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`).
 - **Holy sites:** a ring of standing stones round a glowing altar (`siteGeo(owner)`), tinted by
   holder.
+- **Cast preview:** with a power selected, a translucent tile on every cell it reaches round the
+  cursor (`castRadius` in `ui/hud.ts`, from `BLESS_R`, `QUAKE_R`, `SWAMP_R`, `VOLCANO_RISE`),
+  gold or `REFUSE` red like the cursor.
+- **Impact rings:** a miracle that lands sweeps a square of tiles in the caster's colour out over
+  the area it hit, fading over `RING_S` (`view.impact`). It shows the hit as it happens: the rules
+  apply a miracle at once, so there is no warning before it.
+- **Cloud shadows:** soft shade drifting downwind over the land (the terrain shader, sampled once
+  per micro tile so its edges keep the grid; `TERRAIN_CLOUD`, `CLOUD_SHADE` × daylight).
 - **Scaffolding:** a settlement that grows a level stands in scaffolding for `SCAFFOLD_S`
   (`scaffoldGeo` in `render/buildings.ts`, one InstancedMesh; `view.scaffold` on "grow" events).
 - **Wildlife:** `WILD_N` animals per world (`WILDLIFE` / `wildlifeGeo` in `render/nature.ts`: red
@@ -475,10 +509,10 @@ screens (about 3½ rows, the emblem hidden first, as trench-run) the menu scroll
 window that fades at the foot, so most of the live island stays in view.
 
 **High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's world
-stars (`totalStars` in `core/save.ts`), with the furthest world as the level text, shown alike
+stars (`totalStars` in `store/local.ts`), with the furthest world as the level text, shown alike
 (`scoresBody`), the row just signed highlighted. **High scores** is this device's: `tl-save`
 `scores` (`localQualifies`, `addLocalScore`; best first, ties to the earlier row, `LOCAL_MAX`
-kept; asserted in `scripts/check.ts`). **Hall of fame** is online (`src/db/scores.ts`, copied
+kept; asserted in `scripts/check.ts`). **Hall of fame** is online (`src/store/remote.ts`, copied
 as-is from trench-run). A won world whose score (§13) makes either table asks for a name once (kept in
 `tl-save` as `name`) and signs each table it qualifies for; Skip still keeps the row on this
 device, under the last name used. The tutorial and the daily world never count. The Hall of Fame
@@ -487,6 +521,11 @@ git-ignored); without them it says it isn't available and nothing is sent. The b
 games project: run `db/high_scores.sql` once in the Supabase SQL editor, then add the schema under
 Data API → Exposed schemas (else every request answers 406). The anon key is public, so the SQL
 lets it read and insert only.
+
+**Alerts:** the overview map pulses a red ring (`mapAlert`, `ALERT_MS`, merged within
+`ALERT_APART` cells) where a clash starts, a settlement of yours falls, the rival lands a miracle
+or gathers or marches. Its behaviour changes ("behave" events from `Game.setBehaviour`, only on a
+change) also bring a warning message: "Karrok gathers the Dusk warriors…".
 
 **Game speed:** the » view button (T) cycles `SPEEDS` (1×, 2×, 3×) by scaling the frame's
 `dt`; par and times stay in game time.

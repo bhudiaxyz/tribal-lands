@@ -12,11 +12,14 @@
  *   floats in the sky like a diorama.
  *
  * Operations
- *   - terrainChunk(w, p, cx, cy): geometry for the CHUNK × CHUNK cells of chunk (cx, cy), in
+ *   - terrainChunk(w, p, cx, cy, prev?, t0?): geometry for the CHUNK × CHUNK cells of chunk (cx, cy), in
  *     world units: cell (x, y) spans [x - N/2, x - N/2 + 1] × [y - N/2, ...], a level is STEP tall.
  *   - dirtyChunks(prev, w): which chunks changed since the snapshot `prev` (heights, decor, sea),
  *     including neighbours whose side faces depend on a changed cell. snapshot(w) takes one.
- *   - undersideGeometry(p): the island's flat underside.
+ *   - undersideGeometry(p): the island's underside, rock hanging deepest in the middle.
+ *   - terrainMaterial(): the land's shader: edits pop in column by column (prev, t0), quakes ripple
+ *     and crack the micro tiles (TERRAIN_QUAKES), a volcano's crater glows (TERRAIN_HOT), and
+ *     cloud shadows drift over it (TERRAIN_CLOUD).
  *   - cellX / cellZ: world x / z of a cell centre.
  *
  * Highlights
@@ -26,9 +29,10 @@
  * See also: core/world.ts, core/palette.ts, render/view.ts; CONTRIBUTING.md "9. Look and feel".
  */
 import * as THREE from "three";
+import { EMBER } from "../core/colors";
 import { shadeHex as shade, topColor, type BiomePalette } from "../core/palette";
 import { DECO_SWAMP, idx, inside, N, type World } from "../core/world";
-import { AO, FLAT, faceSetGeometry, MICRO, quadTriangles, voxelHash, type FaceSet } from "./voxel";
+import { AO, FLAT, faceSetGeometry, MICRO, quadTriangles, SWAY_UNIFORMS, voxelHash, type FaceSet } from "./voxel";
 
 export const STEP = 0.5;
 /** Levels of rock below sea level 0 to the island's underside. */
@@ -89,8 +93,13 @@ class Buf implements FaceSet {
     pos: number[] = [];
     nrm: number[] = [];
     col: number[] = [];
-    /** Per vertex: how far its column moved (world units, old − new) and when (terrainMaterial). */
+    /**
+     * Per vertex: how far its column moved (world units, old − new), when, and the column's own
+     * random 0..1 (terrainMaterial). Columns move whole, so their walls never part from their tops.
+     */
     rise: number[] = [];
+    /** Per vertex: its micro tile's own random 0..1 (the same on all its corners), for per-tile shading. */
+    tile: number[] = [];
     private c = new THREE.Color();
     /**
      * A quad from corner o along edges u and v (counter-clockwise seen from the normal side).
@@ -104,7 +113,9 @@ class Buf implements FaceSet {
             [o[0] + u[0] + v[0], o[1] + u[1] + v[1], o[2] + u[2] + v[2]],
             [o[0] + v[0], o[1] + v[1], o[2] + v[2]],
         ];
+        const seed = voxelHash(Math.round(o[0] * 64), Math.round(o[1] * 64), Math.round(o[2] * 64) + n[1] * 7);
         for (const i of quadTriangles(ao)) {
+            this.tile.push(seed);
             this.pos.push(p[i][0], p[i][1], p[i][2]);
             this.nrm.push(n[0], n[1], n[2]);
             this.col.push(this.c.r * ao[i], this.c.g * ao[i], this.c.b * ao[i]);
@@ -112,7 +123,8 @@ class Buf implements FaceSet {
     }
     geometry() {
         const g = faceSetGeometry(this);
-        if (this.rise.length) g.setAttribute("rise", new THREE.Float32BufferAttribute(this.rise, 2));
+        if (this.rise.length) g.setAttribute("rise", new THREE.Float32BufferAttribute(this.rise, 3));
+        g.setAttribute("tile", new THREE.Float32BufferAttribute(this.tile, 1));
         g.computeBoundingSphere();
         return g;
     }
@@ -129,10 +141,11 @@ export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number, 
     for (let y = cy * CHUNK; y < Math.min(N, (cy + 1) * CHUNK); y++)
         for (let x = cx * CHUNK; x < Math.min(N, (cx + 1) * CHUNK); x++) {
             const from = b.pos.length / 3;
-            column(b, w, p, x, y);
+            column(b, w, p, x, y, moves ? prev.h : undefined);
             const i = idx(x, y);
             const dy = moves ? (prev.h[i] - w.h[i]) * STEP : 0;
-            for (let k = from; k < b.pos.length / 3; k++) b.rise.push(dy, t0);
+            const seed = voxelHash(x, y, 91);
+            for (let k = from; k < b.pos.length / 3; k++) b.rise.push(dy, t0, seed);
         }
     return b.geometry();
 }
@@ -141,24 +154,124 @@ export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number, 
 const RISE_S = 0.22;
 /** The view's clock (seconds), for the columns easing into place. */
 export const TERRAIN_NOW = { value: 0 };
+/** Cloud shadows' strength on the land (0 = none; render/view.ts scales it by daylight). */
+export const TERRAIN_CLOUD = { value: 0 };
+/** Recent quakes the land judders round: (x, z, start time, radius) each, in world units (view.quakeAt). */
+export const QUAKES = 4;
+export const TERRAIN_QUAKES = { value: Array.from({ length: QUAKES }, () => new THREE.Vector4(0, 0, -99, 1)) };
+/** The last volcano's crater, glowing as it cools: (x, z, start time, radius) (view.hotAt). */
+export const TERRAIN_HOT = { value: new THREE.Vector4(0, 0, -99, 1) };
+/** Seconds a quake's judder and a crater's glow last; the most a column waits before rising. */
+export const QUAKE_S = 1.2,
+    HOT_S = 4;
+const STAGGER_S = 0.14;
 /** The terrain's material: lit vertex colours, moved columns easing from their old height. */
+/** Quake judder (world units at the epicentre) and the crater's glow (linear RGB, bright enough to bloom). */
+const QUAKE_AMP = "0.12";
+const HOT_RGB = new THREE.Color(EMBER)
+    .multiplyScalar(2.2)
+    .toArray()
+    .map((c) => c.toFixed(3))
+    .join(", ");
+/** Cloud shadows: noise cells per world unit, and their drift (units a second, downwind). */
+const CLOUD_SCALE = "0.1",
+    CLOUD_DRIFT = "0.012";
 export function terrainMaterial() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     m.onBeforeCompile = (sh) => {
         sh.uniforms.uNow = TERRAIN_NOW;
+        sh.uniforms.uCloud = TERRAIN_CLOUD;
+        sh.uniforms.uWind = SWAY_UNIFORMS.uWind;
+        sh.uniforms.uQuake = TERRAIN_QUAKES;
+        sh.uniforms.uHot = TERRAIN_HOT;
         sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nattribute vec2 rise;\nuniform float uNow;")
+            .replace(
+                "#include <common>",
+                `#include <common>
+                attribute vec3 rise;
+                attribute float tile;
+                uniform float uNow;
+                uniform vec4 uQuake[${QUAKES}];
+                uniform vec4 uHot;
+                varying vec2 vCloudXZ;
+                varying float vHot;
+                varying float vShake;
+                varying float vTile;`
+            )
             .replace(
                 "#include <begin_vertex>",
-                `#include <begin_vertex>
-                transformed.y += rise.x * (1.0 - smoothstep(0.0, 1.0, (uNow - rise.y) / ${RISE_S.toFixed(2)}));`
+                /* glsl */ `#include <begin_vertex>
+                // Each column waits its own moment, then pops into place with a small overshoot.
+                float tr = clamp((uNow - rise.y - rise.z * ${STAGGER_S.toFixed(2)}) / ${RISE_S.toFixed(2)}, 0.0, 1.0) - 1.0;
+                float ease = 1.0 + 2.70158 * tr * tr * tr + 1.70158 * tr * tr;
+                transformed.y += rise.x * (1.0 - ease);
+                vec2 wxz = (modelMatrix * vec4(transformed, 1.0)).xz;
+                // Quakes: a ripple runs out from the epicentre, dying away. It depends only on where a vertex
+                // is, so shared corners move together and the land never parts; vShake cracks the micro tiles' shading.
+                vShake = 0.0;
+                for (int k = 0; k < ${QUAKES}; k++) {
+                    float age = uNow - uQuake[k].z;
+                    if (age < 0.0 || age > ${QUAKE_S.toFixed(2)}) continue;
+                    float fall = max(0.0, 1.0 - distance(wxz, uQuake[k].xy) / uQuake[k].w);
+                    float s = fall * (1.0 - age / ${QUAKE_S.toFixed(2)});
+                    float d = distance(wxz, uQuake[k].xy);
+                    transformed.y += ${QUAKE_AMP} * s * sin(age * 30.0 - d * 3.5);
+                    vShake = max(vShake, s);
+                }
+                vTile = tile;
+                vCloudXZ = wxz;
+                float hAge = uNow - uHot.z;
+                vHot = hAge >= 0.0 && hAge < ${HOT_S.toFixed(1)}
+                    ? max(0.0, 1.0 - distance(wxz, uHot.xy) / uHot.w) * (1.0 - hAge / ${HOT_S.toFixed(1)}) * (0.6 + 0.4 * tile)
+                    : 0.0;`
+            );
+        // Cloud shadows drifting downwind: value noise sampled once per micro tile, so their edges
+        // keep the land's micro-voxel grid.
+        sh.fragmentShader = sh.fragmentShader
+            .replace(
+                "#include <common>",
+                `#include <common>
+                uniform float uNow;
+                uniform float uCloud;
+                uniform vec2 uWind;
+                varying vec2 vCloudXZ;
+                varying float vHot;
+                varying float vShake;
+                varying float vTile;
+                float cloudHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+                float cloudNoise(vec2 p) {
+                    vec2 i = floor(p), f = fract(p);
+                    f = f * f * (3.0 - 2.0 * f);
+                    return mix(mix(cloudHash(i), cloudHash(i + vec2(1.0, 0.0)), f.x),
+                               mix(cloudHash(i + vec2(0.0, 1.0)), cloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+                }`
+            )
+            .replace(
+                "#include <color_fragment>",
+                `#include <color_fragment>
+                vec2 cq = floor(vCloudXZ * ${MICRO.toFixed(1)}) / ${MICRO.toFixed(1)};
+                vec2 cp = cq * ${CLOUD_SCALE} - uWind * uNow * ${CLOUD_DRIFT};
+                float cn = cloudNoise(cp) * 0.65 + cloudNoise(cp * 2.1 + 7.3) * 0.35;
+                diffuseColor.rgb *= 1.0 - uCloud * smoothstep(0.5, 0.66, cn);
+                // A quake cracks the land: some micro tiles darken, flickering as it shakes.
+                diffuseColor.rgb *= 1.0 - 0.45 * vShake * step(0.6, fract(vTile * 7.0 + uNow * 9.0));`
+            )
+            .replace(
+                "#include <emissivemap_fragment>",
+                `#include <emissivemap_fragment>
+                totalEmissiveRadiance += vec3(${HOT_RGB}) * vHot;`
             );
     };
     m.customProgramCacheKey = () => "terrain-rise";
     return m;
 }
 
-function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
+/**
+ * One cell's column. With prevH (the heights before an edit, while it animates), walls reach down
+ * far enough to cover every neighbour's old height too, and this column's own drop, so no gap
+ * opens while the columns ease into place at their own pace.
+ */
+function column(b: Buf, w: World, p: BiomePalette, x: number, y: number, prevH?: Uint8Array) {
     // Micro-voxel size, rows per level, and the relief of a tuft or pebble (half a micro voxel).
     const M = 1 / MICRO,
         ROWS = Math.round(STEP * MICRO),
@@ -216,7 +329,9 @@ function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {
     for (const [dx, dy] of DIRS) {
         const nx = x + dx,
             ny = y + dy;
-        const nh = inside(nx, ny) ? w.h[idx(nx, ny)] : -BASE;
+        let nh = inside(nx, ny) ? w.h[idx(nx, ny)] : -BASE;
+        if (prevH && inside(nx, ny))
+            nh = Math.max(-BASE, Math.min(nh, prevH[idx(nx, ny)]) - Math.max(0, prevH[idx(x, y)] - h));
         if (nh >= h) continue;
         // Origin and the along-face direction for this side (wound to face outward).
         let o: number[], u: number[];

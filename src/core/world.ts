@@ -324,8 +324,10 @@ export function quake(w: World, x: number, y: number, r: () => number, changed: 
 }
 
 /** A cone of rock thrown up at (x, y), strewn with boulders. */
+/** A volcano raises its cell VOLCANO_RISE times (the slopes follow, out to as many cells). */
+export const VOLCANO_RISE = 5;
 export function volcano(w: World, x: number, y: number, r: () => number, changed: number[]) {
-    for (let k = 0; k < 5; k++) raise(w, x, y, changed);
+    for (let k = 0; k < VOLCANO_RISE; k++) raise(w, x, y, changed);
     for (const i of changed) if (r() < 0.35) w.deco[i] = DECO_ROCK;
 }
 

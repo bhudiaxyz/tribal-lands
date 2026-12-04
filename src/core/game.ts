@@ -37,7 +37,7 @@
  *     it, strength against the people inside. Fighters path over land by breadth-first search
  *     (pathTo); with no route they report `stuck` and the rival god raises causeways.
  *   - Overlays (for the view): flatMap(), influenceMap(t), territoryMap().
- *   - onEvent(e): build, grow, spawn, clash, die, drown, sink, conquer, ruin, cast, era, donate,
+ *   - onEvent(e): build, grow, spawn, clash, die, drown, sink, conquer, ruin, cast, behave, era, donate,
  *     wonder, defect, won, lost.
  *
  * Highlights
@@ -592,8 +592,13 @@ export class Game {
             if (k.tribe === t && Math.hypot(k.x - x - 0.5, k.y - y - 0.5) <= BLESS_R) k.str *= BLESS_HEAL;
     }
 
+    /** A tribe's behaviour; a change is told ("behave", at its war banner, else its totem). */
     setBehaviour(t: Tribe, b: Behaviour) {
-        this.tribes[t].behaviour = b;
+        const tr = this.tribes[t];
+        if (tr.behaviour === b) return;
+        tr.behaviour = b;
+        const at = tr.banner >= 0 && b === "fight" ? tr.banner : tr.totem;
+        this.emit("behave", t, (at % N) + 0.5, ((at / N) | 0) + 0.5);
     }
 
     /** A building falls: its people spill out as one walker. */

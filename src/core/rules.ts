@@ -377,7 +377,8 @@ export type GameEventType =
     | "thaw"
     | "taunt"
     | "site"
-    | "hold";
+    | "hold"
+    | "behave";
 export interface GameEvent {
     type: GameEventType;
     tribe: Tribe;

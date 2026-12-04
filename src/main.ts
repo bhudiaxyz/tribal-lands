@@ -16,7 +16,7 @@
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
  *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Sound.
  *   - highScores() / hallOfFame() / offerScore(g) (ui/scores.ts): two top-ten tables of world scores: High scores
- *     on this device (core/save.ts) and the online Hall of Fame (db/scores.ts, schema
+ *     on this device (store/local.ts) and the online Hall of Fame (store/remote.ts, schema
  *     tribal_lands). A won world whose score makes either asks for a name once and signs each
  *     it made. Without the Supabase settings the Hall of Fame says so and nothing is sent.
  *   - End of a world: a win records stars (or the day's best time) and shows what earned each
@@ -70,7 +70,7 @@ import {
     STAR_LOSSES,
     todaySeed,
 } from "./core/difficulty";
-import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./core/save";
+import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local";
 import { N } from "./core/world";
 import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
@@ -82,7 +82,9 @@ import { setTerrainDetail, setVoxelDetail } from "./render/voxel";
 import {
     BEHAVIOURS,
     buildToolbar,
+    castRadius,
     cellInfo,
+    mapAlert,
     drawHud,
     drawMap,
     message,
@@ -513,6 +515,13 @@ function onEvent(e: GameEvent) {
         if (preset) view.fx.play(preset, e.x + 0.5, e.y + 0.5);
         else if (fx) view.burst(e.x + 0.5, e.y + 0.5, fx[0], fx[1], fx[2]);
         else if (e.power !== "hero") view.burst(e.x + 0.5, e.y + 0.5, GLOW_PALE, 6, 1.5);
+        if (e.power === "quake") view.quakeAt(e.x, e.y);
+        if (e.power === "volcano") view.hotAt(e.x, e.y);
+        // Miracles show the area they hit; the rival's also ring the map.
+        if (!terraform && e.power !== "hero" && e.power !== "wonder") {
+            view.impact(e.x, e.y, castRadius(e.power!), TRIBES[e.tribe].primary);
+            if (!mine && castRadius(e.power!) > 0) mapAlert(e.x + 0.5, e.y + 0.5);
+        }
         if (e.power === "hero") {
             // The rival casts it anywhere: the column rises from the new champion.
             const k = g.walkers.filter((w) => w.tribe === e.tribe && w.kind === HERO).sort((a, b) => b.str - a.str)[0];
@@ -544,7 +553,7 @@ function onEvent(e: GameEvent) {
     }
     // Farming: people leaving a settlement fed by food patches carry the harvest out.
     if (e.type === "spawn" && g.at[Math.floor(e.x) + Math.floor(e.y) * N]?.food) view.fx.play("harvest", e.x, e.y);
-    if (e.type === "clash") (view.burst(e.x, e.y, WHITE, 8, 2), clashes++);
+    if (e.type === "clash") (view.burst(e.x, e.y, WHITE, 8, 2), clashes++, mapAlert(e.x, e.y));
     if (e.type === "die" || e.type === "drown" || e.type === "sink") {
         view.burst(e.x, e.y, col, 12, 2);
         if (e.type !== "die") view.fx.play(e.type, e.x, e.y);
@@ -554,6 +563,16 @@ function onEvent(e: GameEvent) {
         view.burst(e.x, e.y, col, 30, 3);
         view.fx.play("rubble", e.x, e.y, col);
         message(mine ? "A settlement taken!" : "The Dusk tribe takes a settlement!");
+        if (!mine) mapAlert(e.x, e.y);
+    }
+    // The rival's intent: a warning (and a ring on the map) when it gathers or marches.
+    if (e.type === "behave" && !mine && g.tribes[e.tribe].behaviour !== "settle") {
+        const fight = g.tribes[e.tribe].behaviour === "fight";
+        message(
+            fight ? `${g.persona.name} sends the Dusk tribe to war!` : `${g.persona.name} gathers the Dusk warriors…`,
+            2600
+        );
+        mapAlert(e.x, e.y);
     }
     if (e.type === "ruin") view.fx.play("rubble", e.x, e.y, col);
     if (e.type === "weather") message(WEATHER_NOTE[WEATHER[g.world.biome].kind], 3200);
@@ -787,6 +806,7 @@ function frame(now: number) {
         }
         setWar(Math.min(1, clashes / 6) + (game.tribes[PLAYER].behaviour === "fight" ? 0.3 : 0));
         clashes *= Math.exp(-dt * 0.5);
+        view.castArea(castRadius(POWERS[selected].id));
         view.sync(game, dt, cursor, ok, false);
     } else if (game) {
         pollPads();
