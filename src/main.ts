@@ -16,7 +16,7 @@
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
  *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Sound.
  *   - highScores() / hallOfFame() / offerScore(g) (ui/scores.ts): two top-ten tables of world scores: High scores
- *     on this device (store/local.ts) and the online Hall of Fame (store/remote.ts, schema
+ *     on this device (store/local_scores.ts) and the online Hall of Fame (store/remote_scores.ts, schema
  *     tribal_lands). A won world whose score makes either asks for a name once and signs each
  *     it made. Without the Supabase settings the Hall of Fame says so and nothing is sent.
  *   - End of a world: a win records stars (or the day's best time) and shows what earned each
@@ -70,7 +70,7 @@ import {
     STAR_LOSSES,
     todaySeed,
 } from "./core/difficulty";
-import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local";
+import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local_scores";
 import { N } from "./core/world";
 import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";

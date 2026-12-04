@@ -6,15 +6,15 @@
  *   from one prompt (after bedrock-dash).
  *
  * Operations
- *   - highScores(then?, mine?): this device's table (store/local.ts scores).
- *   - hallOfFame(then?, mine?): the online table (store/remote.ts, schema tribal_lands).
+ *   - highScores(then?, mine?): this device's table (store/local_scores.ts scores).
+ *   - hallOfFame(then?, mine?): the online table (store/remote_scores.ts, schema tribal_lands).
  *   - offerScore(game, current, refocus): the name prompt after a win, when the score qualifies.
  *
- * See also: store/local.ts, store/remote.ts, ui/menu.ts (sheets), CONTRIBUTING.md "11. Input and UI".
+ * See also: store/local_scores.ts, store/remote_scores.ts, ui/menu.ts (sheets), CONTRIBUTING.md "11. Input and UI".
  */
 import type { Game } from "../core/game";
-import { addLocalScore, localQualifies, save, setName } from "../store/local";
-import { NAME_MAX, scoreboard, type ScoreRow } from "../store/remote";
+import { addLocalScore, localQualifies, save, setName } from "../store/local_scores";
+import { NAME_MAX, scoreboard, type ScoreRow } from "../store/remote_scores";
 import { closeSheet, esc, sheetOpen, showSheet } from "./menu";
 
 /** The online Hall of Fame. */

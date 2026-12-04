@@ -509,10 +509,10 @@ screens (about 3½ rows, the emblem hidden first, as trench-run) the menu scroll
 window that fades at the foot, so most of the live island stays in view.
 
 **High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's world
-stars (`totalStars` in `store/local.ts`), with the furthest world as the level text, shown alike
+stars (`totalStars` in `store/local_scores.ts`), with the furthest world as the level text, shown alike
 (`scoresBody`), the row just signed highlighted. **High scores** is this device's: `tl-save`
 `scores` (`localQualifies`, `addLocalScore`; best first, ties to the earlier row, `LOCAL_MAX`
-kept; asserted in `scripts/check.ts`). **Hall of fame** is online (`src/store/remote.ts`, copied
+kept; asserted in `scripts/check.ts`). **Hall of fame** is online (`src/store/remote_scores.ts`, copied
 as-is from trench-run). A won world whose score (§13) makes either table asks for a name once (kept in
 `tl-save` as `name`) and signs each table it qualifies for; Skip still keeps the row on this
 device, under the last name used. The tutorial and the daily world never count. The Hall of Fame

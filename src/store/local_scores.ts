@@ -12,7 +12,7 @@
  *     offers itself from the second, ui flow in main.ts).
  *   - recordDaily(key, seconds): keeps the day's fastest win; returns whether it was a new best.
  *   - localQualifies(score) / addLocalScore(name, score, level): the local High scores table
- *     (top LOCAL_MAX; the online Hall of Fame is store/remote.ts).
+ *     (top LOCAL_MAX; the online Hall of Fame is store/remote_scores.ts).
  *   - totalStars(): the stars of every world won (boons).
  *   - setMode(mode), markHelpSeen(), setName(name).
  *
@@ -22,7 +22,7 @@
  *
  * See also: main.ts (menu, world select, end of a world), core/difficulty.ts (modes, stars).
  */
-import type { ScoreRow } from "./remote";
+import type { ScoreRow } from "./remote_scores";
 import type { Mode } from "../core/difficulty";
 
 const KEY = "tl-save";

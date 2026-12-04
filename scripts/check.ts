@@ -57,7 +57,7 @@ import {
 } from "../src/core/world.ts";
 import { rng } from "../src/core/random.ts";
 import { PERSONAS, personaFor } from "../src/core/rival.ts";
-import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/store/local.ts";
+import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/store/local_scores.ts";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
 import {
     bandName,
