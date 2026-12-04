@@ -25,6 +25,7 @@ import type { Game } from "../core/game";
 import { MAX_MANA, ALIGN_ON, ERAS, POWERS, WONDER_GOAL, type Behaviour, PLAYER } from "../core/rules";
 import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
 import { DECO_SWAMP, N } from "../core/world";
+import { CLOUD } from "../core/colors";
 
 const $ = (id: string) => document.getElementById(id)!;
 const last = new Map<string, string>();
@@ -168,7 +169,8 @@ export function message(text: string, ms = 2000) {
 // ---- Overview map -------------------------------------------------------------------------------
 
 const MAP_PX = 2;
-let mapVersion = -1;
+let mapVersion = -1,
+    mapFog = -1;
 let mapGame: Game | null = null;
 const terrainImg = document.createElement("canvas");
 
@@ -185,16 +187,23 @@ export function drawMap(g: Game, camX: number, camY: number) {
     const cv = $("h-map") as HTMLCanvasElement;
     const x = cv.getContext("2d")!;
     const w = g.world;
-    if (g !== mapGame || w.version !== mapVersion) {
+    if (g !== mapGame || w.version !== mapVersion || g.fogVersion !== mapFog) {
         mapGame = g;
         mapVersion = w.version;
+        mapFog = g.fogVersion;
         // Each world has its own size (core/world.ts N).
         cv.width = cv.height = terrainImg.width = terrainImg.height = N * MAP_PX;
         const p = BIOME_PALETTES[w.biome];
         const tx = terrainImg.getContext("2d")!;
         const img = tx.createImageData(N * MAP_PX, N * MAP_PX);
         for (let i = 0; i < N * N; i++) {
-            const c = w.h[i] <= w.sea ? p.sea : w.deco[i] === DECO_SWAMP ? p.swamp : topColor(p, w.h[i], w.sea);
+            const c = !g.explored[i]
+                ? CLOUD
+                : w.h[i] <= w.sea
+                  ? p.sea
+                  : w.deco[i] === DECO_SWAMP
+                    ? p.swamp
+                    : topColor(p, w.h[i], w.sea);
             const cx = i % N,
                 cy = (i / N) | 0;
             for (let dy = 0; dy < MAP_PX; dy++)
@@ -210,17 +219,22 @@ export function drawMap(g: Game, camX: number, camY: number) {
     }
     x.drawImage(terrainImg, 0, 0);
     const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+    // Under the fog only the player's own are drawn.
+    const shown = (cx: number, cy: number) => g.explored[Math.floor(cx) + Math.floor(cy) * N] === 1;
     for (const b of g.buildings) {
+        if (b.tribe !== PLAYER && !shown(b.x, b.y)) continue;
         x.fillStyle = hex(TRIBES[b.tribe].primary);
         x.fillRect(b.x * MAP_PX - 1, b.y * MAP_PX - 1, MAP_PX + 2, MAP_PX + 2);
     }
     // Holy sites: a ring in the holder's colour (pale when unheld).
     g.world.sites.forEach((s, k) => {
         const o = g.siteOwner[k];
+        if (!shown(s % N, (s / N) | 0)) return;
         x.strokeStyle = o < 0 ? "#f0e6c8" : hex(TRIBES[o].primary);
         x.strokeRect((s % N) * MAP_PX - 2.5, ((s / N) | 0) * MAP_PX - 2.5, MAP_PX + 5, MAP_PX + 5);
     });
     for (const k of g.walkers) {
+        if (k.tribe !== PLAYER && !shown(k.x, k.y)) continue;
         x.fillStyle = k.tribe ? "#ffb0a0" : "#ffffff";
         x.fillRect(Math.floor(k.x) * MAP_PX, Math.floor(k.y) * MAP_PX, MAP_PX, MAP_PX);
     }

@@ -147,6 +147,8 @@ export interface Difficulty {
     size: number;
     /** Extra cells of reach for the player's shaping powers (a first-band cushion). */
     reach: number;
+    /** Fog of war: the player sees only the land their people have explored (from band 2). */
+    fog: boolean;
     /** The band challenge on this world, if any. */
     challenge: Challenge | null;
     /** Par time (s) to win in, for a star (and the daily world's race). */
@@ -175,6 +177,7 @@ export function difficulty(n: number, shift = 0): Difficulty {
         sea: L(0.38, 0.55),
         reach: band === 0 ? 2 : 0,
         size: worldSize(n),
+        fog: band > 0,
         challenge: challengeFor(n),
         // Bigger rivals take longer to beat: 8 minutes rising to 16.
         par: R(480, 960),

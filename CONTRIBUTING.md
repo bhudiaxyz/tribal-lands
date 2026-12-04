@@ -177,6 +177,9 @@ decor and is reported; the game ruins any building on a changed cell.
   (`SAND_SLOW`). Snow from `ICE_AT` freezes the sea next to the land (not the edge ring): walkers
   may cross thick ice (`walkable`), nothing is built on it, and when it melts anyone on it drowns.
   `WEATHER_NOTE` words each for messages and How to play.
+- **Fog of war** (`difficulty(n).fog`, from band 2; `Game.explored`, `explore()` once a
+  second): the player's settlements, walkers and start uncover the land within `FOG_R`, for good.
+  It is the player's view only: the rules and the rival AI ignore it.
 - **Holy sites** (`holdSites`, once a second): a tribe holds a site while it alone has a
   settlement within `SITE_R`; each held site adds `SITE_MANA` mana a second and reach
   `SITE_REACH` round it (`inInfluence`, `influenceMap`).
@@ -272,6 +275,10 @@ In attract mode both tribes are AI.
 - **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`).
 - **Holy sites:** a ring of standing stones round a glowing altar (`siteGeo(owner)`), tinted by
   holder.
+- **Fog of war:** a cell-wide column of cloud voxels over each unexplored cell (`syncFog`, on
+  `fogVersion`), low and faint beside explored land and thickening to opaque `FOG_FADE` cells out
+  (per-instance opacity, `FOG_MATERIAL`, cache key "fog-fade"; blended, not hashed, which read as
+  grain). The overview map paints unexplored cells `CLOUD` and hides the rival's there.
 - **Contact shadows:** on tiers without a shadow map, a dark micro-voxel blob under each walker
   (`blobs`, one InstancedMesh).
 - **Post:** RenderPass → UnrealBloomPass (bloom tiers) → the diorama pass (tilt-shift blur at
@@ -535,6 +542,7 @@ creeps up only 20% of a band step; each new band is a clear step; it saturates a
 | Sea share | 38% → 55% |
 | Player's extra reach | +2 cells in band 1, then 0 |
 | Island size (`worldSize`, not shifted by the mode) | 36 → 48 cells by band 5 (§4) |
+| Fog of war (`fog`) | off in band 1, on from band 2 (§6) |
 
 The rival's tools arrive a band at a time (`RIVAL_UNLOCKS`): volcano from band 2, champion from 3,
 flood from 4, Wonder from 5. The Book of Worlds and the intro card show each world's band.

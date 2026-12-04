@@ -25,7 +25,22 @@
  * See also: main.ts, render/preview.ts, styles.css.
  */
 import { bandName, CHALLENGES, challengeFor, difficulty } from "../core/difficulty";
-import { ADJ, FLAT_FOR, FOOD_GROWTH, FOOD_MAX, LEVELS, POWERS, powerInfo, ROLE_LEVEL, ROLES, SITE_MANA, SITE_R, SITE_REACH, WEATHER_NOTE } from "../core/rules";
+import {
+    ADJ,
+    FLAT_FOR,
+    FOG_R,
+    FOOD_GROWTH,
+    FOOD_MAX,
+    LEVELS,
+    POWERS,
+    powerInfo,
+    ROLE_LEVEL,
+    ROLES,
+    SITE_MANA,
+    SITE_R,
+    SITE_REACH,
+    WEATHER_NOTE,
+} from "../core/rules";
 import { FOOD_NAMES } from "../render/food";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
 import { KINDS } from "../render/characters";
@@ -186,6 +201,7 @@ const RULES = `
   <li><b>Lead them.</b> Settle spreads your people out; Gather marches them to your totem and joins them into one mighty walker; Fight sends them at the enemy, rallying first at your war banner if you plant one.</li>
   <li><b>Plan with care.</b> Flatten levels whole patches at once (swipe to sculpt). The overlay shows flat land, your reach and each tribe's territory. Food (mushrooms, berries, herbs) near a settlement helps it grow; specialist buildings work better with the right neighbours.</li>
   <li><b>Hold the standing stones.</b> Settle near a holy site, with no enemy settlement as close, and it is yours: more mana, and a wider reach.</li>
+  <li><b>Explore.</b> From the second band of worlds, cloud hides the land your people haven't seen. Your settlements and walkers clear it for ${FOG_R} cells around them, and it stays clear.</li>
   <li><b>Read the weather.</b> Each land has its own: ${Object.values(WEATHER_NOTE).map(esc).join(". ")}.</li>
   <li><b>Advance.</b> As your people multiply your tribe enters the Bronze and then the Iron age: tougher walkers, finer buildings.</li>
   <li><b>Choose your nature.</b> Kind acts (Blessing, growth) make you benevolent: faster growth, and small enemy villages may join you. Cruel miracles make you wrathful: fiercer walkers and cheaper wrath.</li>

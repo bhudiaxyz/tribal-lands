@@ -222,6 +222,8 @@ export const BLESS_S = 30,
 export const BLESS_GROW = 2,
     BLESS_HEAL = 1.25;
 // ---- Holy sites (core/world.ts SITES) ----
+/** Fog of war (core/difficulty.ts fog): the player's settlements and walkers uncover the land within FOG_R cells (Chebyshev), for good. */
+export const FOG_R = 6;
 /** A tribe holds a holy site while it alone has a settlement within SITE_R cells (Chebyshev). */
 export const SITE_R = 3;
 /** Each held site adds SITE_MANA mana a second (beyond the population cap), and reach SITE_REACH round it. */

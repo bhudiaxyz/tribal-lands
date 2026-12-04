@@ -538,6 +538,27 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     ok(withSite > g.tribes[0].mana - b + 1, "a held site adds mana");
 }
 
+// ---- Fog of war ----
+{
+    const open = new Game(0, { seed: 3 });
+    ok(!open.diff.fog && open.explored.subarray(0, N * N).every((e) => e === 1), "fog: none in the first band");
+    const g = new Game(15);
+    const cell = (i: number) => g.explored[i] === 1;
+    ok(
+        g.diff.fog && cell(g.world.starts[PLAYER]) && !cell(g.world.starts[RIVAL]),
+        "fog: the player's start is clear, the rival's hidden"
+    );
+    // Alone on the island, so no clash cuts the walk short.
+    g.walkers = g.walkers.filter((k) => k.tribe === PLAYER);
+    const w = g.walkers.find((k) => k.tribe === PLAYER)!;
+    const s = g.world.starts[RIVAL];
+    const v = g.fogVersion;
+    w.x = (s % N) + 0.5;
+    w.y = ((s / N) | 0) + 0.5;
+    for (let k = 0; k < 20; k++) g.update(TICK);
+    ok(cell(s) && g.fogVersion > v, "fog: a walker clears the land round it");
+}
+
 // ---- Boons ----
 {
     ok(boonsFor(0).walkers === 0 && boonsFor(BOONS[0].stars).walkers === 1, "boons: the first unlocks at its stars");

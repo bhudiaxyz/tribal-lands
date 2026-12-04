@@ -35,8 +35,8 @@ enemy villages may join you); cruel miracles make you wrathful (fiercer walkers,
 Win by conquest, or by completing a **Wonder**. Some islands have **standing stones**: hold
 them for mana and reach, and on some worlds holding them all, or a great raid, wins too. The
 **weather** matters (rain speeds growth, ash slows it, sand slows walkers, and heavy snow freezes
-the shore so walkers can cross), and every rival god has a character of its own. The » button
-speeds the game up. Once you know the basics, the **Advanced tutorial** walks through all of this.
+the shore so walkers can cross), and every rival god has a character of its own. From the second band of
+worlds, **fog** hides the land your people haven't explored. The » button speeds the game up. Once you know the basics, the **Advanced tutorial** walks through all of this.
 
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a

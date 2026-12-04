@@ -33,7 +33,17 @@
  */
 import { BOONS, GOALS } from "../core/difficulty";
 import type { Game } from "../core/game";
-import { BLESS_GROW, PLAYER, powerInfo, RIVAL, SITE_MANA, SITE_R, SITE_REACH, WEATHER_NOTE } from "../core/rules";
+import {
+    BLESS_GROW,
+    FOG_R,
+    PLAYER,
+    powerInfo,
+    RIVAL,
+    SITE_MANA,
+    SITE_R,
+    SITE_REACH,
+    WEATHER_NOTE,
+} from "../core/rules";
 import { N } from "../core/world";
 import { isTouch } from "../player/input";
 
@@ -191,6 +201,10 @@ const ADVANCED: Step[] = [
         mark: site,
         label: "Standing stones",
         done: (g) => g.siteOwner.includes(PLAYER),
+    },
+    {
+        title: "Into the fog",
+        text: `From the second band of worlds, cloud covers the land your people haven't explored, and the rival with it. Settlements and walkers clear it for ${FOG_R} cells round them; send walkers out to find the Dusk tribe.`,
     },
     {
         title: "Other ways to win",

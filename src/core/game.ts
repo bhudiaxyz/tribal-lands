@@ -109,6 +109,7 @@ import {
     RAIN_GROW,
     SAND_SLOW,
     SITE_MANA,
+    FOG_R,
     SITE_R,
     SITE_REACH,
     WEATHER,
@@ -192,6 +193,9 @@ export class Game {
     /** Frozen sea cells walkers can cross (snow, ICE_AT); iceVersion changes when it freezes or melts. */
     ice = new Uint8Array(MAX_N * MAX_N);
     iceVersion = 0;
+    /** Cells the player has explored (all of them without fog, diff.fog); fogVersion changes as more are. */
+    explored = new Uint8Array(MAX_N * MAX_N);
+    fogVersion = 0;
     private frozen = false;
     private seen = new Uint32Array(MAX_N * MAX_N);
     private prev = new Int32Array(MAX_N * MAX_N);
@@ -229,7 +233,8 @@ export class Game {
         }));
         for (const t of [0, 1] as Tribe[]) {
             const s = this.world.starts[t];
-            for (let k = 0; k < this.diff.walkers[t] + (t === PLAYER ? this.boons.walkers : 0); k++) this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
+            for (let k = 0; k < this.diff.walkers[t] + (t === PLAYER ? this.boons.walkers : 0); k++)
+                this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
         }
         this.persona = personaFor(n, opts.seed);
         this.goal = opts.seed === undefined && this.world.sites.length ? goalFor(n) : "conquest";
@@ -237,7 +242,34 @@ export class Game {
         if (!opts.calm) this.rivals.push(new Rival(this, RIVAL, this.diff.skill, this.persona));
         if (opts.demo) this.rivals.push(new Rival(this, PLAYER, 0.5, this.persona));
         this.applyChallenge();
+        if (!this.diff.fog) this.explored.fill(1);
+        this.explore();
         this.count();
+    }
+
+    /**
+     * Fog of war: uncover the land round the player's settlements and walkers. Explored land
+     * stays uncovered. ponytail: no "seen now" layer, add one if hiding moves in explored land matters.
+     */
+    private explore() {
+        if (!this.diff.fog) return;
+        const ex = this.explored;
+        let more = false;
+        const near = (x: number, y: number) => {
+            for (let dy = -FOG_R; dy <= FOG_R; dy++)
+                for (let dx = -FOG_R; dx <= FOG_R; dx++) {
+                    const cx = Math.floor(x) + dx,
+                        cy = Math.floor(y) + dy;
+                    if (cx < 0 || cy < 0 || cx >= N || cy >= N || ex[cx + cy * N]) continue;
+                    ex[cx + cy * N] = 1;
+                    more = true;
+                }
+        };
+        for (const b of this.buildings) if (b.tribe === PLAYER) near(b.x, b.y);
+        for (const w of this.walkers) if (w.tribe === PLAYER) near(w.x, w.y);
+        const t = this.world.starts[PLAYER];
+        near(t % N, (t / N) | 0);
+        if (more) this.fogVersion++;
     }
 
     /** The band challenge's head start for the rival (core/difficulty.ts CHALLENGES). */
@@ -590,6 +622,7 @@ export class Game {
             this.neighbours();
             this.drift();
             this.holdSites();
+            this.explore();
         }
         this.walking = [this.walkerCount(0), this.walkerCount(1)];
         for (const b of this.buildings) this.grow(b);
@@ -669,7 +702,10 @@ export class Game {
         for (const w of this.walkers) this.tribes[w.tribe].pop += w.str;
         this.tribes.forEach((t, i) => {
             const held = this.siteOwner.filter((o) => o === i).length;
-            t.mana = Math.min(MAX_MANA, t.mana + TICK * (Math.min(8, 1 + (t.pop + prayer[i]) * 0.01) + SITE_MANA * held));
+            t.mana = Math.min(
+                MAX_MANA,
+                t.mana + TICK * (Math.min(8, 1 + (t.pop + prayer[i]) * 0.01) + SITE_MANA * held)
+            );
             t.peak = Math.max(t.peak, t.pop);
             while (t.era < ERAS.length - 1 && t.peak >= ERAS[t.era + 1].pop) {
                 t.era++;
@@ -960,7 +996,8 @@ export class Game {
             const sx = s % N,
                 sy = (s / N) | 0;
             let near = 0;
-            for (const b of this.buildings) if (Math.max(Math.abs(b.x - sx), Math.abs(b.y - sy)) <= SITE_R) near |= 1 << b.tribe;
+            for (const b of this.buildings)
+                if (Math.max(Math.abs(b.x - sx), Math.abs(b.y - sy)) <= SITE_R) near |= 1 << b.tribe;
             const owner = !isLand(w, s) ? -1 : near === 1 ? 0 : near === 2 ? 1 : -1;
             if (owner === this.siteOwner[k]) return;
             this.siteOwner[k] = owner;

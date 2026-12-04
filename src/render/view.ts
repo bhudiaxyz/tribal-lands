@@ -56,7 +56,16 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import type { Game } from "../core/game";
-import { ALIGN_ON, HERO, MAX_WALKERS, WEATHER, WONDER_GOAL, type Walker, type WeatherKind, PLAYER } from "../core/rules";
+import {
+    ALIGN_ON,
+    HERO,
+    MAX_WALKERS,
+    WEATHER,
+    WONDER_GOAL,
+    type Walker,
+    type WeatherKind,
+    PLAYER,
+} from "../core/rules";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, MAX_N, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
@@ -248,6 +257,9 @@ export class View {
     /** Sea ice on a frozen shore (Game.ice), rebuilt when it freezes or melts. */
     private ice!: THREE.InstancedMesh;
     private iceVersion = -1;
+    /** Fog of war: a bank of cloud over every cell the player hasn't explored (Game.explored). */
+    private fog!: THREE.InstancedMesh;
+    private fogVersion = -1;
     private overlayColors: Float32Array | null = null;
     private overlayDirty = true;
     private walkers = new Map<number, WalkerView>();
@@ -713,6 +725,12 @@ export class View {
         this.ice.receiveShadow = true;
         this.land.add(this.ice);
         this.iceVersion = -1;
+        this.fog = new THREE.InstancedMesh(fogTile(), FOG_MATERIAL, N * N);
+        this.fog.geometry.setAttribute("aFog", new THREE.InstancedBufferAttribute(new Float32Array(N * N), 1));
+        this.fog.count = 0;
+        this.fog.renderOrder = 3;
+        this.land.add(this.fog);
+        this.fogVersion = -1;
 
         // Holy sites: one mesh pair each, its geometry swapped when the holder changes.
         this.sites = w.sites.map(() => {
@@ -1021,6 +1039,7 @@ export class View {
         }
         this.syncOverlay(g);
         this.syncIce(g);
+        this.syncFog(g);
 
         if (!attract) this.fx.ambient(g, dt);
         const lit = this.daylight(g);
@@ -1055,6 +1074,50 @@ export class View {
         this.overlayDirty = true;
     }
 
+    /**
+     * Cloud over the unexplored cells, each sat on its ground. Thin and low beside explored land,
+     * thickening to opaque FOG_FADE cells out (distance by a breadth-first pass from explored cells).
+     */
+    private syncFog(g: Game) {
+        if (g.fogVersion === this.fogVersion) return;
+        this.fogVersion = g.fogVersion;
+        const w = g.world;
+        const dist = new Uint8Array(N * N).fill(FOG_FADE);
+        const queue: number[] = [];
+        for (let i = 0; i < N * N; i++) if (g.explored[i]) ((dist[i] = 0), queue.push(i));
+        for (let q = 0; q < queue.length; q++) {
+            const i = queue[q],
+                x = i % N,
+                y = (i / N) | 0;
+            if (dist[i] + 1 >= FOG_FADE) continue;
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const j = x + dx + (y + dy) * N;
+                    if (x + dx < 0 || y + dy < 0 || x + dx >= N || y + dy >= N || dist[j] <= dist[i] + 1) continue;
+                    dist[j] = dist[i] + 1;
+                    queue.push(j);
+                }
+        }
+        const alpha = this.fog.geometry.getAttribute("aFog") as THREE.InstancedBufferAttribute;
+        let n = 0;
+        this.q.identity();
+        for (let i = 0; i < N * N; i++) {
+            if (g.explored[i]) continue;
+            const x = i % N,
+                y = (i / N) | 0;
+            const f = dist[i] / FOG_FADE;
+            this.s.set(1, (FOG_LOW + FOG_VARY * (((x * 7 + y * 13) % 5) / 4)) * (0.4 + 0.6 * f), 1);
+            alpha.setX(n, FOG_NEAR + (1 - FOG_NEAR) * f * f);
+            this.fog.setMatrixAt(
+                n++,
+                this.m4.compose(this.v.set(cellX(x), Math.max(w.h[i], w.sea) * STEP, cellZ(y)), this.q, this.s)
+            );
+        }
+        this.fog.count = n;
+        this.fog.instanceMatrix.needsUpdate = true;
+        alpha.needsUpdate = true;
+    }
+
     private syncIce(g: Game) {
         if (g.iceVersion === this.iceVersion) return;
         this.iceVersion = g.iceVersion;
@@ -1064,7 +1127,10 @@ export class View {
         this.s.setScalar(1);
         for (let i = 0; i < N * N; i++)
             if (g.ice[i])
-                this.ice.setMatrixAt(n++, this.m4.compose(this.v.set(cellX(i % N), y, cellZ((i / N) | 0)), this.q, this.s));
+                this.ice.setMatrixAt(
+                    n++,
+                    this.m4.compose(this.v.set(cellX(i % N), y, cellZ((i / N) | 0)), this.q, this.s)
+                );
         this.ice.count = n;
         this.ice.instanceMatrix.needsUpdate = true;
     }
@@ -1126,7 +1192,10 @@ export class View {
             const hop = Math.min(0.5, Math.abs(ground - wv.y)) * 0.6;
             wv.c.group.position.set(x - H0, wv.y + hop, z - H0);
             if (blobs && blobs.count < BLOB_CAP) {
-                blobs.setMatrixAt(blobs.count++, this.m4.compose(this.v.set(x - H0, ground + 0.01, z - H0), this.q, this.s));
+                blobs.setMatrixAt(
+                    blobs.count++,
+                    this.m4.compose(this.v.set(x - H0, ground + 0.01, z - H0), this.q, this.s)
+                );
                 blobs.instanceMatrix.needsUpdate = true;
             }
             // Face the way they walk; in a fight, face the foe.
@@ -1265,7 +1334,8 @@ function layShore(w: World, shore: { tex: THREE.DataTexture; size: number }) {
             for (const [dx, dy] of DIRS4) {
                 const x = (i % N) + dx,
                     y = ((i / N) | 0) + dy;
-                if (x >= 0 && y >= 0 && x < N && y < N && dist[idx(x, y)] > d) ((dist[idx(x, y)] = d), next.push(idx(x, y)));
+                if (x >= 0 && y >= 0 && x < N && y < N && dist[idx(x, y)] > d)
+                    ((dist[idx(x, y)] = d), next.push(idx(x, y)));
             }
         front = next;
     }
@@ -1302,8 +1372,16 @@ const DIRS4 = [
 /** The water's material, lighter in the shallows, darker in the deep, with foam on the shore. */
 function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTexture }) {
     m.onBeforeCompile = (sh) => {
-        sh.uniforms.uShore = { get value() { return shore.tex; } };
-        sh.uniforms.uHalf = { get value() { return H0; } };
+        sh.uniforms.uShore = {
+            get value() {
+                return shore.tex;
+            },
+        };
+        sh.uniforms.uHalf = {
+            get value() {
+                return H0;
+            },
+        };
         sh.uniforms.uTime = TERRAIN_NOW;
         sh.vertexShader = sh.vertexShader
             .replace("#include <common>", "#include <common>\nvarying vec2 vWorldXZ;")
@@ -1347,10 +1425,46 @@ function blobGeometry() {
 /** Geometry for a mesh with nothing to draw (a model without glowing parts). */
 const EMPTY = new THREE.BufferGeometry();
 
+/** Fog banks: a cell-wide macro-voxel column FOG_H voxels tall, scaled FOG_LOW .. FOG_LOW + FOG_VARY per cell. */
+const FOG_H = 16,
+    FOG_LOW = 0.9,
+    FOG_VARY = 0.2;
+/** Cells over which the fog thickens from FOG_NEAR opacity (beside explored land) to opaque. */
+const FOG_FADE = 5,
+    FOG_NEAR = 0.25;
+/** The fog's material: lit like the land (so it follows the day), each instance's opacity from aFog. */
+const FOG_MATERIAL = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 1,
+    transparent: true,
+    depthWrite: false,
+});
+FOG_MATERIAL.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aFog;\nvarying float vFog;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFog = aFog;");
+    sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vFog;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vFog;");
+};
+FOG_MATERIAL.customProgramCacheKey = () => "fog-fade";
+let fogGeo: THREE.BufferGeometry | null = null;
+function fogTile() {
+    return (fogGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, FOG_H, 12, CLOUD]]).solid, BV).translate(
+        -6 * BV,
+        0,
+        -6 * BV
+    ));
+}
+
 let iceGeo: THREE.BufferGeometry | null = null;
 /** A cell of sea ice: one thin macro-voxel slab, meshed as micro voxels with their own jitter. */
 function iceTile() {
-    return (iceGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, 1, 12, ICE]]).solid, BV).translate(-6 * BV, -BV, -6 * BV));
+    return (iceGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, 1, 12, ICE]]).solid, BV).translate(
+        -6 * BV,
+        -BV,
+        -6 * BV
+    ));
 }
 
 /**
