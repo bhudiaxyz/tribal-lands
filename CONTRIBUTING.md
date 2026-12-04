@@ -468,8 +468,11 @@ Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait an
 landscape.
 
 Main menu: Continue, New game, Tutorial, Advanced tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
-Difficulty (the mode as its hint, its description as the tooltip), Sound. Every item has the same
-width, so a hint never stretches one; short landscape screens get three narrower columns.
+Difficulty (the mode as its hint, its description as the tooltip), Sound. Every item is the same size
+(`--menu-w` × `--menu-h`), so a hint never stretches one. After bedrock-dash: two centred
+columns wherever they fit, one on phones held upright; on phones upright (about 4½ items) and short
+screens (about 3½ rows, the emblem hidden first, as trench-run) the menu scrolls in a short
+window that fades at the foot, so most of the live island stays in view.
 
 **High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's world
 stars (`totalStars` in `core/save.ts`), with the furthest world as the level text, shown alike
@@ -524,7 +527,8 @@ controls and of the screen centre. A tutorial win records no world, but marks he
 - `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop,
   tablets in portrait and landscape, and phones in portrait and landscape. It checks the menu
   (every item on screen and one width, the Daily world, Tutorial and the Difficulty cycle; the
-Tutorial button is matched exactly, beside Advanced tutorial), How to
+Tutorial button is matched exactly, beside Advanced tutorial; a scrolling menu's items must each
+be reachable, fully on screen once scrolled to), How to
   play, casting, panning, the view buttons (on screen, clear of the toolbar, tilt and reset
   working), pause, and the whole tutorial with real clicks and taps (the card on screen and clear
   of the HUD's controls and the centre, each step advancing, highlights and the marker).
