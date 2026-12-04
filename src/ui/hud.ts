@@ -170,11 +170,9 @@ const MAP_PX = 2;
 let mapVersion = -1;
 let mapGame: Game | null = null;
 const terrainImg = document.createElement("canvas");
-terrainImg.width = terrainImg.height = N * MAP_PX;
 
 export function setupMap(onPick: (x: number, y: number) => void) {
     const cv = $("h-map") as HTMLCanvasElement;
-    cv.width = cv.height = N * MAP_PX;
     cv.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         const r = cv.getBoundingClientRect();
@@ -189,6 +187,8 @@ export function drawMap(g: Game, camX: number, camY: number) {
     if (g !== mapGame || w.version !== mapVersion) {
         mapGame = g;
         mapVersion = w.version;
+        // Each world has its own size (core/world.ts N).
+        cv.width = cv.height = terrainImg.width = terrainImg.height = N * MAP_PX;
         const p = BIOME_PALETTES[w.biome];
         const tx = terrainImg.getContext("2d")!;
         const img = tx.createImageData(N * MAP_PX, N * MAP_PX);

@@ -112,6 +112,7 @@ import {
     makeWorld,
     MAX_H,
     MAX_SEA,
+    MAX_N,
     N,
     NEIGH8,
     openDeco,
@@ -133,7 +134,7 @@ export class Game {
     buildings: Building[] = [];
     walkers: Walker[] = [];
     /** Building standing on each cell. */
-    at: (Building | null)[] = new Array(N * N).fill(null);
+    at: (Building | null)[] = new Array(MAX_N * MAX_N).fill(null);
     phase: "play" | "won" | "lost" = "play";
     /** How the world was decided: "conquest" or "wonder". */
     victory: "conquest" | "wonder" | "" = "";
@@ -149,12 +150,13 @@ export class Game {
     private rivals: Rival[] = [];
     /** Walkers per tribe, counted once per tick (and bumped as walkers are sent out). */
     private walking = [0, 0];
-    // Pathfinding scratch (pathTo), allocated once.
-    private mask = new Uint8Array(N * N);
+    // Pathfinding scratch (pathTo), allocated once: field initialisers run before the constructor
+    // makes the world (and sets N), so they take the largest size.
+    private mask = new Uint8Array(MAX_N * MAX_N);
     private maskTick = -1;
-    private seen = new Uint32Array(N * N);
-    private prev = new Int32Array(N * N);
-    private queue = new Int32Array(N * N);
+    private seen = new Uint32Array(MAX_N * MAX_N);
+    private prev = new Int32Array(MAX_N * MAX_N);
+    private queue = new Int32Array(MAX_N * MAX_N);
     private stamp = 0;
 
     /**

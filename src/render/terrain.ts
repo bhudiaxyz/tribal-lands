@@ -34,9 +34,15 @@ export const STEP = 0.5;
 /** Levels of rock below sea level 0 to the island's underside. */
 export const BASE = 6;
 export const CHUNK = 8;
-export const CHUNKS = N / CHUNK;
+/** Chunks along each side of the current world (the last may be partial). */
+export let CHUNKS = Math.ceil(N / CHUNK);
 /** Half the island (world units): cell (x, y) sits at world (x - H0 + 0.5, ·, y - H0 + 0.5). */
-export const H0 = N / 2;
+export let H0 = N / 2;
+/** Re-derive CHUNKS and H0 for a new world's size (core/world.ts N); the view calls it first. */
+export function fitTerrain() {
+    CHUNKS = Math.ceil(N / CHUNK);
+    H0 = N / 2;
+}
 
 export const cellX = (x: number) => x - H0 + 0.5;
 export const cellZ = (y: number) => y - H0 + 0.5;
@@ -111,8 +117,8 @@ class Buf implements FaceSet {
 
 export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number) {
     const b = new Buf();
-    for (let y = cy * CHUNK; y < (cy + 1) * CHUNK; y++)
-        for (let x = cx * CHUNK; x < (cx + 1) * CHUNK; x++) column(b, w, p, x, y);
+    for (let y = cy * CHUNK; y < Math.min(N, (cy + 1) * CHUNK); y++)
+        for (let x = cx * CHUNK; x < Math.min(N, (cx + 1) * CHUNK); x++) column(b, w, p, x, y);
     return b.geometry();
 }
 

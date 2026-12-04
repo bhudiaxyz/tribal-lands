@@ -13,7 +13,11 @@
  *     saturates at world 100 (MAX_DIFFICULTY_AT).
  *   - Knobs: the rival's skill (how often it thinks, how much it does, how bold it is), both
  *     tribes' starting mana and walkers, the share of the island under the sea, and the
- *     player's extra reach on the first band.
+ *     player's extra reach on the first band, and the island's size (WORLD_SIZE).
+ *   - worldSize(n): the island's width in cells, from WORLD_SIZE[0] up to WORLD_SIZE[1]: it
+ *     grows SIZE_BAND_STEP cells at the start of every band and SIZE_MID_STEP halfway through,
+ *     then holds at full size. Not shifted by the mode, so a world is the same island in every
+ *     mode and on a retry.
  *   - The rival's tools arrive a band at a time (RIVAL_UNLOCKS), so each is met on its own:
  *     volcano from band 2, champion from 3, flood from 4, Wonder from 5.
  *   - BAND_NAMES / bandName(n, shift): the label for world n's band.
@@ -25,7 +29,7 @@
  *   - starsFor(result): 0-3 stars for a world (win, within par, by Wonder or with few losses).
  *
  * Usage
- *   core/game.ts (starting conditions, the rival), core/world.ts (sea share), core/rival.ts
+ *   core/game.ts (starting conditions, the rival), core/world.ts (sea share, size), core/rival.ts
  *   (unlocks), ui/menu.ts (Book of Worlds, intro card).
  *
  * See also: scripts/check.ts (the curve never eases); CONTRIBUTING.md "13. Difficulty".
@@ -34,6 +38,11 @@ export const BAND = 10;
 /** World number (1-based) where the curve reaches full difficulty and holds. */
 export const MAX_DIFFICULTY_AT = 100;
 const WITHIN = 0.2;
+/** The island's width in cells: the first world's, and the largest (world MAX_DIFFICULTY_AT on). */
+export const WORLD_SIZE = [36, 48] as const;
+/** Cells the island grows at the start of every band, and again halfway through one. */
+const SIZE_BAND_STEP = 2,
+    SIZE_MID_STEP = 1;
 
 export const BAND_NAMES = [
     "Very easy",
@@ -90,6 +99,8 @@ export interface Difficulty {
     walkers: [number, number];
     /** Share of the island under the sea at the start, 0..1. */
     sea: number;
+    /** The island's width and depth in cells (worldSize). */
+    size: number;
     /** Extra cells of reach for the player's shaping powers (a first-band cushion). */
     reach: number;
     /** The band challenge on this world, if any. */
@@ -119,10 +130,17 @@ export function difficulty(n: number, shift = 0): Difficulty {
         walkers: [R(4, 3), R(2, 5)],
         sea: L(0.38, 0.55),
         reach: band === 0 ? 2 : 0,
+        size: worldSize(n),
         challenge: challengeFor(n),
         // Bigger rivals take longer to beat: 8 minutes rising to 16.
         par: R(480, 960),
     };
+}
+
+export function worldSize(n: number) {
+    const k = Math.max(n, 0);
+    const mid = k % BAND >= BAND / 2 ? SIZE_MID_STEP : 0;
+    return Math.min(WORLD_SIZE[1], WORLD_SIZE[0] + Math.floor(k / BAND) * (SIZE_BAND_STEP + SIZE_MID_STEP) + mid);
 }
 
 export const bandName = (n: number, shift = 0) => BAND_NAMES[difficulty(n, shift).band - 1];

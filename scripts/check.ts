@@ -58,11 +58,13 @@ import {
     challengeFor,
     dailyN,
     difficulty,
+    worldSize,
     MODES,
     rivalUses,
     STAR_LOSSES,
     starsFor,
     todaySeed,
+    WORLD_SIZE,
 } from "../src/core/difficulty.ts";
 
 let failed = 0;
@@ -132,7 +134,7 @@ ok(levelFor(0) === 0 && levelFor(4) === 1 && levelFor(24) === 5 && levelFor(13) 
     g.walkers = [];
     // A walker on flat open land founds a castle-sized settlement.
     (g as any).addWalker(0, 20.5, 20.5, 10, 0);
-    (g as any).addWalker(1, 40.5, 40.5, 10, 0);
+    (g as any).addWalker(1, N - 7.5, N - 7.5, 10, 0);
     for (let i = 0; i < 40; i++) g.update(TICK);
     const b0 = g.buildings.find((b) => b.tribe === 0);
     ok(b0 && b0.level === 5, `flat land founds a castle (got ${b0?.level})`);
@@ -173,7 +175,7 @@ ok(levelFor(0) === 0 && levelFor(4) === 1 && levelFor(24) === 5 && levelFor(13) 
     ok(!g.canBuild(i), "trees block building");
     g.world.deco[i] = DECO_FLORA;
     (g as any).addWalker(0, 20.5, 20.5, 10, 0);
-    (g as any).addWalker(1, 40.5, 40.5, 10, 0);
+    (g as any).addWalker(1, N - 7.5, N - 7.5, 10, 0);
     for (let k = 0; k < 40; k++) g.update(TICK);
     const built = g.buildings.find((b) => b.tribe === 0);
     ok(built && g.world.deco[built.i] === DECO_NONE, "founding clears the undergrowth");
@@ -248,13 +250,16 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     // The war banner: fighters rally to it before seeking the enemy, then are free to fight.
     const g = sandbox();
     const a = add(g, 0, 10, 10, 20, 3);
-    add(g, 1, 10, 40, 5);
+    add(g, 1, 10, N - 8, 5);
     g.setBehaviour(0, "fight");
     g.tribes[0].mana = 10;
-    ok(g.cast(0, "banner", 40, 10), "plant a banner");
+    ok(g.cast(0, "banner", N - 8, 10), "plant a banner");
     for (let k = 0; k < 600 && a.rally < 0; k++) g.update(TICK);
-    ok(a.rally === idx(40, 10) && Math.hypot(a.x - 40.5, a.y - 10.5) < 4.5, "fighters rally at the banner first");
-    ok(g.cast(0, "banner", 40, 10) && g.tribes[0].banner === -1, "tapping the banner again lowers it");
+    ok(
+        a.rally === idx(N - 8, 10) && Math.hypot(a.x - (N - 7.5), a.y - 10.5) < 4.5,
+        "fighters rally at the banner first"
+    );
+    ok(g.cast(0, "banner", N - 8, 10) && g.tribes[0].banner === -1, "tapping the banner again lowers it");
 }
 {
     // Adjacency: temples pray harder among homes, rival armouries cancel out, healers speed homes.
@@ -282,7 +287,7 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     // Eras rise with the peak population, never fall, and send stronger walkers out.
     const g = sandbox();
     add(g, 0, 5, 5, ERAS[1].pop + 10);
-    add(g, 1, 40, 40, 5);
+    add(g, 1, N - 8, N - 8, 5);
     (g as any).count();
     ok(g.tribes[0].era === 1, "Bronze age at its population");
     g.walkers[0].str = 1;
@@ -292,7 +297,7 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
 {
     // A wonder: founded on level 3 × 3 ground, built by gathering walkers, wins the world.
     const g = sandbox();
-    add(g, 1, 40, 40, 5);
+    add(g, 1, N - 8, N - 8, 5);
     for (let k = 0; k < 6; k++) add(g, 0, 18 + k, 22, 150);
     g.tribes[0].mana = 300;
     ok(g.cast(0, "wonder", 20, 20), "found a wonder");
@@ -305,14 +310,14 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     );
     const h = sandbox();
     add(h, 0, 20, 21, 5);
-    add(h, 1, 40, 40, 5);
+    add(h, 1, N - 8, N - 8, 5);
     h.tribes[0].mana = 300;
     h.cast(0, "wonder", 20, 20);
     h.cast(0, "raise", 21, 21);
     ok(!h.tribes[0].wonder, "moving the ground under a wonder brings it down");
     const f = sandbox();
     add(f, 0, 20, 21, 5);
-    add(f, 1, 40, 40, 5);
+    add(f, 1, N - 8, N - 8, 5);
     f.tribes[0].mana = 300;
     f.cast(0, "wonder", 20, 20);
     ok(f.castBlock(0, "flatten", 22, 22) !== "" && !!f.tribes[0].wonder, "flatten never topples a wonder by accident");
@@ -321,7 +326,7 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     // Alignment: cruel miracles make a god wrathful (cheaper wrath, fiercer walkers); kind ones benevolent.
     const g = sandbox();
     add(g, 0, 20, 20, 5);
-    add(g, 1, 40, 40, 5);
+    add(g, 1, N - 8, N - 8, 5);
     g.tribes[0].align = -0.5;
     ok(
         g.costOf(0, "quake") < powerInfo("quake").cost && g.costOf(0, "raise") === 1,
@@ -338,8 +343,8 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     // Blessing doubles growth nearby for a while.
     const g = sandbox();
     const b = put(g, 0, 20, 20, 2, "home", 1);
-    const far = put(g, 0, 40, 40, 2, "home", 1);
-    add(g, 1, 5, 40, 5);
+    const far = put(g, 0, N - 8, N - 8, 2, "home", 1);
+    add(g, 1, 5, N - 8, 5);
     g.tribes[0].mana = 200;
     g.cast(0, "blessing", 20, 20);
     for (let k = 0; k < 20; k++) ((g as any).grow(b), (g as any).grow(far));
@@ -349,7 +354,7 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     // Food: each patch within ADJ adds growth, up to FOOD_MAX.
     const g = sandbox();
     const fed = put(g, 0, 20, 20, 2, "home", 1);
-    const plain = put(g, 0, 40, 40, 2, "home", 1);
+    const plain = put(g, 0, N - 8, N - 8, 2, "home", 1);
     for (let k = 0; k < 8; k++) g.world.deco[idx(18 + k, 22)] = DECO_FOOD;
     (g as any).neighbours();
     ok(fed.food === FOOD_MAX && !plain.food, `food patches counted, capped (${fed.food})`);
@@ -383,6 +388,26 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     let eases = false;
     for (let n = 1; n < 120; n++) if (difficulty(n).skill < difficulty(n - 1).skill) eases = true;
     ok(!eases, "the rival never gets weaker as worlds go on");
+    // Island size: smallest first, never shrinking, the biggest steps at the start of a band.
+    const size = worldSize;
+    let shrinks = false,
+        bandStep = Infinity,
+        innerStep = 0;
+    for (let n = 1; n < 120; n++) {
+        const d = size(n) - size(n - 1);
+        if (d < 0) shrinks = true;
+        if (size(n) < WORLD_SIZE[1]) n % 10 ? (innerStep = Math.max(innerStep, d)) : (bandStep = Math.min(bandStep, d));
+    }
+    ok(
+        size(0) === WORLD_SIZE[0] && size(99) === WORLD_SIZE[1] && size(150) === WORLD_SIZE[1],
+        "island size runs its range"
+    );
+    ok(!shrinks, "islands never shrink as worlds go on");
+    ok(bandStep > innerStep && innerStep >= 1, "each band starts with the island's biggest growth step");
+    ok(size(9) < size(19) && size(10) > size(9), "islands grow inside a band and at its start");
+    ok(difficulty(25, 1).size === difficulty(25).size, "the mode doesn't change the island");
+    const small = makeWorld(0);
+    ok(N === WORLD_SIZE[0] && small.h.length === N * N, "a world is meshed at its own size");
     ok(difficulty(9).band === 1 && difficulty(10).band === 2, "a new band every ten worlds");
     ok(
         !rivalUses(0, "flood") && rivalUses(45, "flood") && !rivalUses(39, "wonder") && rivalUses(40, "wonder"),

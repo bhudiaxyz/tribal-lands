@@ -49,7 +49,7 @@ shapes of stone. The land answers every miracle: clods fly when you dig, settlem
 rubble, volcanoes spit lava and smoke, quakes raise dust and fields give off pollen. Days turn to moonlit nights, when torches
 light up the settlements and chimneys smoke; rain, snow, ash or blowing sand come and go with
 each land, trees sway in the wind, and the sea pours off the island's edge. Worlds come in bands
-of ten, from Very Easy to Godlike, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
+of ten, from Very Easy to Godlike, the islands growing larger as you go, and every world's rival is a little sharper than the last. Its fighters find their way round water, and its god will
 raise causeways to reach you.
 
 ## Run it

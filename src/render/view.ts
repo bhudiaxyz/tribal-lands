@@ -57,7 +57,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { Game } from "../core/game";
 import { ALIGN_ON, HERO, WONDER_GOAL, type Walker, PLAYER } from "../core/rules";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
-import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, N, type World } from "../core/world";
+import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, MAX_N, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
 import { createFalls, createWeather, type WeatherKind } from "../fx/weather";
@@ -98,6 +98,7 @@ import {
     cellZ,
     H0,
     dirtyChunks,
+    fitTerrain,
     snapshot,
     STEP,
     terrainChunk,
@@ -172,7 +173,7 @@ const WEATHER: Record<string, { kind: WeatherKind; often: number; overcast: numb
     ember: { kind: "ash", often: -0.5, overcast: 0.15 },
 };
 const RAIN = 0x9ab4d0;
-const DECO_CAP = N * N;
+const DECO_CAP = MAX_N * MAX_N;
 
 interface WalkerView {
     c: Character;
@@ -564,6 +565,9 @@ export class View {
 
     private build(g: Game) {
         const w = g.world;
+        // N is this world's size by now (makeWorld): terrain sizes and the water tiling follow it.
+        fitTerrain();
+        for (const t of [this.waterTex, this.lavaTex]) t.repeat.set(N / WATER_CELLS, N / WATER_CELLS);
         this.game = g;
         this.world = w;
         this.pal = BIOME_PALETTES[w.biome];

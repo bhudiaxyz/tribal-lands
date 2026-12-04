@@ -4,7 +4,7 @@ Technical notes for anyone changing the game. Source file headers cite these sec
 
 ## 1. Overview
 
-A god game on a 48 × 48 floating voxel island. The player is a god: they terraform the land,
+A god game on a floating voxel island of up to 48 × 48 cells (`MAX_N`). The player is a god: they terraform the land,
 and their tribe settles, grows and fights on its own. Mechanics follow the genre (terraform,
 settle by flat land, mana from population, divine powers, a rival god). Everything else is
 original: worlds, names, art, sound.
@@ -73,6 +73,14 @@ tribes), terrain radii in `core/world.ts` (`QUAKE_R`, `SWAMP_R`), colours in `co
 
 `makeWorld(n)` seeds the world with `n * 7919 + 1337`.
 
+- **Size:** world n is `worldSize(n)` cells square (`core/difficulty.ts`): 36 on the first
+  world, growing `SIZE_BAND_STEP` (2) cells at the start of every band and `SIZE_MID_STEP` (1)
+  halfway through, so it is full size (`MAX_N`) from band 5 on. The mode and the adaptive ease
+  don't change it, so a world is the same island on every try. `N` in `core/world.ts` is the
+  size of the world made last, read live by every module: one world is in play at a time.
+  Buffers that outlive a world (the game's pathfinding scratch, the decor instance caps) are
+  sized `MAX_N × MAX_N`; the view re-derives its chunk grid and half-width (`fitTerrain`) and the
+  overview map resizes on each new world.
 - **Shape:** fbm value noise is shaped into an island by a mixed radial / square falloff.
 - **Sea and height:** sea level is a quantile, so 38-55% of cells are sea. Land heights follow
   `t^1.25 × MAX_H`. The edge ring is always sea. `relax()` then enforces the one-step rule.
@@ -482,6 +490,7 @@ creeps up only 20% of a band step; each new band is a clear step; it saturates a
 | Starting walkers (player, rival) | 4, 2 → 3, 5 |
 | Sea share | 38% → 55% |
 | Player's extra reach | +2 cells in band 1, then 0 |
+| Island size (`worldSize`, not shifted by the mode) | 36 → 48 cells by band 5 (§4) |
 
 The rival's tools arrive a band at a time (`RIVAL_UNLOCKS`): volcano from band 2, champion from 3,
 flood from 4, Wonder from 5. The Book of Worlds and the intro card show each world's band.

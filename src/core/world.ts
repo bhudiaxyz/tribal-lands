@@ -3,8 +3,9 @@
  * operations divine powers are built from.
  *
  * Purpose
- *   One world per number n, generated from a seed: a 48 × 48 grid of voxel columns (heights
- *   0..8) floating as an island in a sea. Every height difference between neighbours (all 8)
+ *   One world per number n, generated from a seed: an N × N grid of voxel columns (heights
+ *   0..8) floating as an island in a sea. N grows with the world number (core/difficulty.ts
+ *   worldSize), up to MAX_N. Every height difference between neighbours (all 8)
  *   is at most one level, so the land is always walkable terraces, and any edit keeps it so.
  *
  * Operations
@@ -22,15 +23,22 @@
  *
  * Highlights
  *   - Pure: no DOM, no three.js, so scripts/check.ts runs it headless.
+ *   - N is the size of the world made last: makeWorld sets it, and every module reads it live
+ *     (an ES module binding), so only one world is in play at a time. Buffers that outlive a world
+ *     are sized MAX_N × MAX_N.
  *   - w.version increments on every edit; the view rebuilds the terrain mesh when it changes.
  *
  * See also: core/game.ts (buildings, walkers, powers), render/view.ts (terrain mesh);
  * CONTRIBUTING.md "4. Worlds" and "5. Terraforming".
  */
-import { difficulty } from "./difficulty";
+import { difficulty, WORLD_SIZE } from "./difficulty";
 import { fbm, noise2, rng } from "./random";
 
-export const N = 48;
+/** The largest world's width in cells. */
+export const MAX_N = WORLD_SIZE[1];
+// ponytail: one world at a time (the last made sets N); give World its own size if two must coexist.
+/** The current world's width in cells (set by makeWorld). */
+export let N: number = MAX_N;
 export const MAX_H = 8;
 export const MAX_SEA = 3;
 
@@ -141,6 +149,7 @@ export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {
     const seed = opts.seed === undefined ? (n * 7919 + 1337) >>> 0 : (opts.seed * 2654435761) >>> 0;
     const diff = difficulty(n, opts.shift);
     const challenge = opts.seed === undefined ? diff.challenge : null;
+    N = diff.size;
     const r = rng(seed);
     const nz = noise2(seed);
     const freq = 2.6 + r() * 2.2;
