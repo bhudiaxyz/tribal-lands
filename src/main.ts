@@ -339,7 +339,6 @@ function showMenu() {
         },
         {
             label: "Advanced tutorial",
-            hint: "Weather, stones, boons",
             action: () => startRun(ADVANCED_N, { tutorial: true, advanced: true }),
         },
         {

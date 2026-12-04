@@ -20,6 +20,7 @@ Screenshots of every step go to out_dir (default: shots/). Software GL is slow, 
 window.__game rather than sleeping fixed times. After mayhem-miner's smoke test.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -121,7 +122,7 @@ def tutorial(page, name, viewport, touch):
     page.click("#t-pause")
     page.wait_for_selector("#pause.open", timeout=10_000)
     page.locator("#pause nav button", has_text="Main menu").click()
-    page.locator(".ls-menu .menu-btn", has_text="Tutorial").click()
+    page.locator(".ls-menu .menu-btn", has_text=re.compile(r"^Tutorial")).click()
     page.wait_for_function("window.__game && window.__game.phase === 'play'", timeout=30_000)
     page.wait_for_selector("#coach:not([hidden])", timeout=10_000)
     page.wait_for_timeout(1200)

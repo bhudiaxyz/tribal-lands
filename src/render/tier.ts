@@ -6,13 +6,13 @@
  *   eight years old, so every one stays smooth. Based on mayhem-miner's tier module, with
  *   voxel-planet's fifth "very-low" tier and its world-detail knobs.
  *     high         desktop discrete GPU / Apple Silicon: DPR 2, 4x MSAA, bloom, soft shadows,
- *                  full micro-voxel detail, uncapped frame rate
+ *                  finest terrain (models SUB 2 on every tier above very-low), uncapped frame rate
  *     mobile-high  flagship phone / tablet, any WebGL2 iPad / iPhone: DPR 2 (≤ 3.7 MP), 2x MSAA,
  *                  bloom, soft shadows, full detail, 60 fps cap
  *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, no
  *                  shadows, full detail, 60 fps
  *     low          older Intel UHD/HD, 2018-19 budget phones, software GL on desktop: DPR 1, no
- *                  MSAA / bloom / shadows, coarser micro voxels (SUB 2, terrain 2 per cell), 60 fps
+ *                  MSAA / bloom / shadows, coarser terrain (2 per cell), 60 fps
  *     very-low     2016-18 phones (Adreno 5xx, older Mali, PowerVR), ≤ 4 cores or ≤ 2 GB: DPR 1
  *                  (≤ 0.9 MP), macro voxels only on models, half the undergrowth, few clouds,
  *                  no birds, 30 fps
@@ -78,7 +78,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         shadowMap: 2048,
         softShadows: true,
         particles: 900,
-        sub: 4,
+        sub: 2,
         micro: 6,
         flora: 1,
         clouds: 30,
@@ -96,7 +96,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         shadowMap: 1024,
         softShadows: true,
         particles: 400,
-        sub: 3,
+        sub: 2,
         micro: 4,
         flora: 1,
         clouds: 20,
@@ -114,7 +114,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         shadowMap: 0,
         softShadows: false,
         particles: 400,
-        sub: 3,
+        sub: 2,
         micro: 4,
         flora: 1,
         clouds: 16,

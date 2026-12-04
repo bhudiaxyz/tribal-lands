@@ -289,7 +289,7 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 | --- | --- | --- | --- |
 | Terrain columns | 1 cell (a level is 0.5 tall) | 1/6 tiles (high tier) or 1/4, plus a few tufts and pebbles | `render/terrain.ts` (`MICRO` in `render/voxel.ts`) |
 | Water and lava | 1 cell shade | 1/6 or 1/4 texels, drifting in whole texels | `render/view.ts` (`waterTexture`) |
-| Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/48 (`SUB` = 4, high tier), 1/36 (`SUB` = 3) | `render/voxel.ts` |
+| Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/24 (`SUB` = 2) | `render/voxel.ts` |
 | Overlay tiles | 11/12 cell | 1/48 or 1/36 | `render/view.ts` (`overlayMesh`) |
 | Walkers | 1/28 (`VOX`) | 1/112 or 1/84 | `render/characters.ts` |
 | Birds | 0.14 × flock scale | ÷ 3 | `fx/birds.ts` |
@@ -298,8 +298,9 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 
 - **Biomes** (`core/palette.ts`): meadow, dunes, frost, ember. Each defines sea, sand, a low-to-high
   land gradient, rock, snow, earth, stone, swamp, sky and lights.
-On the high tier models get `SUB` 4 and the terrain `MICRO` 6; elsewhere the micro detail drops
-(`SUB` 3 → 2 → 1, terrain `MICRO` 4 → 2; §14). The macro shapes never change.
+Models get `SUB` 2 on every tier but the lowest (1): at the game's camera distance finer micro
+voxels fall under a couple of pixels and their jitter reads as fuzzy edges. The terrain keeps
+more (`MICRO` 6 on high, 4 → 2 below; §14). The macro shapes never change.
 
 **Corner shading** (ambient occlusion, `AO` in `render/voxel.ts`): every face corner darkens by how
 many of the three cells in front of it are solid (`AO` = 1, 0.82, 0.68, 0.56), and each quad is
@@ -578,9 +579,9 @@ stay slow (its bar is relaxed on the 30 fps tier).
 
 | Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | Weather drops, falls per cell | fps |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 4, 6 | 100%, 30, 9 | 7000, 28 | display |
-| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 3, 4 | 100%, 20, 7 | 3500, 18 | 60 |
-| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 3, 4 | 100%, 16, 6 | 3000, 16 | 60 |
+| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 2, 6 | 100%, 30, 9 | 7000, 28 | display |
+| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 2, 4 | 100%, 20, 7 | 3500, 18 | 60 |
+| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 2, 4 | 100%, 16, 6 | 3000, 16 | 60 |
 | low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 1500, 10 | 60 |
 | very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | none, 6 | 30 |
 

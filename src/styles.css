@@ -748,6 +748,12 @@ body.playing #boot {
         margin: 6px auto;
     }
 }
+/* Phones on their side: three columns, so every item fits above the fold. */
+@media (max-height: 420px) and (min-width: 760px) {
+    .ls-menu {
+        --menu-cols: 3;
+    }
+}
 @media (max-height: 420px) {
     .ls-emblem {
         width: 56px;
