@@ -89,6 +89,8 @@ class Buf implements FaceSet {
     pos: number[] = [];
     nrm: number[] = [];
     col: number[] = [];
+    /** Per vertex: how far its column moved (world units, old − new) and when (terrainMaterial). */
+    rise: number[] = [];
     private c = new THREE.Color();
     /**
      * A quad from corner o along edges u and v (counter-clockwise seen from the normal side).
@@ -110,16 +112,50 @@ class Buf implements FaceSet {
     }
     geometry() {
         const g = faceSetGeometry(this);
+        if (this.rise.length) g.setAttribute("rise", new THREE.Float32BufferAttribute(this.rise, 2));
         g.computeBoundingSphere();
         return g;
     }
 }
 
-export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number) {
+/**
+ * The chunk's geometry. With `prev` (the terrain before an edit) and the time `t0`, every column
+ * that moved starts at its old height and eases to its new one (terrainMaterial); a sea change
+ * moves nothing.
+ */
+export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number, prev?: Snapshot, t0 = 0) {
     const b = new Buf();
+    const moves = !!prev && prev.sea === w.sea;
     for (let y = cy * CHUNK; y < Math.min(N, (cy + 1) * CHUNK); y++)
-        for (let x = cx * CHUNK; x < Math.min(N, (cx + 1) * CHUNK); x++) column(b, w, p, x, y);
+        for (let x = cx * CHUNK; x < Math.min(N, (cx + 1) * CHUNK); x++) {
+            const from = b.pos.length / 3;
+            column(b, w, p, x, y);
+            const i = idx(x, y);
+            const dy = moves ? (prev.h[i] - w.h[i]) * STEP : 0;
+            for (let k = from; k < b.pos.length / 3; k++) b.rise.push(dy, t0);
+        }
     return b.geometry();
+}
+
+/** Seconds a raised or lowered column takes to ease into place. */
+const RISE_S = 0.22;
+/** The view's clock (seconds), for the columns easing into place. */
+export const TERRAIN_NOW = { value: 0 };
+/** The terrain's material: lit vertex colours, moved columns easing from their old height. */
+export function terrainMaterial() {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    m.onBeforeCompile = (sh) => {
+        sh.uniforms.uNow = TERRAIN_NOW;
+        sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nattribute vec2 rise;\nuniform float uNow;")
+            .replace(
+                "#include <begin_vertex>",
+                `#include <begin_vertex>
+                transformed.y += rise.x * (1.0 - smoothstep(0.0, 1.0, (uNow - rise.y) / ${RISE_S.toFixed(2)}));`
+            );
+    };
+    m.customProgramCacheKey = () => "terrain-rise";
+    return m;
 }
 
 function column(b: Buf, w: World, p: BiomePalette, x: number, y: number) {

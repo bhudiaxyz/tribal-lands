@@ -635,15 +635,18 @@ body.playing #boot {
 #boot.ready .ls-tip {
     display: none;
 }
+/* The main menu: one size of button everywhere, in one column, or two on shorter screens, so the
+   live island behind it stays in view. */
 .ls-menu {
     display: none;
-    flex-direction: column;
-    gap: 10px;
-    align-items: center;
-    margin: 16px 0;
+    grid-template-columns: repeat(var(--menu-cols, 1), var(--menu-w));
+    gap: 6px;
+    justify-content: center;
+    margin: 12px auto;
+    --menu-w: min(236px, calc(100vw - 32px));
 }
 #boot.ready .ls-menu {
-    display: flex;
+    display: grid;
 }
 .menu-btn,
 .panel nav button,
@@ -666,11 +669,16 @@ body.playing #boot {
         box-shadow 0.1s;
 }
 .menu-btn {
-    /* One width for every item, so a long hint never stretches its button out of line. */
-    width: min(270px, calc(100vw - 32px));
+    /* One size for every item, so a long hint never stretches its button out of line. */
+    width: 100%;
+    height: 40px;
+    min-height: 0;
+    padding: 0 14px;
+    gap: 10px;
+    font-size: 14px;
 }
 .menu-btn small {
-    font: 13px var(--text);
+    font: 12px var(--text);
     color: var(--ink-soft);
     white-space: nowrap;
     overflow: hidden;
@@ -699,52 +707,55 @@ body.playing #boot {
 #boot.ready .ls-controls {
     display: block;
 }
-/* Medium-height screens (laptops, tablets on their side): the menu in two columns. */
-@media (max-height: 820px) {
+/* Medium-height screens (laptops, tablets and phones on their side): two columns, wide enough
+   screens only (two buttons and the gap). */
+@media (max-height: 820px) and (min-width: 520px) {
     .ls-menu {
-        flex-flow: row wrap;
-        justify-content: center;
-        max-width: 640px;
-        margin: 10px auto;
+        --menu-cols: 2;
     }
-    .menu-btn {
-        width: 290px;
+}
+/* Phones upright: one column that scrolls, so the menu never covers most of the island. Room
+   round the buttons for their shadow and focus ring. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
+    .ls-menu {
+        max-height: 38vh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 4px 6px 8px;
+        mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
     }
     .ls-emblem {
-        width: 140px;
-        height: 140px;
+        width: 120px;
+        height: 120px;
+    }
+}
+@media (max-height: 820px) {
+    .ls-emblem {
+        width: 120px;
+        height: 120px;
     }
 }
 @media (max-height: 560px) {
     .ls-emblem {
-        width: 110px;
-        height: 110px;
+        width: 84px;
+        height: 84px;
     }
     .ls-rule,
     .ls-sub {
         display: none;
     }
-    /* Phones on their side: three narrower columns, so every item fits above the fold. */
     .ls-menu {
-        flex-flow: row wrap;
-        justify-content: center;
-        gap: 8px;
-        max-width: 680px;
-        /* An explicit width: shrink-to-fit would wrap at two columns. */
-        width: min(680px, calc(100vw - 16px));
-        margin: 8px auto;
-    }
-    .menu-btn {
-        width: 210px;
-        min-height: 40px;
-        padding: 6px 12px;
-        gap: 8px;
+        margin: 6px auto;
     }
 }
 @media (max-height: 420px) {
     .ls-emblem {
-        width: 84px;
-        height: 84px;
+        width: 56px;
+        height: 56px;
+    }
+    .ls-title {
+        font-size: 28px;
+        margin: 2px 0;
     }
 }
 @keyframes ls-drop {
@@ -1068,6 +1079,10 @@ dl.bindings dd {
 }
 
 /* ---- Intro card ----------------------------------------------------------------------------- */
+/* A message during the intro card (weather, a taunt) shows below it, not behind it. */
+body:has(#intro.show) #h-msg {
+    top: 46%;
+}
 #intro {
     position: fixed;
     top: 18%;
@@ -1397,4 +1412,20 @@ body.paused #coach-mark {
 .name-form input:focus-visible {
     outline: 3px solid var(--gold-hi);
     outline-offset: 2px;
+}
+
+/* ---- Boons (Book of Worlds) ------------------------------------------------------------------ */
+.boons {
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    text-align: left;
+}
+.boons li {
+    padding: 2px 0;
+}
+.boons li.locked {
+    color: var(--ink-soft);
+    opacity: 0.6;
 }

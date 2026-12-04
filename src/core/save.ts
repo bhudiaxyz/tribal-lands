@@ -11,9 +11,9 @@
  *   - recordLoss(n): one more loss in a row on world n; returns the count (the adaptive ease
  *     offers itself from the second, ui flow in main.ts).
  *   - recordDaily(key, seconds): keeps the day's fastest win; returns whether it was a new best.
- *   - totalStars(): the stars of every world won (the score both tables rank).
  *   - localQualifies(score) / addLocalScore(name, score, level): the local High scores table
  *     (top LOCAL_MAX; the online Hall of Fame is db/scores.ts).
+ *   - totalStars(): the stars of every world won (boons).
  *   - setMode(mode), markHelpSeen(), setName(name).
  *
  * Highlights
@@ -104,6 +104,7 @@ export function setMode(mode: Mode) {
     write();
 }
 
+/** The stars of every world won (they unlock boons, core/difficulty.ts BOONS). */
 export const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
 
 export function setName(name: string) {

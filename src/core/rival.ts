@@ -3,7 +3,10 @@
  * Game.cast() with the same costs, reach and refusals.
  *
  * Operations
- *   - new Rival(game, tribe, skill): skill 0..1 (core/difficulty.ts difficulty().skill) sets how often it thinks,
+ *   - PERSONAS / personaFor(n, seed?): the rival god's character, fixed per world: a name, and
+ *     how it leans on the same plan below (more flattening and Wonders, an earlier war, more
+ *     miracles, favourite miracles), with a few lines it says (Game.taunt) as it acts.
+ *   - new Rival(game, tribe, skill, persona): skill 0..1 (core/difficulty.ts difficulty().skill) sets how often it thinks,
  *     how much it does and how bold it is.
  *   - tick(): every 2.4 − 1.4 × skill seconds:
  *       1. Flatten around one of its settlements (skipped when dominant: 3 × the enemy's people).
@@ -21,9 +24,74 @@
  * See also: core/game.ts; CONTRIBUTING.md "7. Rival AI".
  */
 import type { Game } from "./game";
-import type { Building, Power, Tribe } from "./rules";
+import { RIVAL, type Building, type Power, type Tribe } from "./rules";
 import { rivalUses } from "./difficulty";
 import { idx, inside, isLand, N } from "./world";
+
+export interface Persona {
+    id: "builder" | "raider" | "trickster";
+    /** The god's name and what it is like (the intro card). */
+    name: string;
+    blurb: string;
+    /** Extra flatten casts a think; a multiplier on founding a Wonder and on casting miracles. */
+    flatten: number;
+    wonder: number;
+    miracle: number;
+    /** Added to the strength lead it waits for before going to war (negative: earlier). */
+    war: number;
+    /** Miracles it picks more often. */
+    favour: Power[];
+    lines: { war: string; wonder: string; curse: string };
+}
+export const PERSONAS: Persona[] = [
+    {
+        id: "builder",
+        name: "Oshra the Mason",
+        blurb: "builds great towns and Wonders, slow to war",
+        flatten: 1,
+        wonder: 2,
+        miracle: 0.6,
+        war: 0.4,
+        favour: [],
+        lines: {
+            war: "My towns are full. Now my people come for yours.",
+            wonder: "Watch my Wonder rise. Yours will never stand.",
+            curse: "Your little huts offend my eye.",
+        },
+    },
+    {
+        id: "raider",
+        name: "Karrok the Wolf",
+        blurb: "marches early and often",
+        flatten: 0,
+        wonder: 0.5,
+        miracle: 1,
+        war: -0.2,
+        favour: ["quake"],
+        lines: {
+            war: "Enough waiting. Wolves, to me!",
+            wonder: "Stone for a Wonder, then war.",
+            curse: "Feel the ground break, little god.",
+        },
+    },
+    {
+        id: "trickster",
+        name: "Vesh of the Mire",
+        blurb: "prefers curses to battle",
+        flatten: 0,
+        wonder: 1,
+        miracle: 1.8,
+        war: 0.2,
+        favour: ["swamp", "swamp"],
+        lines: {
+            war: "My tricks have softened you. Now we march.",
+            wonder: "A Wonder, while you were looking elsewhere.",
+            curse: "Mind your step. The mud is hungry.",
+        },
+    },
+];
+/** The rival god of world n (or of a seeded world: the daily world). */
+export const personaFor = (n: number, seed?: number) => PERSONAS[(seed ?? n) % PERSONAS.length];
 
 export class Rival {
     private next = 2;
@@ -32,11 +100,18 @@ export class Rival {
     private g: Game;
     private t: Tribe;
     private skill: number;
+    private p: Persona;
     // No parameter properties: Node's type stripping (scripts/check.ts) can't run them.
-    constructor(g: Game, t: Tribe, skill: number) {
+    constructor(g: Game, t: Tribe, skill: number, persona: Persona) {
         this.g = g;
         this.t = t;
         this.skill = skill;
+        this.p = persona;
+    }
+
+    /** A line for the player to read, from the rival god only (not the attract world's stand-in). */
+    private say(line: string) {
+        if (this.t === RIVAL) this.g.taunt(this.t, line);
     }
 
     tick() {
@@ -56,7 +131,7 @@ export class Rival {
         // saving up for a Wonder if skilled enough to build one).
         const saving = rivalUses(g.n, "wonder", g.shift) && !me.wonder && g.time > 180;
         if (!dominant && mine.length && me.mana > (saving ? 260 : 12))
-            for (let k = 0; k < 1 + Math.round(this.skill * 2); k++) {
+            for (let k = 0; k < 1 + Math.round(this.skill * 2) + this.p.flatten; k++) {
                 const b = mine[Math.floor(r() * mine.length)];
                 g.cast(this.t, "flatten", b.x, b.y);
             }
@@ -68,28 +143,30 @@ export class Rival {
         }
 
         // 3. A Wonder, on the first level site found next to one of its settlements.
-        if (rivalUses(g.n, "wonder", g.shift) && !me.wonder && me.mana >= 230 && mine.length && r() < 0.3)
+        if (rivalUses(g.n, "wonder", g.shift) && !me.wonder && me.mana >= 230 && mine.length && r() < 0.3 * this.p.wonder)
             for (let k = 0; k < 12; k++) {
                 const b = mine[Math.floor(r() * mine.length)];
                 const x = b.x + Math.round((r() - 0.5) * 8),
                     y = b.y + Math.round((r() - 0.5) * 8);
                 if (inside(x, y) && !g.castBlock(this.t, "wonder", x, y)) {
                     g.cast(this.t, "wonder", x, y);
+                    this.say(this.p.lines.wonder);
                     break;
                 }
             }
 
         // 4. Miracles against the enemy's best settlement (any of them, when dominant).
-        if (theirs.length && (dominant || r() < 0.1 + this.skill * 0.3)) {
+        if (theirs.length && (dominant || r() < (0.1 + this.skill * 0.3) * this.p.miracle)) {
             const target = dominant
                 ? theirs[Math.floor(r() * theirs.length)]
                 : theirs.reduce((a, b) => (b.level > a.level ? b : a));
-            const options: Power[] = ["swamp", "quake"];
+            const options: Power[] = ["swamp", "quake", ...this.p.favour];
             if (rivalUses(g.n, "volcano", g.shift)) options.push("volcano");
             // On the drowning isle (a band challenge) the rival floods from the first band.
             if ((rivalUses(g.n, "flood", g.shift) || g.challenge === "flood") && g.world.sea < 2) options.push("flood");
             const p = options[Math.floor(r() * options.length)];
-            if (me.mana >= g.costOf(this.t, p) + (dominant ? 0 : 30)) g.cast(this.t, p, target.x, target.y);
+            if (me.mana >= g.costOf(this.t, p) + (dominant ? 0 : 30) && g.cast(this.t, p, target.x, target.y) && r() < 0.2)
+                this.say(this.p.lines.curse);
         }
 
         // 5. A champion.
@@ -127,7 +204,7 @@ export class Rival {
         // Only an established tribe (4+ settlements, a minute in) goes to war: early numbers are walkers
         // still looking for land, and sending them to fight throws the tribe away.
         const strong =
-            me.pop > foe.pop * (1.7 - this.skill * 0.7) &&
+            me.pop > foe.pop * (1.7 - this.skill * 0.7 + this.p.war) &&
             g.walkerCount(this.t) >= 4 &&
             mine.length >= 4 &&
             g.time > 60;
@@ -142,10 +219,12 @@ export class Rival {
                 g.cast(this.t, "totem", f.x, f.y);
             }
             g.setBehaviour(this.t, gather ? "gather" : "fight");
+            if (!gather) this.say(this.p.lines.war);
             this.until = g.time + (gather ? 15 : 40);
         } else if (me.behaviour === "gather" && (strong || !me.wonder)) {
             this.plantBanner();
             g.setBehaviour(this.t, "fight");
+            this.say(this.p.lines.war);
             this.until = g.time + 40;
         } else if (me.behaviour !== "settle" && me.pop < foe.pop * 2.5) {
             // Far ahead: keep the pressure on. Otherwise go back to building up.

@@ -73,6 +73,8 @@ export interface World {
     sea: number;
     /** Start cells (index) for tribe 0 (player) and 1 (rival). */
     starts: [number, number];
+    /** Holy sites: standing-stone circles (cell index), held by a tribe with a settlement near (core/game.ts). */
+    sites: number[];
     version: number;
 }
 
@@ -190,6 +192,7 @@ export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {
         deco: new Uint8Array(N * N),
         sea: 0,
         starts: [0, 0],
+        sites: [],
         version: 0,
     };
     const trees = { meadow: 0.55, dunes: 0.12, frost: 0.35, ember: 0.18 }[biome];
@@ -211,7 +214,27 @@ export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {
     if (challenge === "flood") w.sea = 1;
     w.starts = [startNear(w, 0.27, 0.32, r), startNear(w, 0.73, 0.68, r)];
     for (const s of w.starts) clearAround(w, s);
+    placeSites(w, r);
     return w;
+}
+
+/** Holy sites per world, and how far (cells) they keep from the start points and each other. */
+export const SITES = 3;
+const SITE_APART = 8;
+/**
+ * The holy sites: one near the middle, between the two starts, then the rest on land well away
+ * from both starts and each other (fewer on a cramped island). Each clears the decor round it.
+ */
+function placeSites(w: World, r: () => number) {
+    const far = (i: number, from: number[]) =>
+        from.every((j) => Math.max(Math.abs((i % N) - (j % N)), Math.abs(((i / N) | 0) - ((j / N) | 0))) >= SITE_APART);
+    const middle = startNear(w, 0.5, 0.5, r);
+    if (middle >= 0 && far(middle, w.starts)) w.sites.push(middle);
+    for (let k = 0; k < 400 && w.sites.length < SITES; k++) {
+        const i = idx(2 + Math.floor(r() * (N - 4)), 2 + Math.floor(r() * (N - 4)));
+        if (isLand(w, i) && w.h[i] >= 2 && far(i, [...w.starts, ...w.sites])) w.sites.push(i);
+    }
+    for (const s of w.sites) clearAround(w, s);
 }
 
 /** The land cell nearest (fx, fy) (fractions of the map), preferring low hills over the beach. */

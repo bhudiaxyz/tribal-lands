@@ -89,6 +89,9 @@ tribes), terrain radii in `core/world.ts` (`QUAKE_R`, `SWAMP_R`), colours in `co
   biome's densities.
 - **Starts:** two start cells sit at about (27%, 32%) and (73%, 68%) of the map. Their 5 × 5
   squares are cleared of trees and rocks.
+- **Holy sites** (`placeSites`): `SITES` standing stones, one near the middle and the rest on
+  high land at least `SITE_APART` cells from the starts and each other, cleared of decor. Nothing
+  is built on a site cell (`canBuild`, `wonderSite`).
 - **Biome and name:** biome = `n % 4`. Names come from onset + mid + coda syllables (`worldName`).
 
 ## 5. Terraforming
@@ -169,8 +172,19 @@ decor and is reported; the game ruins any building on a changed cell.
   Champions always fight.
 - **Overlays:** `flatMap()` (per cell: −1 or the flat free cells around), `influenceMap(t)`,
   `territoryMap()` (the tribe of the nearest settlement within `ADJ`, −1 for none or a tie).
+- **Weather** (`weatherAt`, `WEATHER` in `core/rules.ts`; `Game.weather`, 0-1, on above
+  `WEATHER_ON`): rain speeds growth (`RAIN_GROW`), ash slows it (`ASH_GROW`), sand slows walkers
+  (`SAND_SLOW`). Snow from `ICE_AT` freezes the sea next to the land (not the edge ring): walkers
+  may cross thick ice (`walkable`), nothing is built on it, and when it melts anyone on it drowns.
+  `WEATHER_NOTE` words each for messages and How to play.
+- **Holy sites** (`holdSites`, once a second): a tribe holds a site while it alone has a
+  settlement within `SITE_R`; each held site adds `SITE_MANA` mana a second and reach
+  `SITE_REACH` round it (`inInfluence`, `influenceMap`).
 - **End:** a tribe with no buildings and no walkers has lost (`victory` "conquest"); a complete
-  Wonder wins at once ("wonder").
+  Wonder wins at once ("wonder"). Some worlds add a goal (§13): "stones" (hold every site for
+  `GOAL_HOLD` s) or "raid" (take `GOAL_RAID` enemy settlements); either tribe can win by it.
+- **Boons** (`opts.boons`, §13): the player's extra walkers and mana at the start, a cheaper
+  Blessing (`costOf`) and reach (`reachBase`).
 
 ## 7. Rival AI
 
@@ -194,6 +208,11 @@ difficulty (§13). It uses the same `Game.cast` rules and costs as the player. E
    - While fighting, its war banner follows the front: the enemy's Wonder, else the enemy
      settlement nearest its own.
    - It keeps fighting while it has 2.5 × the enemy's people.
+
+**Personas** (`PERSONAS`, `personaFor(n, seed)`): each world's rival has a character that
+leans on the same weights, no rule exceptions: Oshra the Mason (builds and goes for Wonders, slow
+to war), Karrok the Wolf (marches early), Vesh of the Mire (more miracles, swamps first). The
+intro card names it, and it taunts the player (`taunt` events) as it acts.
 
 In attract mode both tribes are AI.
 
@@ -244,7 +263,20 @@ In attract mode both tribes are AI.
   world space, in gusts that roll across the island (`SWAY_UNIFORMS`; off under reduced motion).
 - **Sky:** clouds drift below the island (`createClouds(…, scale 0.24, lift −30)`) and birds cross
   above it (`scale 0.13`).
-- **Post:** RenderPass → UnrealBloomPass (bloom tiers) → OutputPass on a HalfFloat MSAA target.
+- **Terrain edits ease in:** rebuilt chunks keep each vertex's old height (`Buf.rise`) and the
+  terrain shader (`terrainMaterial`, cache key "terrain-rise") eases it to the new one over
+  `RISE_S` (off under reduced motion).
+- **Shore:** `layShore` bakes a texture at one texel per micro voxel: depth by distance from land
+  (deeper water darker) and foam along the shore, read by the water shader (`shoreWater`, cache key
+  "water-shore").
+- **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`).
+- **Holy sites:** a ring of standing stones round a glowing altar (`siteGeo(owner)`), tinted by
+  holder.
+- **Contact shadows:** on tiers without a shadow map, a dark micro-voxel blob under each walker
+  (`blobs`, one InstancedMesh).
+- **Post:** RenderPass → UnrealBloomPass (bloom tiers) → the diorama pass (tilt-shift blur at
+  the top and bottom of the screen and a per-biome colour grade, `GRADE`; tier knob `diorama`,
+  the first thing the governor drops) → OutputPass on a HalfFloat MSAA target.
 - **Tiers:** five, down to 2016-18 phones (§14).
 
 ## 9. Look and feel
@@ -414,11 +446,11 @@ walk, fight, idle and cheer).
 Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait and top-right in
 landscape.
 
-Main menu: Continue, New game, Tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
+Main menu: Continue, New game, Tutorial, Advanced tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
 Difficulty (the mode as its hint, its description as the tooltip), Sound. Every item has the same
 width, so a hint never stretches one; short landscape screens get three narrower columns.
 
-**High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's total
+**High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's world
 stars (`totalStars` in `core/save.ts`), with the furthest world as the level text, shown alike
 (`scoresBody`), the row just signed highlighted. **High scores** is this device's: `tl-save`
 `scores` (`localQualifies`, `addLocalScore`; best first, ties to the earlier row, `LOCAL_MAX`
@@ -431,6 +463,13 @@ git-ignored); without them it says it isn't available and nothing is sent. The b
 games project: run `db/high_scores.sql` once in the Supabase SQL editor, then add the schema under
 Data API → Exposed schemas (else every request answers 406). The anon key is public, so the SQL
 lets it read and insert only.
+
+**Game speed:** the » view button (T) cycles `SPEEDS` (1×, 2×, 3×) by scaling the frame's
+`dt`; par and times stay in game time.
+
+**Advanced tutorial** (`ADVANCED_N`, a calm stones world, the same coach with the `ADVANCED`
+steps): game speed, weather, holding a standing stone, world goals, the rival's persona, the
+score and boons. Winning it offers "Play on" (the furthest world).
 
 **Tutorial** (`ui/tutorial.ts`): world 1 at its gentlest, with a calm rival
 (`new Game(n, { calm })`: no rival god, so the Dusk tribe only settles). A coach card walks through
@@ -512,6 +551,15 @@ flood from 4, Wonder from 5. The Book of Worlds and the intro card show each wor
   (`difficulty(n).par`, 8 minutes rising to 16), one for winning by Wonder or losing fewer than
   `STAR_LOSSES` (10) settlements. The best per world is saved (`save.stars`) and shown in the Book
   of Worlds; the victory card says what earned each star.
+- **Score** (`scoreFor`, `Game.score()`): on a win, `SCORE_WIN`, plus up to `SCORE_FAST` for
+  speed (falling to 0 at twice par), up to `SCORE_CARE` for few settlements lost (0 at twice
+  `STAR_LOSSES`), `SCORE_WONDER` for a Wonder and `SCORE_ERA` per era, all times
+  `1 + SCORE_BAND × (band − 1)`. It goes on the High scores and the Hall of Fame (§11).
+- **World goals** (`goalFor`, `GOALS`): the 4th world of each band is a stones world, the 7th a
+  raid (§6); the daily world has none. The intro card states it.
+- **Boons** (`BOONS`, `boonsFor(stars)`): total stars (`totalStars`) unlock lasting help on
+  campaign worlds (not the daily world or tutorials): a walker, mana, a cheaper Blessing, reach.
+  The Book of Worlds lists them, earned or locked, and a win that unlocks one says so.
 - **Band challenges** (`challengeFor`, `CHALLENGES`): the tenth world of each band has a twist, in
   turn: the drowning isle (sea starts a level high; the rival floods from band 1), the race (the
   rival starts with a Wonder), scarce land (10% more sea), the champion (a rival champion from the

@@ -47,9 +47,21 @@
  * See also: core/rules.ts (tables, types, tuning constants), core/world.ts (terrain), core/rival.ts (AI), render/view.ts, main.ts;
  * CONTRIBUTING.md "6. Rules" and "7. Rival AI".
  */
-import { difficulty, starsFor, type Challenge, type Difficulty } from "./difficulty";
+import {
+    difficulty,
+    GOAL_HOLD,
+    GOAL_RAID,
+    goalFor,
+    NO_BOONS,
+    scoreFor,
+    starsFor,
+    type Boons,
+    type Challenge,
+    type Difficulty,
+    type Goal,
+} from "./difficulty";
 import { rng } from "./random";
-import { Rival } from "./rival";
+import { personaFor, Rival, type Persona } from "./rival";
 import {
     ADJ,
     ALIGN_ON,
@@ -91,6 +103,17 @@ import {
     type Tribe,
     type TribeState,
     WALK_SPEED,
+    ASH_GROW,
+    ICE_AT,
+    ICE_THIN,
+    RAIN_GROW,
+    SAND_SLOW,
+    SITE_MANA,
+    SITE_R,
+    SITE_REACH,
+    WEATHER,
+    WEATHER_ON,
+    weatherAt,
     type Walker,
     type Wonder,
     WONDER_GOAL,
@@ -130,6 +153,10 @@ export class Game {
     readonly diff: Difficulty;
     readonly shift: number;
     readonly challenge: Challenge | null;
+    /** The player's boons from total stars (core/difficulty.ts BOONS). */
+    readonly boons: Boons;
+    /** The rival god's character (core/rival.ts PERSONAS). */
+    readonly persona: Persona;
     tribes: TribeState[];
     buildings: Building[] = [];
     walkers: Walker[] = [];
@@ -137,7 +164,11 @@ export class Game {
     at: (Building | null)[] = new Array(MAX_N * MAX_N).fill(null);
     phase: "play" | "won" | "lost" = "play";
     /** How the world was decided: "conquest" or "wonder". */
-    victory: "conquest" | "wonder" | "" = "";
+    victory: "conquest" | "wonder" | Goal | "" = "";
+    /** The world's extra way to win (core/difficulty.ts goalFor); "conquest" on the daily world. */
+    readonly goal: Goal;
+    /** Seconds each tribe has held every holy site (a "stones" world). */
+    held = [0, 0];
     time = 0;
     alpha = 0;
     onEvent: (e: GameEvent) => void = () => {};
@@ -154,6 +185,14 @@ export class Game {
     // makes the world (and sets N), so they take the largest size.
     private mask = new Uint8Array(MAX_N * MAX_N);
     private maskTick = -1;
+    /** Who holds each holy site (world.sites): a tribe, or -1. */
+    siteOwner: number[] = [];
+    /** The weather's strength now, 0..1 (core/rules.ts weatherAt; what falls is WEATHER[biome]). */
+    weather = 0;
+    /** Frozen sea cells walkers can cross (snow, ICE_AT); iceVersion changes when it freezes or melts. */
+    ice = new Uint8Array(MAX_N * MAX_N);
+    iceVersion = 0;
+    private frozen = false;
     private seen = new Uint32Array(MAX_N * MAX_N);
     private prev = new Int32Array(MAX_N * MAX_N);
     private queue = new Int32Array(MAX_N * MAX_N);
@@ -163,16 +202,21 @@ export class Game {
      * opts.demo: AI for both tribes (attract mode). opts.seed: a layout seed (the daily world).
      * opts.shift: difficulty bands down / up (the player's mode, the adaptive ease).
      * opts.calm: no rival god (the tutorial): the Dusk people settle but never cast or fight.
+     * opts.boons: the player's boons (core/difficulty.ts BOONS; none by default).
      */
-    constructor(n: number, opts: { demo?: boolean; seed?: number; shift?: number; calm?: boolean } = {}) {
+    constructor(
+        n: number,
+        opts: { demo?: boolean; seed?: number; shift?: number; calm?: boolean; boons?: Boons } = {}
+    ) {
         this.n = n;
         this.shift = opts.shift ?? 0;
         this.diff = difficulty(n, this.shift);
+        this.boons = opts.boons ?? NO_BOONS;
         this.world = makeWorld(n, { seed: opts.seed, shift: this.shift });
         this.challenge = opts.seed === undefined ? this.diff.challenge : null;
         this.r = rng(this.world.seed ^ 0x9a3e);
         this.tribes = [0, 1].map((t) => ({
-            mana: this.diff.mana[t],
+            mana: this.diff.mana[t] + (t === PLAYER ? this.boons.mana : 0),
             behaviour: "settle" as Behaviour,
             totem: this.world.starts[t],
             banner: -1,
@@ -185,10 +229,13 @@ export class Game {
         }));
         for (const t of [0, 1] as Tribe[]) {
             const s = this.world.starts[t];
-            for (let k = 0; k < this.diff.walkers[t]; k++) this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
+            for (let k = 0; k < this.diff.walkers[t] + (t === PLAYER ? this.boons.walkers : 0); k++) this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
         }
-        if (!opts.calm) this.rivals.push(new Rival(this, RIVAL, this.diff.skill));
-        if (opts.demo) this.rivals.push(new Rival(this, PLAYER, 0.5));
+        this.persona = personaFor(n, opts.seed);
+        this.goal = opts.seed === undefined && this.world.sites.length ? goalFor(n) : "conquest";
+        this.siteOwner = this.world.sites.map(() => -1);
+        if (!opts.calm) this.rivals.push(new Rival(this, RIVAL, this.diff.skill, this.persona));
+        if (opts.demo) this.rivals.push(new Rival(this, PLAYER, 0.5, this.persona));
         this.applyChallenge();
         this.count();
     }
@@ -216,13 +263,22 @@ export class Game {
 
     /** Stars earned on this world so far (core/difficulty.ts starsFor): 0 unless won. */
     stars() {
-        return starsFor({
+        return starsFor(this.result());
+    }
+
+    /** Points for the world (core/difficulty.ts scoreFor): 0 unless won. */
+    score() {
+        return scoreFor({ ...this.result(), band: this.diff.band, era: this.tribes[PLAYER].era });
+    }
+
+    private result() {
+        return {
             won: this.phase === "won",
             time: this.time,
             par: this.diff.par,
             byWonder: this.victory === "wonder",
             lost: this.tribes[PLAYER].stats.lost,
-        });
+        };
     }
 
     update(dt: number) {
@@ -236,6 +292,11 @@ export class Game {
 
     private emit(type: GameEventType, tribe: Tribe, x: number, y: number, power?: Power, id?: number) {
         this.onEvent({ type, tribe, x, y, power, id });
+    }
+
+    /** The rival god speaks (core/rival.ts): a "taunt" event carrying the line. */
+    taunt(t: Tribe, text: string) {
+        this.onEvent({ type: "taunt", tribe: t, x: 0, y: 0, text });
     }
 
     private addWalker(tribe: Tribe, x: number, y: number, str: number, kind: number) {
@@ -299,7 +360,7 @@ export class Game {
     /** Land a walker may found a settlement on: empty, no building within two cells, no wonder. */
     canBuild(i: number) {
         const w = this.world;
-        if (!isLand(w, i) || !openDeco(w.deco[i]) || this.wonderAt(i) >= 0) return false;
+        if (!isLand(w, i) || !openDeco(w.deco[i]) || this.wonderAt(i) >= 0 || w.sites.includes(i)) return false;
         const x = i % N,
             y = (i / N) | 0;
         for (let dy = -2; dy <= 2; dy++)
@@ -316,7 +377,7 @@ export class Game {
 
     /** Shaping reach from people and the totem: INFLUENCE, plus the first band's cushion for the player. */
     private reachBase(t: Tribe) {
-        return INFLUENCE + (t === PLAYER ? this.diff.reach : 0);
+        return INFLUENCE + (t === PLAYER ? this.diff.reach + this.boons.reach : 0);
     }
 
     /** Within reach of one of the tribe's buildings (watchtowers further), walkers or its totem. */
@@ -327,7 +388,7 @@ export class Game {
         if (near(tt % N, (tt / N) | 0)) return true;
         for (const b of this.buildings) if (b.tribe === t && near(b.x, b.y, this.reachOf(b))) return true;
         for (const w of this.walkers) if (w.tribe === t && near(Math.floor(w.x), Math.floor(w.y))) return true;
-        return false;
+        return this.world.sites.some((s, k) => this.siteOwner[k] === t && near(s % N, (s / N) | 0, SITE_REACH));
     }
 
     // ---- Overlays ------------------------------------------------------------------------------
@@ -351,6 +412,7 @@ export class Game {
         mark(tt % N, (tt / N) | 0, R);
         for (const b of this.buildings) if (b.tribe === t) mark(b.x, b.y, this.reachOf(b));
         for (const w of this.walkers) if (w.tribe === t) mark(Math.floor(w.x), Math.floor(w.y), R);
+        this.world.sites.forEach((s, k) => this.siteOwner[k] === t && mark(s % N, (s / N) | 0, SITE_REACH));
         return out;
     }
 
@@ -374,7 +436,8 @@ export class Game {
     /** What a power costs tribe t now: wrathful gods pay 15% less for warlike miracles. */
     costOf(t: Tribe, p: Power) {
         const info = powerInfo(p);
-        return Math.round(info.cost * (info.wrath && this.tribes[t].align < -ALIGN_ON ? WRATH_DISCOUNT : 1));
+        const boon = t === PLAYER && p === "blessing" ? this.boons.bless : 1;
+        return Math.round(info.cost * boon * (info.wrath && this.tribes[t].align < -ALIGN_ON ? WRATH_DISCOUNT : 1));
     }
 
     /** Is the 3 × 3 around (x, y) a free, level wonder site? */
@@ -385,7 +448,14 @@ export class Game {
         for (let dy = -1; dy <= 1; dy++)
             for (let dx = -1; dx <= 1; dx++) {
                 const i = idx(x + dx, y + dy);
-                if (!isLand(w, i) || w.h[i] !== h || !openDeco(w.deco[i]) || this.at[i] || this.wonderAt(i) >= 0)
+                if (
+                    !isLand(w, i) ||
+                    w.h[i] !== h ||
+                    !openDeco(w.deco[i]) ||
+                    this.at[i] ||
+                    this.wonderAt(i) >= 0 ||
+                    w.sites.includes(i)
+                )
                     return false;
             }
         return true;
@@ -513,11 +583,13 @@ export class Game {
         this.time += TICK;
         if (this.phase !== "play") return;
         this.ticks++;
+        this.stepWeather();
         for (const rv of this.rivals) rv.tick();
         if (this.ticks % 20 === 0) {
             for (const b of this.buildings) this.relevel(b);
             this.neighbours();
             this.drift();
+            this.holdSites();
         }
         this.walking = [this.walkerCount(0), this.walkerCount(1)];
         for (const b of this.buildings) this.grow(b);
@@ -596,7 +668,8 @@ export class Game {
         }
         for (const w of this.walkers) this.tribes[w.tribe].pop += w.str;
         this.tribes.forEach((t, i) => {
-            t.mana = Math.min(MAX_MANA, t.mana + TICK * Math.min(8, 1 + (t.pop + prayer[i]) * 0.01));
+            const held = this.siteOwner.filter((o) => o === i).length;
+            t.mana = Math.min(MAX_MANA, t.mana + TICK * (Math.min(8, 1 + (t.pop + prayer[i]) * 0.01) + SITE_MANA * held));
             t.peak = Math.max(t.peak, t.pop);
             while (t.era < ERAS.length - 1 && t.peak >= ERAS[t.era + 1].pop) {
                 t.era++;
@@ -609,11 +682,22 @@ export class Game {
     private checkEnd() {
         const alive = (t: Tribe) =>
             this.buildings.some((b) => b.tribe === t) || this.walkers.some((w) => w.tribe === t);
-        if (!alive(1)) this.end(0, "conquest");
-        else if (!alive(0)) this.end(1, "conquest");
+        if (!alive(1)) return this.end(0, "conquest");
+        if (!alive(0)) return this.end(1, "conquest");
+        if (this.goal === "raid") {
+            const t = this.tribes.findIndex((tr) => tr.stats.conquered >= GOAL_RAID);
+            if (t >= 0) return this.end(t as Tribe, "raid");
+        }
+        if (this.goal === "stones")
+            for (const t of [0, 1] as Tribe[]) {
+                const all = this.siteOwner.every((o) => o === t);
+                if (all && this.held[t] === 0) this.emit("hold", t, 0, 0);
+                this.held[t] = all ? this.held[t] + 1 : 0;
+                if (this.held[t] >= GOAL_HOLD) return this.end(t, "stones");
+            }
     }
 
-    private end(winner: Tribe, how: "conquest" | "wonder") {
+    private end(winner: Tribe, how: Game["victory"]) {
         this.phase = winner === 0 ? "won" : "lost";
         this.victory = how;
         this.emit(winner === 0 ? "won" : "lost", winner, 0, 0);
@@ -639,6 +723,9 @@ export class Game {
         if (tr.align > ALIGN_ON) rate *= KIND_GROW;
         // Foraging: each food patch nearby feeds the settlement a little faster.
         rate *= 1 + FOOD_GROWTH * (b.food ?? 0);
+        const kind = WEATHER[this.world.biome].kind;
+        if (kind === "rain") rate *= 1 + RAIN_GROW * this.weather;
+        if (kind === "ash") rate *= 1 - ASH_GROW * this.weather;
         if (b.blessed) ((rate *= BLESS_GROW), (b.blessed = Math.max(0, b.blessed - TICK)));
         b.pop = Math.min(cap, b.pop + rate * TICK);
         // Gathering empties the settlements faster (half-full ones send people to the totem).
@@ -694,7 +781,7 @@ export class Game {
         const cx = Math.floor(w.x),
             cy = Math.floor(w.y);
         const ci = idx(cx, cy);
-        if (!isLand(world, ci)) return this.die(w, "drown");
+        if (!isLand(world, ci) && !this.ice[ci]) return this.die(w, "drown");
         if (world.deco[ci] === DECO_SWAMP) {
             world.deco[ci] = DECO_NONE;
             world.version++;
@@ -759,11 +846,12 @@ export class Game {
             this.think(w, beh);
             return;
         }
-        const s = Math.min(d, TICK * WALK_SPEED * (w.kind === HERO ? 1.5 : 1));
+        const sand = WEATHER[world.biome].kind === "sand" ? 1 - SAND_SLOW * this.weather : 1;
+        const s = Math.min(d, TICK * WALK_SPEED * sand * (w.kind === HERO ? 1.5 : 1));
         const nx = w.x + (dx / d) * s,
             ny = w.y + (dy / d) * s;
         const ni = idx(Math.floor(nx), Math.floor(ny));
-        if (!inside(Math.floor(nx), Math.floor(ny)) || !isLand(world, ni) || world.deco[ni] === DECO_SWAMP) {
+        if (!inside(Math.floor(nx), Math.floor(ny)) || !this.walkable(ni)) {
             // Walkers see water and swamp ahead and turn aside (they only drown when it rises under them).
             w.tx = w.x;
             w.ty = w.y;
@@ -859,8 +947,43 @@ export class Game {
         for (const w of this.walkers) if (!w.dead) this.mask[idx(Math.floor(w.x), Math.floor(w.y))] |= 1 << w.tribe;
     }
 
+    /** Land without swamp, or thick ice (walkers won't step onto thin ice). */
     private walkable(i: number) {
+        if (this.ice[i]) return this.weather >= ICE_AT + ICE_THIN;
         return isLand(this.world, i) && this.world.deco[i] !== DECO_SWAMP;
+    }
+
+    /** Holy sites, once a second: held by the one tribe with a settlement within SITE_R (dry land only). */
+    private holdSites() {
+        const w = this.world;
+        w.sites.forEach((s, k) => {
+            const sx = s % N,
+                sy = (s / N) | 0;
+            let near = 0;
+            for (const b of this.buildings) if (Math.max(Math.abs(b.x - sx), Math.abs(b.y - sy)) <= SITE_R) near |= 1 << b.tribe;
+            const owner = !isLand(w, s) ? -1 : near === 1 ? 0 : near === 2 ? 1 : -1;
+            if (owner === this.siteOwner[k]) return;
+            this.siteOwner[k] = owner;
+            if (owner >= 0) this.emit("site", owner as Tribe, sx + 0.5, sy + 0.5, undefined, k);
+        });
+    }
+
+    /** The weather's strength; heavy snow freezes the sea along the shore, and lighter snow melts it. */
+    private stepWeather() {
+        const was = this.weather;
+        this.weather = weatherAt(this.world.biome, this.time);
+        if (was < WEATHER_ON && this.weather >= WEATHER_ON) this.emit("weather", PLAYER, 0, 0);
+        if (WEATHER[this.world.biome].kind !== "snow" || this.frozen === this.weather >= ICE_AT) return;
+        this.frozen = !this.frozen;
+        this.iceVersion++;
+        this.ice.fill(0);
+        if (!this.frozen) return this.emit("thaw", PLAYER, 0, 0);
+        const w = this.world;
+        for (let y = 1; y < N - 1; y++)
+            for (let x = 1; x < N - 1; x++) {
+                const i = idx(x, y);
+                if (!isLand(w, i) && NEIGH8.some(([dx, dy]) => isLand(w, idx(x + dx, y + dy)))) this.ice[i] = 1;
+            }
     }
 
     /**

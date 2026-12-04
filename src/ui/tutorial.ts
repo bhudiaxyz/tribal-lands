@@ -4,12 +4,15 @@
  *
  * Purpose
  *   Shows a newcomer the whole loop by doing it: look around, shape land, flatten for bigger
- *   homes, read the overlay, grow, bless, gather, fight, win. Each step ends when the player has
+ *   homes, read the overlay, grow, bless, gather, fight, win. A second, advanced tutorial covers
+ *   what later worlds add. Each step ends when the player has
  *   done it (or on Next for the ones that just explain), so nobody reads ahead of the game.
  *
  * Operations
- *   - startTutorial(game, hooks): opens the card at step 1 (main.ts, on a tutorial run: world 1
- *     with a calm rival, core/game.ts opts.calm). hooks: onFinish, focus(cell) (the camera
+ *   - startTutorial(game, hooks, advanced?): opens the card at step 1 (main.ts, on a tutorial
+ *     run: world 1 with a calm rival, core/game.ts opts.calm). The advanced tutorial (ADVANCED_N,
+ *     a standing-stones world, also calm) walks through game speed, weather, holy sites, world
+ *     goals, the rival's character, the score and boons. hooks: onFinish, focus(cell) (the camera
  *     glides to each step's place), showReach(on) (step 1 paints the land around your people).
  *   - noteTutorial(what): main.ts reports the player's casts (by power id) and "overlay".
  *   - tutorialFrame(game, screenOf): once a frame in play: advances when the step is done,
@@ -28,8 +31,9 @@
  *
  * See also: main.ts (tutorial runs), ui/hud.ts (toolbar), index.html (#coach), styles.css.
  */
+import { BOONS, GOALS } from "../core/difficulty";
 import type { Game } from "../core/game";
-import { BLESS_GROW, PLAYER, powerInfo, RIVAL } from "../core/rules";
+import { BLESS_GROW, PLAYER, powerInfo, RIVAL, SITE_MANA, SITE_R, SITE_REACH, WEATHER_NOTE } from "../core/rules";
 import { N } from "../core/world";
 import { isTouch } from "../player/input";
 
@@ -39,9 +43,12 @@ const GROW_TO = 4,
     FLATTENS = 2;
 
 type Tally = Record<string, number>;
+/** World (0-based) of the advanced tutorial: the first with standing stones to hold. */
+export const ADVANCED_N = 3;
+
 interface Step {
     title: string;
-    text: string;
+    text: string | ((g: Game) => string);
     /** Selector of the controls to highlight. */
     target?: string;
     /** The cell to point at, or -1; the camera glides there when the step opens. */
@@ -84,7 +91,7 @@ function enemy(g: Game) {
     return best >= 0 ? best : g.world.starts[RIVAL];
 }
 
-const STEPS: Step[] = [
+const BASIC: Step[] = [
     {
         title: "Your people",
         text: `These are your people, the Dawn tribe, in blue: the gold patch is the land around them. They wander the island and build wherever the land is flat. You don't command them: you are their god, and you shape the world for them.`,
@@ -159,7 +166,57 @@ const STEPS: Step[] = [
     },
 ];
 
+/** The holy site nearest the player's people. */
+function site(g: Game) {
+    const h = home(g);
+    const d = (s: number) => Math.hypot((s % N) - (h % N), ((s / N) | 0) - ((h / N) | 0));
+    return g.world.sites.length ? g.world.sites.reduce((a, b) => (d(b) < d(a) ? b : a)) : -1;
+}
+
+const ADVANCED: Step[] = [
+    {
+        title: "Take your time, or don't",
+        text: `The » button (or T) speeds the game up to 2× and 3×, and back. Your time against par still counts in game time. Try it.`,
+        target: '[data-view="speed"]',
+        done: (_, t) => (t.speed ?? 0) >= 1,
+    },
+    {
+        title: "Read the weather",
+        text: `Every island has its own weather, and it matters. ${Object.values(WEATHER_NOTE).join(". ")}. A message tells you when it turns.`,
+    },
+    {
+        title: "The standing stones",
+        text: `Some islands have holy sites. A tribe holds one while it alone has a settlement within ${SITE_R} cells: it adds ${SITE_MANA} mana a second and reach ${SITE_REACH} round it. Flatten near this one and settle beside it.`,
+        target: '[data-power="flatten"]',
+        mark: site,
+        label: "Standing stones",
+        done: (g) => g.siteOwner.includes(PLAYER),
+    },
+    {
+        title: "Other ways to win",
+        text: (g) =>
+            `Conquest and a Wonder always win. Some worlds add a goal of their own, shown on the world's card: ${GOALS.stones.blurb} ${GOALS.raid.blurb} This world: ${GOALS[g.goal].name}.`,
+        mark: site,
+    },
+    {
+        title: "Know your rival",
+        text: (g) =>
+            `Each rival god has a character, named on the world's card: this one is ${g.persona.name}, who ${g.persona.blurb}. They taunt you as they act; play to their weakness.`,
+        mark: enemy,
+        label: "The Dusk tribe",
+    },
+    {
+        title: "Score and stars",
+        text: `A win scores points for the win itself, for speed against par, for few settlements lost, for a Wonder and for each era, more on harder bands. Stars are for par, few losses and the win. Good scores join the High scores and the Hall of fame.`,
+    },
+    {
+        title: "Boons",
+        text: `Stars add up across worlds and unlock boons for every world after (not the daily world): ${BOONS.map((b) => `${b.stars} ★ ${b.name.toLowerCase()}`).join(", ")}. The Book of Worlds lists them. Now win this world your way.`,
+    },
+];
+
 const $ = (id: string) => document.getElementById(id)!;
+let STEPS = BASIC;
 let step = -1;
 let tally: Tally = {};
 /** What the tutorial asks of main.ts: the end, the camera, the reach overlay. */
@@ -180,7 +237,8 @@ let cell = -1;
 
 export const tutorialActive = () => step >= 0;
 
-export function startTutorial(g: Game, h: TutorialHooks) {
+export function startTutorial(g: Game, h: TutorialHooks, advanced = false) {
+    STEPS = advanced ? ADVANCED : BASIC;
     hooks = h;
     game = g;
     tally = {};
@@ -223,7 +281,7 @@ function show(i: number) {
     $("coach").hidden = false;
     $("coach-step").textContent = `Step ${i + 1} of ${STEPS.length}`;
     $("coach-title").textContent = s.title;
-    $("coach-text").textContent = s.text;
+    $("coach-text").textContent = typeof s.text === "string" ? s.text : game ? s.text(game) : "";
     $("coach-dots").style.setProperty("--done", String((i + 1) / STEPS.length));
     // Explaining steps wait for Next; doing steps can be skipped.
     $("coach-next").textContent = i === STEPS.length - 1 ? "Finish" : s.done ? "Skip" : "Next";

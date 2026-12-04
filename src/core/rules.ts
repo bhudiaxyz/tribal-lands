@@ -25,7 +25,7 @@
  * blurbs); CONTRIBUTING.md "3. Architecture" (constants) and "6. Rules".
  */
 import { hash2 } from "./random";
-import { N } from "./world";
+import { N, type Biome } from "./world";
 
 export const TICK = 1 / 20;
 export type Tribe = 0 | 1;
@@ -221,6 +221,51 @@ export const BLESS_S = 30,
 /** A Blessing multiplies growth by BLESS_GROW and walkers' strength in it by BLESS_HEAL. */
 export const BLESS_GROW = 2,
     BLESS_HEAL = 1.25;
+// ---- Holy sites (core/world.ts SITES) ----
+/** A tribe holds a holy site while it alone has a settlement within SITE_R cells (Chebyshev). */
+export const SITE_R = 3;
+/** Each held site adds SITE_MANA mana a second (beyond the population cap), and reach SITE_REACH round it. */
+export const SITE_MANA = 1.5,
+    SITE_REACH = 4;
+
+// ---- Weather ----
+export type WeatherKind = "rain" | "snow" | "ash" | "sand";
+/**
+ * Weather per biome: what falls, and how often: it comes while a slow wave of period WEATHER_S
+ * is above `often` (-1 always .. 1 never). weatherAt gives its strength, 0..1.
+ */
+export const WEATHER_S = 170;
+export const WEATHER: Record<Biome, { kind: WeatherKind; often: number }> = {
+    meadow: { kind: "rain", often: 0.25 },
+    dunes: { kind: "sand", often: 0.55 },
+    frost: { kind: "snow", often: -0.1 },
+    ember: { kind: "ash", often: -0.5 },
+};
+export const weatherAt = (biome: Biome, time: number) => {
+    const o = WEATHER[biome].often;
+    return Math.min(1, Math.max(0, ((Math.sin((time / WEATHER_S) * Math.PI * 2) - o) / (1 - o)) * 1.6));
+};
+/** Weather this strong is announced (a "weather" event). */
+export const WEATHER_ON = 0.3;
+/** At full strength: rain adds RAIN_GROW growth, ash takes ASH_GROW off, sand slows walkers by SAND_SLOW. */
+export const RAIN_GROW = 0.3,
+    ASH_GROW = 0.25,
+    SAND_SLOW = 0.35;
+/**
+ * Snow at ICE_AT or more freezes the sea next to the land, for walkers only (nothing is built on
+ * ice); below ICE_AT + ICE_THIN the ice is thin and walkers won't step onto it, and below ICE_AT it
+ * melts, drowning anyone still on it.
+ */
+export const ICE_AT = 0.55,
+    ICE_THIN = 0.1;
+/** What each weather does, for the message when it comes and How to play. */
+export const WEATHER_NOTE: Record<WeatherKind, string> = {
+    rain: `Rain: settlements grow up to ${pct(1 + RAIN_GROW)} faster`,
+    sand: `Sandstorm: walkers slow by up to ${pct(1 + SAND_SLOW)}`,
+    snow: "Snow: in heavy snow the shore freezes, and walkers can cross the ice",
+    ash: `Ashfall: settlements grow up to ${pct(1 + ASH_GROW)} slower`,
+};
+
 /** Food patches within ADJ that count, and the growth each adds (5%: up to +25%). */
 export const FOOD_MAX = 5,
     FOOD_GROWTH = 0.05;
@@ -325,7 +370,12 @@ export type GameEventType =
     | "wonder"
     | "defect"
     | "won"
-    | "lost";
+    | "lost"
+    | "weather"
+    | "thaw"
+    | "taunt"
+    | "site"
+    | "hold";
 export interface GameEvent {
     type: GameEventType;
     tribe: Tribe;
@@ -334,4 +384,6 @@ export interface GameEvent {
     power?: Power;
     /** The walker, for die / drown / sink. */
     id?: number;
+    /** What the rival god says, for taunt. */
+    text?: string;
 }

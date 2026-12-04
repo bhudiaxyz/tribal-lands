@@ -11,10 +11,11 @@
  *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
  *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
  *   - showMenu() / startRun(n, { daily, ease, tutorial }): Continue (furthest world), New game,
- *     Tutorial (world 1 with a calm rival and the step-by-step coach, ui/tutorial.ts), Daily world
+ *     Tutorial (world 1 with a calm rival and the step-by-step coach, ui/tutorial.ts), Advanced
+ *     tutorial (ADVANCED_N, calm, the coach's second course), Daily world
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
  *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Sound.
- *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables of total stars: High scores
+ *   - highScores() / hallOfFame() / offerScore(g): two top-ten tables of world scores: High scores
  *     on this device (core/save.ts) and the online Hall of Fame (db/scores.ts, schema
  *     tribal_lands). A win that adds stars and makes either asks for a name once and signs each
  *     it made. Without the Supabase settings the Hall of Fame says so and nothing is sent.
@@ -52,6 +53,9 @@ import {
     levelFor,
     POWERS,
     WONDER_GOAL,
+    SITE_MANA,
+    WEATHER,
+    WEATHER_NOTE,
     ROLES,
     roleOf,
     type Building,
@@ -63,7 +67,18 @@ import {
 } from "./core/rules";
 import { Game } from "./core/game";
 import { shadeHex, TRIBES } from "./core/palette";
-import { CHALLENGES, dailyN, difficulty, MODES, STAR_LOSSES, todaySeed } from "./core/difficulty";
+import {
+    BOONS,
+    boonsFor,
+    CHALLENGES,
+    GOAL_HOLD,
+    GOALS,
+    dailyN,
+    difficulty,
+    MODES,
+    STAR_LOSSES,
+    todaySeed,
+} from "./core/difficulty";
 import {
     addLocalScore,
     localQualifies,
@@ -87,7 +102,7 @@ import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
 import { setTerrainDetail, setVoxelDetail, voxelHash } from "./render/voxel";
 import { BEHAVIOURS, buildToolbar, drawHud, drawMap, message, setupMap } from "./ui/hud";
-import { noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
+import { ADVANCED_N, noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
     closeSheet,
     esc,
@@ -137,10 +152,11 @@ let cursorUntil = 0;
 let useCentre = false;
 let mapT = 0;
 /** The run being played: daily world or campaign, eased or not; the day's best and losses after it ends. */
-let run: { daily: boolean; ease: boolean; tutorial?: boolean; record?: boolean; losses?: number } = {
-    daily: false,
-    ease: false,
-};
+let run: { daily: boolean; ease: boolean; tutorial?: boolean; advanced?: boolean; record?: boolean; losses?: number } =
+    {
+        daily: false,
+        ease: false,
+    };
 /** Today's daily world: one island and name for everyone on a date (core/difficulty.ts). */
 const DAILY_SEED = todaySeed();
 const DAILY_N = dailyN(DAILY_SEED);
@@ -152,6 +168,9 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 let clashes = 0;
 /** Planning overlay: 0 off, then OVERLAYS[1..3]; refreshed every OVERLAY_S while shown. */
 let overlayMode = 0;
+/** Game speeds the speed button cycles; game time (par, the daily best) is unaffected. */
+const SPEEDS = [1, 2, 3];
+let speed = 1;
 let overlayT = 0;
 /** The last cell a sculpting drag cast on (-1 when not dragging). */
 let lastDrag = -1;
@@ -319,6 +338,11 @@ function showMenu() {
             action: () => startRun(0, { tutorial: true }),
         },
         {
+            label: "Advanced tutorial",
+            hint: "Weather, stones, boons",
+            action: () => startRun(ADVANCED_N, { tutorial: true, advanced: true }),
+        },
+        {
             label: "Daily world",
             hint:
                 save.daily[DAILY_KEY] !== undefined
@@ -327,7 +351,11 @@ function showMenu() {
             action: () => startRun(DAILY_N, { daily: true }),
         },
         { label: "Book of Worlds", disabled: save.reached === 0, action: worldSelect },
-        { label: "High scores", hint: save.won ? `${totalStars()} ★` : undefined, action: () => highScores() },
+        {
+            label: "High scores",
+            hint: save.scores[0] ? `Best ${save.scores[0].score}` : undefined,
+            action: () => highScores(),
+        },
         { label: "Hall of fame", action: () => hallOfFame() },
         { label: "How to play", action: () => howTo() },
         {
@@ -341,9 +369,28 @@ function showMenu() {
 }
 
 function worldSelect() {
+    const body = document.createElement("div");
+    const stars = totalStars();
+    // Boons: earned ones plain, the next few dimmed with the stars they need.
+    const boons = document.createElement("ul");
+    boons.className = "boons";
+    for (const b of BOONS) {
+        const li = document.createElement("li");
+        li.classList.toggle("locked", stars < b.stars);
+        li.textContent = `${b.stars} ★ · ${b.name}: ${b.blurb}`;
+        boons.append(li);
+    }
+    const note = document.createElement("p");
+    note.className = "cr-note";
+    note.textContent = `${stars} ★ earned. Stars unlock boons for every world (not the daily world):`;
+    body.append(
+        note,
+        boons,
+        worldSelectBody(save.reached, save.stars, modeInfo().shift, (n) => (closeSheet(), startRun(n)))
+    );
     showSheet({
         title: "Book of Worlds",
-        body: worldSelectBody(save.reached, save.stars, modeInfo().shift, (n) => (closeSheet(), startRun(n))),
+        body,
         actions: [{ label: "Back", kbd: "Esc", action: closeSheet }],
     });
 }
@@ -354,7 +401,7 @@ const board = scoreboard("tribal_lands");
 function scoresBody(rows: ScoreRow[], mine?: ScoreRow, empty = "No gods on the board yet. Be the first.") {
     if (!rows.length) return `<p class="cr-note">${empty}</p>`;
     const li = (r: ScoreRow) =>
-        `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score} ★</b></li>`;
+        `<li${r === mine ? ` class="mine"` : ""}><span>${esc(r.username)}</span><em>${esc(r.level_reached ?? "")}</em><b>${r.score}</b></li>`;
     return `<ol class="scores">${rows.map(li).join("")}</ol>`;
 }
 
@@ -366,7 +413,7 @@ function scoresSheet(title: string, body: string, then?: () => void) {
 
 /** This device's High scores (save.scores); `mine` is highlighted. */
 function highScores(then?: () => void, mine?: ScoreRow) {
-    const note = `<p class="cr-note">On this device. You have ${totalStars()} ★.</p>`;
+    const note = `<p class="cr-note">On this device: your best worlds.</p>`;
     scoresSheet("High scores", note + scoresBody(save.scores, mine, "No scores yet. Win a world to set one."), then);
 }
 
@@ -386,12 +433,12 @@ async function hallOfFame(then?: () => void, mine?: { username: string; score: n
 }
 
 /**
- * After a win that added stars: if the total makes this device's High scores or the online Hall
+ * After a world won: if its score (Game.score) makes this device's High scores or the online Hall
  * of Fame, one name prompt signs each it qualifies for, then shows the best table it made.
  * Skipping still keeps the row on this device (under the last name used).
  */
 async function offerScore(g: Game) {
-    const score = totalStars();
+    const score = g.score();
     const local = localQualifies(score);
     let fame = false;
     if (board.enabled)
@@ -401,13 +448,13 @@ async function offerScore(g: Game) {
             console.warn(err);
         }
     if (game !== g || (!local && !fame) || sheetOpen()) return;
-    const level = `World ${save.reached}`;
+    const level = `World ${g.n + 1} · ${g.world.name}`;
     const refocus = () => showPause("won");
     const form = document.createElement("form");
     form.className = "name-form";
     const made =
         fame && local ? "your High scores and the Hall of Fame" : fame ? "the Hall of Fame" : "your High scores";
-    form.innerHTML = `<p class="cr-note">${score} ★ makes ${made}. Sign it, god.</p>
+    form.innerHTML = `<p class="cr-note">A score of ${score} makes ${made}. Sign it, god.</p>
 <label for="hs-name">Name</label>
 <input id="hs-name" name="name" maxlength="${NAME_MAX}" autocomplete="nickname" spellcheck="false" required />`;
     const input = form.querySelector("input")!;
@@ -473,14 +520,16 @@ function bindings() {
  * Start world n. daily: the daily world (today's seed, a band 3-6 difficulty). ease: the adaptive
  * one-band ease, offered after two losses in a row (this attempt only).
  */
-function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?: boolean } = {}) {
+function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?: boolean; advanced?: boolean } = {}) {
     wake();
     unlock();
     stopTutorial();
-    run = { daily: !!opts.daily, ease: !!opts.ease, tutorial: !!opts.tutorial };
+    run = { daily: !!opts.daily, ease: !!opts.ease, tutorial: !!opts.tutorial, advanced: !!opts.advanced };
     // The tutorial: the first world at its gentlest, with a calm rival (no god acting for it).
     const shift = run.tutorial ? MODES[0].shift : modeInfo().shift - (opts.ease ? 1 : 0);
-    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift, calm: run.tutorial });
+    // Boons from total stars help on campaign worlds only: the daily world and the tutorial stay even.
+    const boons = run.daily || run.tutorial ? undefined : boonsFor(totalStars());
+    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift, calm: run.tutorial, boons });
     game.onEvent = onEvent;
     paused = false;
     selected = 0;
@@ -500,6 +549,8 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
             game.world.name,
             [
                 worldFacts(n, shift, game.world.biome),
+                `${game.persona.name}, who ${game.persona.blurb}`,
+                game.goal !== "conquest" && `Goal · ${GOALS[game.goal].name}: ${GOALS[game.goal].blurb}`,
                 ch && `Band challenge · ${CHALLENGES[ch].name}: ${CHALLENGES[ch].blurb}`,
                 run.daily && `Par ${clock(DAILY_PAR)}`,
                 run.ease && "Eased one band",
@@ -508,14 +559,18 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
                 .join(" · ")
         );
     if (run.tutorial)
-        startTutorial(game, {
-            onFinish: markHelpSeen,
-            focus: (c) => view.glideTo(c % N, (c / N) | 0),
-            showReach(on) {
-                overlayMode = on ? OVERLAY_REACH : 0;
-                refreshOverlay();
+        startTutorial(
+            game,
+            {
+                onFinish: markHelpSeen,
+                focus: (c) => view.glideTo(c % N, (c / N) | 0),
+                showReach(on) {
+                    overlayMode = on ? OVERLAY_REACH : 0;
+                    refreshOverlay();
+                },
             },
-        });
+            run.advanced
+        );
     if (isTouch) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
 }
 
@@ -585,6 +640,15 @@ const handlers = {
     tilt: (da: number) => view.tilt(da),
     zoom: (k: number) => view.zoom(k),
     resetView: () => view.resetView(),
+    speed() {
+        speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+        const b = document.querySelector<HTMLElement>('#view-ctl [data-view="speed"]')!;
+        b.classList.toggle("on", speed > 1);
+        b.setAttribute("aria-label", `Game speed: ${speed}×`);
+        sfx.uiMove();
+        message(`Speed ${speed}×`, 1000);
+        noteTutorial("speed");
+    },
     overlay() {
         overlayMode = (overlayMode + 1) % OVERLAYS.length;
         refreshOverlay();
@@ -704,6 +768,25 @@ function onEvent(e: GameEvent) {
         message(mine ? "A settlement taken!" : "The Dusk tribe takes a settlement!");
     }
     if (e.type === "ruin") view.fx.play("rubble", e.x, e.y, col);
+    if (e.type === "weather") message(WEATHER_NOTE[WEATHER[g.world.biome].kind], 3200);
+    if (e.type === "site") {
+        view.burst(e.x, e.y, mine ? GLOW_GOLD : col, 24, 3);
+        message(
+            mine
+                ? `Your people hold a standing stone: +${SITE_MANA} mana a second, and your reach spreads round it`
+                : `The ${TRIBES[e.tribe].name} holds a standing stone`,
+            2600
+        );
+    }
+    if (e.type === "hold")
+        message(
+            mine
+                ? `You hold every standing stone: keep them ${GOAL_HOLD} s to win`
+                : `The ${TRIBES[e.tribe].name} holds every standing stone: take one back within ${GOAL_HOLD} s!`,
+            3200
+        );
+    if (e.type === "taunt") message(`${g.persona.name}: “${e.text}”`, 3200);
+    if (e.type === "thaw") message("The ice melts: anyone still on it drowns", 2600);
     if (e.type === "era") {
         view.burst(e.x, e.y, GLOW_GOLD, 50, 4);
         message(`The ${TRIBES[e.tribe].name} enters the ${ERAS[g.tribes[e.tribe].era].name}!`, 2600);
@@ -722,7 +805,9 @@ function onEvent(e: GameEvent) {
         else {
             const before = totalStars();
             recordWin(g.n, g.stars());
-            if (totalStars() > before) offerScore(g);
+            const boon = BOONS.find((b) => before < b.stars && totalStars() >= b.stars);
+            if (boon) message(`New boon · ${boon.name}: ${boon.blurb}`, 3600);
+            offerScore(g);
         }
         showPause("won");
     }
@@ -744,17 +829,14 @@ function showPause(kind: "pause" | "won" | "lost") {
     clearInput();
     const el = $("#pause");
     el.dataset.kind = kind === "pause" ? "pause" : "over";
-    const wonder = g.victory === "wonder";
-    $("#pause-title").textContent =
-        kind === "won"
-            ? wonder
-                ? "Your Wonder stands"
-                : "The land is yours"
-            : kind === "lost"
-              ? wonder
-                  ? "The Dusk Wonder is complete"
-                  : "Your tribe is no more"
-              : "Paused";
+    const TITLES: Record<string, [string, string]> = {
+        wonder: ["Your Wonder stands", "The Dusk Wonder is complete"],
+        stones: ["The stones are yours", "The Dusk tribe holds the stones"],
+        raid: ["Your raiders carry the day", "The Dusk raiders carry the day"],
+        conquest: ["The land is yours", "Your tribe is no more"],
+    };
+    const [winTitle, loseTitle] = TITLES[g.victory || "conquest"];
+    $("#pause-title").textContent = kind === "won" ? winTitle : kind === "lost" ? loseTitle : "Paused";
     const s = g.tribes[PLAYER].stats;
     const where = run.tutorial
         ? `Tutorial · ${g.world.name}`
@@ -771,7 +853,7 @@ function showPause(kind: "pause" | "won" | "lost") {
         const st = g.stars();
         const fast = g.time <= g.diff.par,
             clean = g.victory === "wonder" || s.lost < STAR_LOSSES;
-        result = `${"★".repeat(st)}${"☆".repeat(3 - st)} · won${fast ? " · within par" : ` · par ${clock(g.diff.par)}`}${clean ? (g.victory === "wonder" ? " · by Wonder" : " · few losses") : ` · ${s.lost} settlements lost`}`;
+        result = `${"★".repeat(st)}${"☆".repeat(3 - st)} · score ${g.score()} · won${fast ? " · within par" : ` · par ${clock(g.diff.par)}`}${clean ? (g.victory === "wonder" ? " · by Wonder" : " · few losses") : ` · ${s.lost} settlements lost`}`;
     }
     $("#pause .p-score").textContent =
         kind === "pause"
@@ -780,11 +862,15 @@ function showPause(kind: "pause" | "won" | "lost") {
     // Adaptive help: after two losses in a row on a world, offer it one band easier (this attempt only).
     const canEase =
         kind === "lost" && !run.daily && (run.losses ?? 0) >= 2 && difficulty(g.n, g.shift - 1).band < g.diff.band;
-    const again = () => startRun(g.n, { daily: run.daily, tutorial: run.tutorial });
+    const again = () => startRun(g.n, { daily: run.daily, tutorial: run.tutorial, advanced: run.advanced });
     renderButtons($("#pause nav"), [
         ...(kind === "won"
             ? run.tutorial
-                ? [{ label: "Begin world 1", kbd: "Enter", primary: true, action: () => startRun(0) }]
+                ? [
+                      run.advanced
+                          ? { label: "Play on", kbd: "Enter", primary: true, action: () => startRun(save.reached) }
+                          : { label: "Begin world 1", kbd: "Enter", primary: true, action: () => startRun(0) },
+                  ]
                 : run.daily
                   ? [{ label: "Play it again", kbd: "Enter", primary: true, action: again }]
                   : [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
@@ -942,7 +1028,7 @@ function frame(now: number) {
         view.rotate(c.turn * dt * TURN_SPEED);
         view.tilt(c.tilt * dt * TILT_SPEED);
         view.zoom(Math.exp(c.zoom * dt * ZOOM_SPEED));
-        game.update(dt);
+        game.update(dt * speed);
         if (useCentre || isTouch) {
             if (useCentre) cursor = centreCell();
             else if (now > cursorUntil) cursor = -1;

@@ -63,6 +63,8 @@ export interface TierSettings {
     /** Rain, snow, ash or sand drops (fx/weather.ts; 0 = no weather), and waterfall drops per edge cell. */
     weather: number;
     falls: number;
+    /** The miniature look: a tilt-shift blur away from the centre band and a colour grade per land. */
+    diorama: boolean;
 }
 
 const MP = 1e6;
@@ -83,6 +85,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         birds: 9,
         weather: 7000,
         falls: 28,
+        diorama: true,
     },
     "mobile-high": {
         dprCap: 2,
@@ -100,6 +103,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         birds: 7,
         weather: 3500,
         falls: 18,
+        diorama: true,
     },
     mid: {
         dprCap: 1.5,
@@ -117,6 +121,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         birds: 6,
         weather: 3000,
         falls: 16,
+        diorama: false,
     },
     low: {
         dprCap: 1,
@@ -134,6 +139,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         birds: 5,
         weather: 1500,
         falls: 10,
+        diorama: false,
     },
     "very-low": {
         dprCap: 1,
@@ -151,6 +157,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         birds: 0,
         weather: 0,
         falls: 6,
+        diorama: false,
     },
 };
 

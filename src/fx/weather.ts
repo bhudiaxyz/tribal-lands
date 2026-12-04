@@ -25,7 +25,7 @@
  */
 import * as THREE from "three";
 
-export type WeatherKind = "rain" | "snow" | "ash" | "sand";
+import type { WeatherKind } from "../core/rules";
 
 /** Drop box around the camera target: width (world units), and the band of heights they fall through. */
 const BOX = 50,

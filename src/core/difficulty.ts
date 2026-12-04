@@ -25,8 +25,17 @@
  *     band down or up; the adaptive ease after two losses shifts one more (both via `shift`).
  *   - challengeFor(n) / CHALLENGES: the last world of each band has a twist (flood-prone, the
  *     rival's head-start Wonder, scarce land, a rival champion, barren land, a rival war chest).
+ *   - goalFor(n) / GOALS: a second way to win on some worlds (the 4th of each band: hold every
+ *     holy site for GOAL_HOLD seconds; the 7th: take GOAL_RAID enemy settlements), beside conquest
+ *     and a Wonder.
+ *     Either tribe can win by it.
+ *   - BOONS / boonsFor(stars): lasting help for the player, unlocked by total stars (campaign
+ *     worlds only: the daily world and the tutorial stay even): a walker, mana, a cheaper
+ *     Blessing, reach.
  *   - todaySeed() / dailyN(seed): the daily world: a fixed seed per date, a band 3-6 difficulty.
  *   - starsFor(result): 0-3 stars for a world (win, within par, by Wonder or with few losses).
+ *   - scoreFor(result): points for a won world (the High scores and Hall of Fame tables): the
+ *     win, speed against par, few losses, a Wonder and the era reached, times the band.
  *
  * Usage
  *   core/game.ts (starting conditions, the rival), core/world.ts (sea share, size), core/rival.ts
@@ -82,6 +91,41 @@ const CHALLENGE_ORDER: Challenge[] = ["flood", "wonder", "scarce", "champion", "
 /** The challenge on world n (0-based), or null: the tenth world of each band. */
 export const challengeFor = (n: number): Challenge | null =>
     n % BAND === BAND - 1 ? CHALLENGE_ORDER[Math.floor(n / BAND) % CHALLENGE_ORDER.length] : null;
+
+/** A world's extra way to win: "conquest" means none beyond conquest and a Wonder. */
+export type Goal = "conquest" | "stones" | "raid";
+/** Seconds a tribe must hold every holy site to win a "stones" world; enemy settlements to take on a "raid" world. */
+export const GOAL_HOLD = 60,
+    GOAL_RAID = 12;
+export const GOALS: Record<Goal, { name: string; blurb: string }> = {
+    conquest: { name: "Conquest", blurb: "Wipe out the rival tribe, or complete a Wonder." },
+    stones: {
+        name: "The standing stones",
+        blurb: `Hold every standing stone for ${GOAL_HOLD} s to win, or conquer.`,
+    },
+    raid: { name: "The raid", blurb: `The first tribe to take ${GOAL_RAID} enemy settlements wins, or conquer.` },
+};
+/** The extra goal on world n (0-based): the 4th world of each band holds the stones, the 7th is a raid. */
+export const goalFor = (n: number): Goal => (n % BAND === 3 ? "stones" : n % BAND === 6 ? "raid" : "conquest");
+
+/** Boons: what the player's total stars unlock, for good, on every campaign world. */
+export interface Boons {
+    walkers: number;
+    mana: number;
+    /** Multiplier on the Blessing's cost. */
+    bless: number;
+    reach: number;
+}
+export const BOONS: { stars: number; name: string; blurb: string; boon: Partial<Boons> }[] = [
+    { stars: 10, name: "A willing follower", blurb: "One more walker at the start", boon: { walkers: 1 } },
+    { stars: 25, name: "Offerings", blurb: "40 more mana at the start", boon: { mana: 40 } },
+    { stars: 45, name: "Gentle hands", blurb: "The Blessing costs a fifth less", boon: { bless: 0.8 } },
+    { stars: 70, name: "Long sight", blurb: "Your reach is a cell wider", boon: { reach: 1 } },
+];
+export const NO_BOONS: Boons = { walkers: 0, mana: 0, bless: 1, reach: 0 };
+/** Every boon earned with this many stars, combined. */
+export const boonsFor = (stars: number): Boons =>
+    BOONS.filter((b) => stars >= b.stars).reduce((a, b) => ({ ...a, ...b.boon }), NO_BOONS);
 
 /** First band (1-based) in which the rival god uses each tool. */
 export const RIVAL_UNLOCKS = { volcano: 2, hero: 3, flood: 4, wonder: 5 } as const;
@@ -178,4 +222,30 @@ export const STAR_LOSSES = 10;
 export function starsFor(r: StarResult) {
     if (!r.won) return 0;
     return 1 + (r.time <= r.par ? 1 : 0) + (r.byWonder || r.lost < STAR_LOSSES ? 1 : 0);
+}
+
+export interface ScoreResult extends StarResult {
+    /** 1-based difficulty band, after the player's mode. */
+    band: number;
+    /** Era reached (0 Stone, 1 Bronze, 2 Iron). */
+    era: number;
+}
+/**
+ * Points for a won world: SCORE_WIN, up to SCORE_FAST for speed (all of it for an instant win,
+ * half at par, none at twice par), up to SCORE_CARE for few losses (none at twice STAR_LOSSES),
+ * SCORE_WONDER for a Wonder and SCORE_ERA per era reached; all of it SCORE_BAND more per band
+ * above the first. 0 for a loss.
+ */
+export const SCORE_WIN = 1000,
+    SCORE_FAST = 1000,
+    SCORE_CARE = 500,
+    SCORE_WONDER = 500,
+    SCORE_ERA = 250,
+    SCORE_BAND = 0.5;
+export function scoreFor(r: ScoreResult) {
+    if (!r.won) return 0;
+    const fast = SCORE_FAST * Math.max(0, 1 - r.time / (2 * r.par));
+    const care = SCORE_CARE * Math.max(0, 1 - r.lost / (2 * STAR_LOSSES));
+    const base = SCORE_WIN + fast + care + (r.byWonder ? SCORE_WONDER : 0) + SCORE_ERA * r.era;
+    return Math.round(base * (1 + SCORE_BAND * (r.band - 1)));
 }

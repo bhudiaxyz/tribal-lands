@@ -32,7 +32,11 @@ tribe's territory. Build near **food** (mushrooms, berries, strawberries, herbs,
 potatoes and turnips) and your settlements grow faster. As your tribe grows it advances from the
 Stone to the Bronze and Iron ages. Kind acts make you a benevolent god (faster growth, and small
 enemy villages may join you); cruel miracles make you wrathful (fiercer walkers, cheaper wrath).
-Win by conquest, or by completing a **Wonder**.
+Win by conquest, or by completing a **Wonder**. Some islands have **standing stones**: hold
+them for mana and reach, and on some worlds holding them all, or a great raid, wins too. The
+**weather** matters (rain speeds growth, ash slows it, sand slows walkers, and heavy snow freezes
+the shore so walkers can cross), and every rival god has a character of its own. The » button
+speeds the game up. Once you know the basics, the **Advanced tutorial** walks through all of this.
 
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a
@@ -41,7 +45,10 @@ walkers), a **house of healing** (faster growth), a **granary** (more people) or
 Choose your **difficulty** (Pilgrim, Chieftain or God-king), earn up to **three stars** a world
 (win, win within par, win by Wonder or with few losses), face a **challenge** at the end of every
 band of ten, and race everyone else on the **daily world**: the same island for all players each
-day. Your total stars go on this device's **High scores** and, in an online build, the **Hall of Fame** for every player. Lose a world twice and you'll be offered a gentler try.
+day. Each win scores points (faster, with fewer losses, a Wonder and later ages score more, and
+harder worlds count for more); good scores go on this device's **High scores** and, in an online
+build, the **Hall of Fame** for every player. Stars add up to **boons** that help on every world
+after: an extra follower, more mana, a cheaper Blessing, a longer reach. Lose a world twice and you'll be offered a gentler try.
 
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
 wastes with their lava seas), each with six kinds of tree, six plants, six food crops and six

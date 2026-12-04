@@ -26,12 +26,16 @@ import {
     FOOD_GROWTH,
     FOOD_MAX,
     LEVELS,
+    PLAYER,
     levelFor,
     powerInfo,
     roleFor,
     roleOf,
+    RIVAL,
     ROLES,
     TICK,
+    WEATHER,
+    WEATHER_S,
 } from "../src/core/rules.ts";
 import {
     DECO_FLORA,
@@ -52,17 +56,24 @@ import {
     type World,
 } from "../src/core/world.ts";
 import { rng } from "../src/core/random.ts";
+import { PERSONAS, personaFor } from "../src/core/rival.ts";
 import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/core/save.ts";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
 import {
     bandName,
     challengeFor,
     dailyN,
+    BOONS,
+    boonsFor,
+    GOAL_HOLD,
+    GOAL_RAID,
+    goalFor,
     difficulty,
     worldSize,
     MODES,
     rivalUses,
     STAR_LOSSES,
+    scoreFor,
     starsFor,
     todaySeed,
     WORLD_SIZE,
@@ -454,6 +465,23 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
         starsFor({ ...base, lost: STAR_LOSSES }) === 2 && starsFor({ ...base, lost: 50, byWonder: true }) === 3,
         "stars: a Wonder makes up for losses"
     );
+    // Scores: more for speed, care, a Wonder, the era and the band; nothing for a loss.
+    const sc = { ...base, band: 1, era: 0 };
+    ok(scoreFor({ ...sc, won: false }) === 0, "score: nothing for a loss");
+    ok(
+        scoreFor({ ...sc, time: 50 }) > scoreFor(sc) && scoreFor(sc) > scoreFor({ ...sc, time: 400 }),
+        "score: faster scores more"
+    );
+    ok(scoreFor({ ...sc, time: 400 }) === scoreFor({ ...sc, time: 900 }), "score: no speed points past twice par");
+    ok(scoreFor({ ...sc, lost: 5 }) < scoreFor(sc), "score: losses cost points");
+    ok(
+        scoreFor({ ...sc, byWonder: true }) > scoreFor(sc) && scoreFor({ ...sc, era: 2 }) > scoreFor(sc),
+        "score: Wonder, era"
+    );
+    ok(
+        scoreFor({ ...sc, band: 5 }) === Math.round(scoreFor(sc) * 3),
+        "score: each band adds half the first band's points"
+    );
 }
 {
     // Band challenges: the tenth world of every band, each with its twist.
@@ -472,6 +500,138 @@ const put = (g: Game, t: 0 | 1, x: number, y: number, level: number, role: strin
     ok(!makeWorld(49).deco.includes(DECO_FOOD), "barren land: no food");
     ok(new Game(59).tribes[1].mana >= 400, "the war chest: a rich rival");
     ok(new Game(dailyN(todaySeed()), { seed: todaySeed() }).challenge === null, "no band challenge on the daily world");
+}
+
+// ---- Holy sites ----
+{
+    const counts = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => makeWorld(n).sites.length);
+    ok(
+        counts.every((c) => c >= 2),
+        `every island has holy sites (${counts.join(" ")})`
+    );
+    const w = makeWorld(5);
+    const cheb = (a: number, b: number) =>
+        Math.max(Math.abs((a % N) - (b % N)), Math.abs(((a / N) | 0) - ((b / N) | 0)));
+    ok(
+        w.sites.every((s) => w.starts.every((t) => cheb(s, t) >= 8)),
+        "holy sites keep away from the starts"
+    );
+
+    const g = sandbox(5);
+    const s0 = g.world.sites[0],
+        sx = s0 % N,
+        sy = (s0 / N) | 0;
+    add(g, 1, 2, 2, 5);
+    ok(!g.canBuild(s0), "nothing is built on a holy site");
+    put(g, 0, sx + 2, sy, 2, "home", 5);
+    for (let k = 0; k < 20; k++) g.update(TICK);
+    ok(g.siteOwner[0] === 0, "a settlement near a holy site holds it");
+    ok(g.inInfluence(0, sx - 4, sy) && !g.inInfluence(0, sx - 6, sy - 6), "a held site spreads its holder's reach");
+    const a = g.tribes[0].mana;
+    for (let k = 0; k < 20; k++) g.update(TICK);
+    const withSite = g.tribes[0].mana - a;
+    put(g, 1, sx - 2, sy, 2, "home", 5);
+    for (let k = 0; k < 20; k++) g.update(TICK);
+    ok(g.siteOwner[0] === -1, "a contested site is nobody's");
+    const b = g.tribes[0].mana;
+    for (let k = 0; k < 20; k++) g.update(TICK);
+    ok(withSite > g.tribes[0].mana - b + 1, "a held site adds mana");
+}
+
+// ---- Boons ----
+{
+    ok(boonsFor(0).walkers === 0 && boonsFor(BOONS[0].stars).walkers === 1, "boons: the first unlocks at its stars");
+    const all = boonsFor(BOONS[BOONS.length - 1].stars);
+    ok(all.walkers > 0 && all.mana > 0 && all.bless < 1 && all.reach > 0, "boons: every boon combines");
+    const plain = new Game(5, { seed: 3 }),
+        helped = new Game(5, { seed: 3, boons: all });
+    const walkers = (g: Game) => g.walkers.filter((w) => w.tribe === PLAYER).length;
+    ok(walkers(helped) === walkers(plain) + all.walkers, "boons: an extra walker at the start");
+    ok(helped.tribes[PLAYER].mana >= plain.tribes[PLAYER].mana + all.mana, "boons: extra mana at the start");
+    ok(helped.costOf(PLAYER, "blessing") < plain.costOf(PLAYER, "blessing"), "boons: a cheaper Blessing");
+    ok(helped.costOf(RIVAL, "blessing") === plain.costOf(RIVAL, "blessing"), "boons: the rival gets none");
+}
+
+// ---- World goals ----
+{
+    ok(
+        goalFor(3) === "stones" && goalFor(6) === "raid" && goalFor(0) === "conquest",
+        "goals: the 4th and 7th of a band"
+    );
+    ok(new Game(13, { seed: 9 }).goal === "conquest", "goals: none on the daily world");
+    const g = sandbox(13);
+    // The rival lives on in the corner farthest from every stone, out of the way.
+    const corners = [idx(1, 1), idx(N - 2, 1), idx(1, N - 2), idx(N - 2, N - 2)];
+    const gap = (c: number) =>
+        Math.min(
+            ...g.world.sites.map((s) => Math.max(Math.abs((s % N) - (c % N)), Math.abs(((s / N) | 0) - ((c / N) | 0))))
+        );
+    const corner = corners.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+    put(g, 1, corner % N, (corner / N) | 0, 2, "home", 5);
+    for (const s0 of g.world.sites) put(g, 0, (s0 % N) + 1, (s0 / N) | 0, 2, "home", 5);
+    for (let k = 0; k < (GOAL_HOLD - 5) * 20; k++) g.update(TICK);
+    ok(g.phase === "play" && g.held[0] > 0, "holding every stone counts up");
+    for (let k = 0; k < 10 * 20; k++) g.update(TICK);
+    ok(g.phase === "won" && g.victory === "stones", `holding every stone wins (${g.phase} ${g.held[0]})`);
+    const h = sandbox(16);
+    add(h, 1, 2, 2, 5);
+    add(h, 0, 10, 10, 5);
+    h.tribes[1].stats.conquered = GOAL_RAID;
+    for (let k = 0; k < 20; k++) h.update(TICK);
+    ok(h.phase === "lost" && h.victory === "raid", "the first tribe to take enough settlements wins a raid");
+}
+
+// ---- Rival gods ----
+ok(new Set([0, 1, 2].map((n) => new Game(n).persona.id)).size === PERSONAS.length, "each rival god appears in turn");
+ok(
+    new Game(7).persona === new Game(7).persona && new Game(7, { seed: 5 }).persona === personaFor(7, 5),
+    "a world keeps its rival god"
+);
+
+// ---- Weather ----
+{
+    // The weather peaks a quarter of the way round its wave and is gone at three quarters.
+    const PEAK = WEATHER_S / 4,
+        CALM = (WEATHER_S * 3) / 4;
+    ok(WEATHER[makeWorld(0).biome].kind === "rain" && WEATHER[makeWorld(2).biome].kind === "snow", "weather per land");
+    const grown = (n: number, time: number) => {
+        const g = sandbox(n);
+        const b = put(g, 0, 10, 10, 2, "home", 1);
+        g.time = time;
+        for (let k = 0; k < 40; k++) g.update(TICK);
+        return b.pop - 1; // grown since it was founded
+    };
+    ok(grown(0, PEAK) > grown(0, CALM) * 1.15, "rain speeds growth");
+    ok(grown(3, PEAK) < grown(3, CALM) * 0.9, "ash slows growth");
+    const walked = (time: number) => {
+        const g = sandbox(1);
+        const w = add(g, 0, 5, 10, 5);
+        add(g, 1, N - 8, N - 8, 5);
+        g.time = time;
+        w.tx = 25.5;
+        w.ty = 10.5;
+        for (let k = 0; k < 40; k++) g.update(TICK);
+        return w.x - 5.5;
+    };
+    ok(walked(PEAK) < walked(CALM) * 0.8, "sandstorms slow walkers");
+
+    // Heavy snow freezes the sea along the shore: walkers can cross, nothing is built, and it melts.
+    const g = sandbox(2);
+    for (let y = 0; y < N; y++) g.world.h[idx(20, y)] = 0; // a one-cell channel
+    add(g, 1, N - 8, N - 8, 5);
+    g.time = PEAK;
+    g.update(TICK);
+    ok(g.ice[idx(20, 10)] === 1 && g.ice[idx(10, 10)] === 0, "heavy snow freezes the shore");
+    ok(!g.canBuild(idx(20, 10)), "nothing is built on ice");
+    const a = add(g, 0, 18, 10, 5);
+    a.tx = 22.5;
+    a.ty = 10.5;
+    for (let k = 0; k < 80; k++) g.update(TICK);
+    ok(a.x > 21 && !a.dead, `a walker crosses the ice (x ${a.x.toFixed(1)})`);
+    const b = add(g, 0, 20, 12, 5);
+    g.time = CALM;
+    for (let k = 0; k < 3; k++) g.update(TICK);
+    ok(g.ice[idx(20, 10)] === 0 && b.dead, "the ice melts and drowns anyone on it");
 }
 
 // ---- Games ----

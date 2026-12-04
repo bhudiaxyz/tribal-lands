@@ -18,6 +18,8 @@
  *   - totemGeo(tribe, mood): the carved totem pole; its sun disc shows the tribe's alignment.
  *   - SMOKE_AT: where smoke leaves a model (view.ts). torchGeo(), TORCH_AT: the torch at each
  *     building's front corner, lit at night.
+ *   - siteGeo(owner): a holy site's standing-stone circle; its altar stone glows in the holder's
+ *     colour (-1: unheld, pale).
  *   - bannerGeo(tribe): the war banner. wonderGeo(tribe, stage): a Wonder in WONDER_STAGES
  *     construction stages. handGeo(fist): the god's hand cursor, open or clenched.
  *
@@ -355,6 +357,35 @@ export function totemGeo(tribe: number, mood = 0): Geo {
             [5, 16, 5, 2, 1, 2, crown, 2.2],
         ]);
         totemCache.set(k, g);
+    }
+    return g;
+}
+
+// ---- Holy site ----
+
+const siteCache = new Map<number, Geo>();
+/** A holy site: six standing stones round an altar whose stone glows in the holder's colour. */
+export function siteGeo(owner: number): Geo {
+    let g = siteCache.get(owner);
+    if (!g) {
+        const glow = owner < 0 ? GLOW_PALE : TRIBES[owner].primary;
+        const stones: [number, number, number][] = [
+            [1, 5, 7],
+            [10, 5, 6],
+            [3, 1, 6],
+            [8, 1, 7],
+            [3, 10, 5],
+            [8, 10, 6],
+        ];
+        g = geo([
+            ...stones.flatMap(([x, z, h]): Box[] => [
+                [x, 0, z, 1, h, 2, shade(STONE, 0.9 + 0.04 * (h - 5))],
+                [x, h, z, 1, 1, 1, SLATE],
+            ]),
+            [4, 0, 4, 4, 2, 4, shade(STONE, 0.8)],
+            [5, 2, 5, 2, 1, 2, glow, owner < 0 ? 1.2 : 2.2],
+        ]);
+        siteCache.set(owner, g);
     }
     return g;
 }

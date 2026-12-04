@@ -38,6 +38,8 @@ export const LEAF = 0x4a9a34,
     LEAF_LO = 0x3e8a2c,
     BIRCH = 0xe8e4dc,
     SNOW = 0xf4f8ff,
+    /** Sea ice along a frozen shore (render/view.ts). */
+    ICE = 0xcfe6f2,
     CHAR = 0x2a2420,
     EMBER = 0xff7a2a;
 

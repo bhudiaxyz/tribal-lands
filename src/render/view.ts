@@ -54,13 +54,14 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import type { Game } from "../core/game";
-import { ALIGN_ON, HERO, WONDER_GOAL, type Walker, PLAYER } from "../core/rules";
+import { ALIGN_ON, HERO, MAX_WALKERS, WEATHER, WONDER_GOAL, type Walker, type WeatherKind, PLAYER } from "../core/rules";
 import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
 import { DECO_FLORA, DECO_FOOD, DECO_ROCK, DECO_TREE, idx, MAX_N, N, type World } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
-import { createFalls, createWeather, type WeatherKind } from "../fx/weather";
+import { createFalls, createWeather } from "../fx/weather";
 import { Effects } from "../fx/effects";
 import { SHAMAN, walkerModel, type Character } from "./characters";
 import {
@@ -85,6 +86,7 @@ import {
     SMOKE_AT,
     TORCH_AT,
     torchGeo,
+    siteGeo,
     totemGeo,
     WONDER_STAGES,
     wonderGeo,
@@ -102,11 +104,13 @@ import {
     snapshot,
     STEP,
     terrainChunk,
+    terrainMaterial,
+    TERRAIN_NOW,
     undersideGeometry,
     type Snapshot,
 } from "./terrain";
 import type { TierSettings } from "./tier";
-import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, SNOW, WHITE } from "../core/colors";
+import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, ICE, SNOW, WHITE } from "../core/colors";
 
 const FOV = 38;
 /** Camera tilt above the horizon (radians): the default, and the range the player can tilt through. */
@@ -161,17 +165,8 @@ const MOON = 0x8494d0,
 /** The sea's top above its level (levels): the water box and the falls off the edge. */
 const SEA_TOP = 0.62;
 
-/**
- * Weather per biome: what falls, how often (it comes while a slow wave of period WEATHER_S is
- * above `often`: -1 always .. 1 never) and how much it dims the sun.
- */
-const WEATHER_S = 170;
-const WEATHER: Record<string, { kind: WeatherKind; often: number; overcast: number }> = {
-    meadow: { kind: "rain", often: 0.25, overcast: 0.4 },
-    dunes: { kind: "sand", often: 0.55, overcast: 0.15 },
-    frost: { kind: "snow", often: -0.1, overcast: 0.3 },
-    ember: { kind: "ash", often: -0.5, overcast: 0.15 },
-};
+/** How much each weather dims the sun at full strength (when and how strong: core/rules.ts WEATHER). */
+const OVERCAST: Record<WeatherKind, number> = { rain: 0.4, sand: 0.15, snow: 0.3, ash: 0.15 };
 const RAIN = 0x9ab4d0;
 const DECO_CAP = MAX_N * MAX_N;
 
@@ -198,6 +193,12 @@ export class View {
     private camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 400);
     private composer: EffectComposer;
     private bloom?: UnrealBloomPass;
+    /** Holy sites' standing stones (siteGeo), one per world.sites. */
+    private sites: { mesh: THREE.Group; owner: number }[] = [];
+    /** Contact shadows under walkers where the tier has no shadow map (blobGeometry). */
+    private blobs?: THREE.InstancedMesh;
+    /** The miniature look (tier diorama): tilt-shift and the land's colour grade. */
+    private diorama?: ShaderPass;
     private effects: Effects;
     /** Particle presets over the pool (render/fx.ts): main.ts plays them on game events. */
     readonly fx: WorldFx;
@@ -206,7 +207,7 @@ export class View {
     private hemi = new THREE.HemisphereLight(WHITE, 0x404040, HEMI_I);
     private sun = new THREE.DirectionalLight(WHITE, SUN_I);
     private moon = new THREE.DirectionalLight(MOON, 0);
-    private terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    private terrainMat = terrainMaterial();
     private world: World | null = null;
     private game: Game | null = null;
     private pal!: BiomePalette;
@@ -215,6 +216,8 @@ export class View {
     private land = new THREE.Group();
     private chunks: THREE.Mesh[] = [];
     private water!: THREE.Mesh;
+    /** Shallows and foam over the water (layShore), one texel per micro voxel of sea. */
+    private shore = { tex: new THREE.DataTexture(new Uint8Array(4), 1, 1), size: 1 };
     private waterTex: THREE.CanvasTexture;
     private lavaTex: THREE.CanvasTexture;
     /** Decor meshes (each kind's solid, then its glow if any); decoStart[kind] is its first index. */
@@ -242,6 +245,9 @@ export class View {
     private fist = false;
     /** Planning overlay: one micro-voxel tile per cell, tinted per cell; null mode = hidden. */
     private overlay!: THREE.InstancedMesh;
+    /** Sea ice on a frozen shore (Game.ice), rebuilt when it freezes or melts. */
+    private ice!: THREE.InstancedMesh;
+    private iceVersion = -1;
     private overlayColors: Float32Array | null = null;
     private overlayDirty = true;
     private walkers = new Map<number, WalkerView>();
@@ -372,6 +378,18 @@ export class View {
             this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM_STRENGTH, 0.4, 0.88);
             this.composer.addPass(this.bloom);
         }
+        if (ts.diorama) this.composer.addPass((this.diorama = new ShaderPass(DIORAMA)));
+        if (!ts.shadowMap) {
+            this.blobs = new THREE.InstancedMesh(
+                blobGeometry(),
+                new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false }),
+                BLOB_CAP
+            );
+            this.blobs.count = 0;
+            this.blobs.frustumCulled = false;
+            this.blobs.renderOrder = 3;
+            this.scene.add(this.blobs);
+        }
         this.composer.addPass(new OutputPass());
         this.resize();
         new ResizeObserver(() => this.resize()).observe(host);
@@ -386,11 +404,12 @@ export class View {
         this.renderer.setSize(w, h);
         this.composer.setPixelRatio(this.renderer.getPixelRatio());
         this.composer.setSize(w, h);
+        this.diorama?.uniforms.uTexel.value.set(1 / w, 1 / h);
         this.camera.aspect = w / h;
         this.camera.updateProjectionMatrix();
     }
 
-    /** Governor step: resolution first, then bloom, then shadows. */
+    /** Governor step: resolution first, then the miniature look, bloom, then shadows. */
     degrade(): boolean {
         const step = (what: string) => (console.info(`[tribal-lands] smoother frames: ${what}`), true);
         if (this.renderer.getPixelRatio() > 1.01) {
@@ -398,6 +417,7 @@ export class View {
             this.resize();
             return step(`resolution ×${this.renderer.getPixelRatio().toFixed(2)}`);
         }
+        if (this.diorama?.enabled) return ((this.diorama.enabled = false), step("miniature look off"));
         if (this.bloom?.enabled) return ((this.bloom.enabled = false), step("bloom off"));
         if (this.renderer.shadowMap.enabled) {
             this.renderer.shadowMap.enabled = this.sun.castShadow = false;
@@ -595,6 +615,7 @@ export class View {
         this.sky.hemi.setHex(p.hemiSky);
         this.hemi.groundColor.setHex(p.hemiGround);
         this.sky.sun.setHex(p.sun);
+        this.diorama?.uniforms.uGrade.value.set(...GRADE[w.biome]);
         this.sky.lit.setHex(w.biome === "ember" ? 0x8a5a5a : CLOUD);
         this.sky.shade.setHex(w.biome === "ember" ? 0x3a1a20 : 0xb3a6c4);
         const wx = WEATHER[w.biome];
@@ -630,15 +651,19 @@ export class View {
                       map: this.lavaTex,
                       toneMapped: false,
                   })
-                : new THREE.MeshStandardMaterial({
-                      color: p.sea,
-                      map: this.waterTex,
-                      transparent: true,
-                      opacity: 0.78,
-                      roughness: 0.25,
-                      metalness: 0.1,
-                  })
+                : shoreWater(
+                      new THREE.MeshStandardMaterial({
+                          color: p.sea,
+                          map: this.waterTex,
+                          transparent: true,
+                          opacity: 0.78,
+                          roughness: 0.25,
+                          metalness: 0.1,
+                      }),
+                      this.shore
+                  )
         );
+        layShore(w, this.shore);
         water.receiveShadow = !p.glowSea;
         this.water = water;
         this.land.add(water);
@@ -683,6 +708,20 @@ export class View {
         this.overlay = overlayMesh();
         this.land.add(this.overlay);
         this.overlayDirty = true;
+        this.ice = new THREE.InstancedMesh(iceTile(), SOLID, N * N);
+        this.ice.count = 0;
+        this.ice.receiveShadow = true;
+        this.land.add(this.ice);
+        this.iceVersion = -1;
+
+        // Holy sites: one mesh pair each, its geometry swapped when the holder changes.
+        this.sites = w.sites.map(() => {
+            const mesh = new THREE.Group();
+            mesh.add(new THREE.Mesh(undefined, SOLID), new THREE.Mesh(undefined, GLOW));
+            mesh.children[0].castShadow = true;
+            this.land.add(mesh);
+            return { mesh, owner: -2 };
+        });
 
         this.totems = [0, 1].map((t) => {
             const mesh = new THREE.Group();
@@ -765,10 +804,18 @@ export class View {
         const w = this.world!;
         this.overlayDirty = true;
         this.fx.terrain(this.snap, w);
+        if (!this.pal.glowSea) layShore(w, this.shore);
         for (const c of dirtyChunks(this.snap, w)) {
             const m = this.chunks[c];
             m.geometry.dispose();
-            m.geometry = terrainChunk(w, this.pal, c % CHUNKS, Math.floor(c / CHUNKS));
+            m.geometry = terrainChunk(
+                w,
+                this.pal,
+                c % CHUNKS,
+                Math.floor(c / CHUNKS),
+                REDUCED_MOTION ? undefined : this.snap,
+                this.camT
+            );
         }
         this.snap = snapshot(w);
         this.seenVersion = w.version;
@@ -806,9 +853,8 @@ export class View {
         const day = THREE.MathUtils.smoothstep(height, DUSK_TO, DUSK_FROM);
         // The low sun's warm glow, strongest halfway through dusk (and dawn).
         const dusk = Math.max(0, 1 - Math.abs(height - (DUSK_FROM + DUSK_TO) / 2) * 2.2) * 0.45;
-        const wx = WEATHER[g.world.biome];
-        const amount = clamp(((Math.sin((g.time / WEATHER_S) * Math.PI * 2) - wx.often) / (1 - wx.often)) * 1.6, 0, 1);
-        const sky = 1 - wx.overcast * amount;
+        const amount = g.weather;
+        const sky = 1 - OVERCAST[WEATHER[g.world.biome].kind] * amount;
         const mix = (k: number, night: number) => night + (1 - night) * k;
         // The sun along its arc (never grazing the land, so shadows stay short), warm as it sets,
         // fading out; the moon rising opposite as the sun gets low.
@@ -921,6 +967,18 @@ export class View {
             wo.group.position.set(cellX(tr.wonder.x), w.h[tr.wonder.i] * STEP, cellZ(tr.wonder.y));
         });
 
+        // Holy sites: on their cell, the altar in the holder's colour.
+        w.sites.forEach((s, k) => {
+            const site = this.sites[k];
+            if (site.owner !== g.siteOwner[k]) {
+                site.owner = g.siteOwner[k];
+                const sg = siteGeo(site.owner);
+                (site.mesh.children[0] as THREE.Mesh).geometry = sg.solid;
+                (site.mesh.children[1] as THREE.Mesh).geometry = sg.glow ?? EMPTY;
+            }
+            site.mesh.position.set(cellX(s % N), w.h[s] * STEP, cellZ((s / N) | 0));
+        });
+
         // Totems and their shamans.
         g.tribes.forEach((tr, i) => {
             const tm = this.totems[i];
@@ -962,12 +1020,13 @@ export class View {
             this.handFist.visible = !this.handOpen.visible;
         }
         this.syncOverlay(g);
+        this.syncIce(g);
 
         if (!attract) this.fx.ambient(g, dt);
         const lit = this.daylight(g);
         this.effects.light = lit;
         this.falls.update(this.camT, lit);
-        SWAY_UNIFORMS.uTime.value = this.camT;
+        SWAY_UNIFORMS.uTime.value = TERRAIN_NOW.value = this.camT;
         this.effects.update(dt);
         this.clouds.update(dt, this.origin, this.wind);
         this.placeCamera(dt, attract);
@@ -994,6 +1053,20 @@ export class View {
     setOverlay(colors: Float32Array | null) {
         this.overlayColors = colors;
         this.overlayDirty = true;
+    }
+
+    private syncIce(g: Game) {
+        if (g.iceVersion === this.iceVersion) return;
+        this.iceVersion = g.iceVersion;
+        const y = (g.world.sea + SEA_TOP) * STEP;
+        let n = 0;
+        this.q.identity();
+        this.s.setScalar(1);
+        for (let i = 0; i < N * N; i++)
+            if (g.ice[i])
+                this.ice.setMatrixAt(n++, this.m4.compose(this.v.set(cellX(i % N), y, cellZ((i / N) | 0)), this.q, this.s));
+        this.ice.count = n;
+        this.ice.instanceMatrix.needsUpdate = true;
     }
 
     private syncOverlay(g: Game) {
@@ -1026,6 +1099,10 @@ export class View {
         const byId = this.byId;
         byId.clear();
         for (const k of g.walkers) byId.set(k.id, k);
+        const blobs = this.blobs;
+        if (blobs) blobs.count = 0;
+        this.q.identity();
+        this.s.setScalar(1);
         for (const k of g.walkers) {
             let wv = this.walkers.get(k.id);
             if (wv && wv.kind !== k.kind) {
@@ -1048,6 +1125,10 @@ export class View {
             wv.y += (ground - wv.y) * (1 - Math.exp(-dt * 12));
             const hop = Math.min(0.5, Math.abs(ground - wv.y)) * 0.6;
             wv.c.group.position.set(x - H0, wv.y + hop, z - H0);
+            if (blobs && blobs.count < BLOB_CAP) {
+                blobs.setMatrixAt(blobs.count++, this.m4.compose(this.v.set(x - H0, ground + 0.01, z - H0), this.q, this.s));
+                blobs.instanceMatrix.needsUpdate = true;
+            }
             // Face the way they walk; in a fight, face the foe.
             const foe = k.foe ? byId.get(k.foe) : undefined;
             const mx = foe ? foe.x - k.x : k.x - k.px,
@@ -1115,6 +1196,161 @@ function propGroup(g: Geo) {
     grp.add(m);
     if (g.glow) grp.add(new THREE.Mesh(g.glow, GLOW));
     return grp;
+}
+
+/** Each land's colour grade: a gain on red, green and blue (warm meadows and dunes, cool frost, red embers). */
+const GRADE: Record<World["biome"], [number, number, number]> = {
+    meadow: [1.03, 1.01, 0.96],
+    dunes: [1.07, 1.0, 0.9],
+    frost: [0.95, 1.0, 1.07],
+    ember: [1.08, 0.95, 0.92],
+};
+/**
+ * The miniature look, before the output pass (linear HDR): a two-axis blur that grows above and
+ * below a clear band across the middle of the screen (tilt-shift, so the island reads as a model),
+ * a little extra saturation and the land's grade.
+ */
+const DIORAMA = {
+    uniforms: {
+        tDiffuse: { value: null },
+        uTexel: { value: new THREE.Vector2(1, 1) },
+        uGrade: { value: new THREE.Vector3(1, 1, 1) },
+    },
+    vertexShader: /* glsl */ `varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `uniform sampler2D tDiffuse;
+        uniform vec2 uTexel;
+        uniform vec3 uGrade;
+        varying vec2 vUv;
+        void main() {
+            float blur = smoothstep(0.22, 0.5, abs(vUv.y - 0.5)) * 3.0;
+            vec4 c = texture2D(tDiffuse, vUv);
+            if (blur > 0.01) {
+                vec4 sum = c;
+                for (int i = 1; i <= 3; i++) {
+                    vec2 o = uTexel * blur * float(i);
+                    sum += texture2D(tDiffuse, vUv + vec2(o.x, 0.0)) + texture2D(tDiffuse, vUv - vec2(o.x, 0.0));
+                    sum += texture2D(tDiffuse, vUv + vec2(0.0, o.y)) + texture2D(tDiffuse, vUv - vec2(0.0, o.y));
+                }
+                c = sum / 13.0;
+            }
+            float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+            c.rgb = mix(vec3(l), c.rgb, 1.08) * uGrade;
+            gl_FragColor = c;
+        }`,
+};
+
+/** Cells from the shore at which the water reaches its deepest shade. */
+const DEEP = 4;
+/**
+ * The shallows and the foam, over the whole island at one texel per micro voxel: red is how far
+ * a cell lies from land (light shallows to dark depths, a shade per cell, jittered per texel),
+ * green marks foam texels along each shore edge (their value sets the shimmer's phase).
+ */
+function layShore(w: World, shore: { tex: THREE.DataTexture; size: number }) {
+    const S = N * MICRO;
+    if (shore.size !== S) {
+        shore.tex.dispose();
+        shore.tex = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S);
+        shore.tex.magFilter = shore.tex.minFilter = THREE.NearestFilter;
+        shore.size = S;
+    }
+    // Distance from land, a breadth-first spread over the sea cells (capped at DEEP).
+    const dist = new Uint8Array(N * N).fill(DEEP);
+    let front: number[] = [];
+    for (let i = 0; i < N * N; i++) if (w.h[i] > w.sea) ((dist[i] = 0), front.push(i));
+    for (let d = 1; d < DEEP && front.length; d++) {
+        const next: number[] = [];
+        for (const i of front)
+            for (const [dx, dy] of DIRS4) {
+                const x = (i % N) + dx,
+                    y = ((i / N) | 0) + dy;
+                if (x >= 0 && y >= 0 && x < N && y < N && dist[idx(x, y)] > d) ((dist[idx(x, y)] = d), next.push(idx(x, y)));
+            }
+        front = next;
+    }
+    const data = shore.tex.image.data as Uint8Array;
+    const land = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N && w.h[idx(x, y)] > w.sea;
+    for (let ty = 0; ty < S; ty++)
+        for (let tx = 0; tx < S; tx++) {
+            const x = (tx / MICRO) | 0,
+                y = (ty / MICRO) | 0,
+                sx = tx % MICRO,
+                sy = ty % MICRO;
+            const o = (ty * S + tx) * 4;
+            const d = dist[idx(x, y)];
+            data[o] = Math.min(255, Math.round(((d - 1 + voxelHash(tx, 3, ty) * 0.5) / (DEEP - 1)) * 255));
+            // Foam: the micro voxels of a sea cell touching land, most of them.
+            const edge =
+                d === 1 &&
+                ((sx === 0 && land(x - 1, y)) ||
+                    (sx === MICRO - 1 && land(x + 1, y)) ||
+                    (sy === 0 && land(x, y - 1)) ||
+                    (sy === MICRO - 1 && land(x, y + 1)));
+            const r = voxelHash(tx, 17, ty);
+            data[o + 1] = edge && r < 0.75 ? 128 + Math.round(r * 127) : 0;
+        }
+    shore.tex.needsUpdate = true;
+}
+const DIRS4 = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+];
+
+/** The water's material, lighter in the shallows, darker in the deep, with foam on the shore. */
+function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTexture }) {
+    m.onBeforeCompile = (sh) => {
+        sh.uniforms.uShore = { get value() { return shore.tex; } };
+        sh.uniforms.uHalf = { get value() { return H0; } };
+        sh.uniforms.uTime = TERRAIN_NOW;
+        sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec2 vWorldXZ;")
+            .replace(
+                "#include <begin_vertex>",
+                "#include <begin_vertex>\nvWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;"
+            );
+        sh.fragmentShader = sh.fragmentShader
+            .replace(
+                "#include <common>",
+                "#include <common>\nvarying vec2 vWorldXZ;\nuniform sampler2D uShore;\nuniform float uHalf;\nuniform float uTime;"
+            )
+            .replace(
+                "#include <map_fragment>",
+                `#include <map_fragment>
+                vec4 sd = texture2D(uShore, (vWorldXZ + uHalf) / (2.0 * uHalf));
+                diffuseColor.rgb *= mix(1.3, 0.72, sd.r);
+                float foam = sd.g > 0.0 ? 0.55 + 0.45 * sin(uTime * 1.8 + sd.g * 40.0) : 0.0;
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), foam * 0.75);
+                diffuseColor.a = mix(diffuseColor.a, 1.0, foam * 0.6);`
+            );
+    };
+    m.customProgramCacheKey = () => "water-shore";
+    return m;
+}
+
+/** Contact shadows drawn at most (both tribes' walkers). */
+const BLOB_CAP = 2 * MAX_WALKERS;
+/** A walker's contact shadow: a rounded patch of dark macro voxels, meshed as micro voxels. */
+function blobGeometry() {
+    const D = 0x000000;
+    return faceGeometry(
+        voxelFaces([
+            [1, 0, 0, 3, 1, 5, D],
+            [0, 0, 1, 5, 1, 3, D],
+        ]).solid,
+        BV
+    ).translate(-2.5 * BV, -BV + 0.005, -2.5 * BV);
+}
+
+/** Geometry for a mesh with nothing to draw (a model without glowing parts). */
+const EMPTY = new THREE.BufferGeometry();
+
+let iceGeo: THREE.BufferGeometry | null = null;
+/** A cell of sea ice: one thin macro-voxel slab, meshed as micro voxels with their own jitter. */
+function iceTile() {
+    return (iceGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, 1, 12, ICE]]).solid, BV).translate(-6 * BV, -BV, -6 * BV));
 }
 
 /**

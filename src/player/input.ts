@@ -52,6 +52,8 @@ export interface Handlers {
     power(i: number | "next" | "prev"): void;
     /** Cycle the planning overlay. */
     overlay(): void;
+    /** Cycle the game speed (main.ts SPEEDS). */
+    speed(): void;
     /** Does a drag cast the selected power along its path (the Flatten brush) instead of panning? */
     dragCasts(): boolean;
     /** A sculpting drag passed over a screen point; dragEnd() when it lifts. */
@@ -78,6 +80,7 @@ const KEY_HELP = [
     ["1 - 9 · J K L", "Pick a power"],
     ["Drag (Flatten)", "Sculpt: flatten the land along the drag"],
     ["O", "Planning overlay: flat land · reach · territory"],
+    ["T", "Game speed: 1× · 2× · 3×"],
     ["F G H", "Settle · Gather · Fight"],
     ["Space", "Use the power at the centre"],
     ["Esc · M", "Pause · Sound"],
@@ -86,6 +89,7 @@ const TOUCH_HELP = [
     ["Tap", "Use the selected power"],
     ["Swipe (Flatten)", "Sculpt: flatten the land along your finger"],
     ["Overlay button", "Flat land · reach · territory"],
+    ["» button", "Game speed: 1× · 2× · 3×"],
     ["Long-press", "Lower (or raise) instead"],
     ["Drag · stick", "Look around the land"],
     ["Pinch · twist", "Zoom · turn the view"],
@@ -145,6 +149,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         const pi = key ? POWERS.findIndex((p) => p.key === key) : -1;
         if (pi >= 0) h.power(pi);
         if (e.code === "KeyO") h.overlay();
+        if (e.code === "KeyT") h.speed();
         if (e.code === "Space") (e.preventDefault(), h.castCentre(e.shiftKey));
         if (e.code === "KeyF") h.behaviour("settle");
         if (e.code === "KeyG") h.behaviour("gather");
@@ -248,7 +253,7 @@ function setupViewButtons() {
     for (const b of document.querySelectorAll<HTMLButtonElement>("#view-ctl [data-view]")) {
         const v = b.dataset.view!;
         const release = () => (viewHeld.delete(v), b.classList.remove("on"));
-        const toggle = v === "reset" || v === "overlay";
+        const toggle = v === "reset" || v === "overlay" || v === "speed";
         b.addEventListener("pointerdown", (e) => {
             e.preventDefault();
             if (toggle) return;
@@ -262,6 +267,7 @@ function setupViewButtons() {
         b.addEventListener("click", (e) => {
             if (v === "reset") return h.resetView();
             if (v === "overlay") return h.overlay();
+            if (v === "speed") return h.speed();
             if (e.detail !== 0) return; // pointer clicks were handled as holds
             if (v === "left" || v === "right") h.turn(v === "left" ? 0.4 : -0.4);
             else if (v === "up" || v === "down") h.tilt(v === "up" ? 0.15 : -0.15);

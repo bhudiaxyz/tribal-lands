@@ -52,6 +52,7 @@ export const ICONS: Record<string, string[]> = {
     banner: ["#+++++..", "#++++++.", "#+#####.", "#++++++.", "#+++++..", "#.......", "#.......", "##......"],
     blessing: ["...+....", ".+.+.+..", "..+++...", "+++#+++.", "..+++...", ".+.+.+..", "...+....", "..###..."],
     wonder: ["...++...", "..####..", "..####..", ".######.", ".######.", "########", "########", "########"],
+    speed: ["........", "#...#...", "##..##..", "###.###.", "###.###.", "##..##..", "#...#...", "........"],
     overlay: ["#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+"],
     raise: ["...++...", "..++++..", ".++++++.", "...++...", "........", "########", "########", "########"],
     lower: ["########", "########", "########", "........", "...++...", ".++++++.", "..++++..", "...++..."],
@@ -213,6 +214,12 @@ export function drawMap(g: Game, camX: number, camY: number) {
         x.fillStyle = hex(TRIBES[b.tribe].primary);
         x.fillRect(b.x * MAP_PX - 1, b.y * MAP_PX - 1, MAP_PX + 2, MAP_PX + 2);
     }
+    // Holy sites: a ring in the holder's colour (pale when unheld).
+    g.world.sites.forEach((s, k) => {
+        const o = g.siteOwner[k];
+        x.strokeStyle = o < 0 ? "#f0e6c8" : hex(TRIBES[o].primary);
+        x.strokeRect((s % N) * MAP_PX - 2.5, ((s / N) | 0) * MAP_PX - 2.5, MAP_PX + 5, MAP_PX + 5);
+    });
     for (const k of g.walkers) {
         x.fillStyle = k.tribe ? "#ffb0a0" : "#ffffff";
         x.fillRect(Math.floor(k.x) * MAP_PX, Math.floor(k.y) * MAP_PX, MAP_PX, MAP_PX);
