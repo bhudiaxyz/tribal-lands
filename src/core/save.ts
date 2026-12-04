@@ -6,12 +6,14 @@
  *   - save: the loaded state, merged over defaults so new fields never break an old save:
  *     { reached, won, seenHelp, stars (best per world), daily (fastest win, s, per date key),
  *       mode (Pilgrim / Chieftain / God-king), losses (losses in a row per world),
- *       name (the last name signed on the online board, db/scores.ts) }.
+ *       name (the last name signed on a high-score table), scores (this device's High scores) }.
  *   - recordWin(n, stars): unlocks world n + 1, keeps the best stars, clears that world's losses.
  *   - recordLoss(n): one more loss in a row on world n; returns the count (the adaptive ease
  *     offers itself from the second, ui flow in main.ts).
  *   - recordDaily(key, seconds): keeps the day's fastest win; returns whether it was a new best.
- *   - totalStars(): the stars of every world won (the online board's score).
+ *   - totalStars(): the stars of every world won (the score both tables rank).
+ *   - localQualifies(score) / addLocalScore(name, score, level): the local High scores table
+ *     (top LOCAL_MAX; the online Hall of Fame is db/scores.ts).
  *   - setMode(mode), markHelpSeen(), setName(name).
  *
  * Highlights
@@ -20,6 +22,7 @@
  *
  * See also: main.ts (menu, world select, end of a world), core/difficulty.ts (modes, stars).
  */
+import type { ScoreRow } from "../db/scores";
 import type { Mode } from "./difficulty";
 
 const KEY = "tl-save";
@@ -36,9 +39,14 @@ export interface Save {
     mode: Mode;
     /** Losses in a row per world (cleared by a win). */
     losses: Record<number, number>;
-    /** The last name signed on the online high-score board. */
+    /** The last name signed on a high-score table. */
     name: string;
+    /** This device's High scores, best first: the same rows as the online Hall of Fame's. */
+    scores: ScoreRow[];
 }
+
+/** How many rows the local High scores table keeps. */
+export const LOCAL_MAX = 10;
 
 export const save: Save = load();
 
@@ -52,6 +60,7 @@ function load(): Save {
         mode: "chieftain",
         losses: {},
         name: "",
+        scores: [],
     };
     try {
         return { ...base, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
@@ -100,6 +109,25 @@ export const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b
 export function setName(name: string) {
     save.name = name;
     write();
+}
+
+/** Whether a score makes this device's High scores table. */
+export const localQualifies = (score: number) =>
+    score > 0 && (save.scores.length < LOCAL_MAX || score > save.scores[save.scores.length - 1].score);
+
+/**
+ * Adds a row to the local table: best first, ties to whoever got there first (like the Hall of
+ * Fame), the top LOCAL_MAX kept. Returns the row (the table highlights it), or undefined if it
+ * didn't make it.
+ */
+export function addLocalScore(username: string, score: number, level: string, at = new Date().toISOString()) {
+    if (!localQualifies(score)) return undefined;
+    const row: ScoreRow = { username, score, level_reached: level, played_at: at };
+    save.scores = [...save.scores, row]
+        .sort((a, b) => b.score - a.score || a.played_at.localeCompare(b.played_at))
+        .slice(0, LOCAL_MAX);
+    write();
+    return row;
 }
 
 export function markHelpSeen() {

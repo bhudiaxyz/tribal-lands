@@ -52,6 +52,7 @@ import {
     type World,
 } from "../src/core/world.ts";
 import { rng } from "../src/core/random.ts";
+import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/core/save.ts";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
 import {
     bandName,
@@ -522,6 +523,27 @@ for (const n of [0, 1, 2, 3, 5, 8]) {
     });
     console.log(`strong rival vs idle player (worlds ${worlds.join(", ")}), seconds to win: ${times.join(", ")}`);
     ok(times.filter((t) => t > 0).length >= 6, "a strong rival beats an idle player on most worlds within 30 min");
+}
+
+// ---- The local High scores table: best first, ties to the earlier row, the top LOCAL_MAX kept ----
+{
+    save.scores = [];
+    ok(!localQualifies(0), "a zero score never makes the table");
+    for (let i = 0; i < LOCAL_MAX + 2; i++) addLocalScore(`p${i}`, (i % 5) * 3 + 3, "World 1", `2026-01-${10 + i}`);
+    const sc = save.scores.map((r) => r.score);
+    ok(save.scores.length === LOCAL_MAX, "the table keeps the top ten");
+    ok(
+        sc.every((v, i) => !i || sc[i - 1] >= v),
+        "best first"
+    );
+    ok(save.scores[0].username === "p4", "a tie goes to whoever got there first");
+    ok(!localQualifies(sc[sc.length - 1]), "equalling the lowest score doesn't knock it off");
+    ok(addLocalScore("x", 1, "World 1") === undefined, "too low a score isn't added");
+    ok(
+        addLocalScore("top", 999, "World 99")?.username === "top" && save.scores[0].username === "top",
+        "a new best goes in"
+    );
+    save.scores = [];
 }
 
 // ---- Tiers ----

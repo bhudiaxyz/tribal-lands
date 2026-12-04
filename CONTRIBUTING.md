@@ -414,16 +414,20 @@ walk, fight, idle and cheer).
 Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait and top-right in
 landscape.
 
-Main menu: Continue, New game, Tutorial, Daily world, Book of Worlds, High scores, How to play,
+Main menu: Continue, New game, Tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
 Difficulty (the mode as its hint, its description as the tooltip), Sound. Every item has the same
 width, so a hint never stretches one; short landscape screens get three narrower columns.
 
-**Online high scores** (`src/db/scores.ts`, copied as-is from trench-run): the board ranks each
-player's total stars (`totalStars` in `core/save.ts`), with the furthest world as its level text.
-A win that adds stars and makes the top ten asks for a name (kept in `tl-save` as `name`); the
-tutorial and the daily world never submit. It needs `VITE_SUPABASE_URL` and
-`VITE_SUPABASE_ANON_KEY` at build time (`.env.local` locally, git-ignored); without them High
-scores says so and nothing is sent. The board lives in the `tribal_lands` schema on the shared
+**High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's total
+stars (`totalStars` in `core/save.ts`), with the furthest world as the level text, shown alike
+(`scoresBody`), the row just signed highlighted. **High scores** is this device's: `tl-save`
+`scores` (`localQualifies`, `addLocalScore`; best first, ties to the earlier row, `LOCAL_MAX`
+kept; asserted in `scripts/check.ts`). **Hall of fame** is online (`src/db/scores.ts`, copied
+as-is from trench-run). A win that adds stars and makes either table asks for a name once (kept in
+`tl-save` as `name`) and signs each table it qualifies for; Skip still keeps the row on this
+device, under the last name used. The tutorial and the daily world never count. The Hall of Fame
+needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` at build time (`.env.local` locally,
+git-ignored); without them it says it isn't available and nothing is sent. The board lives in the `tribal_lands` schema on the shared
 games project: run `db/high_scores.sql` once in the Supabase SQL editor, then add the schema under
 Data API → Exposed schemas (else every request answers 406). The anon key is public, so the SQL
 lets it read and insert only.

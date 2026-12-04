@@ -730,6 +730,8 @@ body.playing #boot {
         justify-content: center;
         gap: 8px;
         max-width: 680px;
+        /* An explicit width: shrink-to-fit would wrap at two columns. */
+        width: min(680px, calc(100vw - 16px));
         margin: 8px auto;
     }
     .menu-btn {

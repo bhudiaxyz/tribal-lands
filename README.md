@@ -41,7 +41,7 @@ walkers), a **house of healing** (faster growth), a **granary** (more people) or
 Choose your **difficulty** (Pilgrim, Chieftain or God-king), earn up to **three stars** a world
 (win, win within par, win by Wonder or with few losses), face a **challenge** at the end of every
 band of ten, and race everyone else on the **daily world**: the same island for all players each
-day. With an online build, your total stars go on the **high-score board**. Lose a world twice and you'll be offered a gentler try.
+day. Your total stars go on this device's **High scores** and, in an online build, the **Hall of Fame** for every player. Lose a world twice and you'll be offered a gentler try.
 
 Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe and the ember
 wastes with their lava seas), each with six kinds of tree, six plants, six food crops and six
