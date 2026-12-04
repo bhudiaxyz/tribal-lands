@@ -70,8 +70,8 @@ src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info),
                sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
                emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
-src/store/     local.ts (the tl-save localStorage record: progress, stars, the High scores table),
-               remote.ts (the online Hall of Fame over Supabase's REST API; db/high_scores.sql)
+src/store/     local_scores.ts (the tl-save localStorage record: progress, stars, the High scores table),
+               remote_scores.ts (the online Hall of Fame over Supabase's REST API; db/high_scores.sql)
 src/main.ts    composition root
 ```
 
