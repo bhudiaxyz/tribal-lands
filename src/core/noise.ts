@@ -1,32 +1,23 @@
 /**
- * Random — the seeded PRNG and value noise every procedural system shares.
+ * Noise — the value noise every procedural system shares (the seeded generator is core/math.ts rng).
  *
  * Purpose
- *   Deterministic randomness: the same seed always yields the same world, names and AI choices,
- *   so worlds are stable across runs and machines and scripts/check.ts can replay games.
+ *   Deterministic noise: the same seed always gives the same values, so worlds and weather are
+ *   stable across runs and machines.
  *
  * Operations
- *   - rng(seed): mulberry32, () => number in [0, 1) (from mayhem-miner).
+ *   - hash2(x, y, seed): an integer-lattice hash in [0, 1).
  *   - noise2(seed): 2D value noise in [-1, 1] with a quintic fade (from voxel-planet's rng.ts).
  *   - fbm(noise, x, y, octaves): fractal layers of any 2D noise.
  *
  * Highlights
- *   - Pure, no dependencies: imported by core, render and the Node checks alike.
- *   - Gameplay-time cosmetic randomness (sparks) uses Math.random() on purpose; only content
- *     generation and the simulation need to be reproducible.
+ *   - Pure (only core/math.ts): imported by core, render and the Node checks alike.
  *
- * See also: core/world.ts, core/game.ts; CONTRIBUTING.md "4. Worlds".
+ * See also: core/math.ts (rng, lerp), core/world.ts, core/game.ts; CONTRIBUTING.md "4. Worlds".
  */
-export function rng(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
+import { lerp } from "./math";
+
+const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
 /** Integer-lattice hash in [0, 1). */
 export function hash2(x: number, y: number, seed: number) {
@@ -35,9 +26,6 @@ export function hash2(x: number, y: number, seed: number) {
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-
-const fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export function noise2(seed: number) {
     return (x: number, y: number) => {

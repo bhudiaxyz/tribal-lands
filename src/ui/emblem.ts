@@ -10,7 +10,11 @@
  *
  * See also: main.ts (boot), styles.css (.ls-emblem animations).
  */
-import { shadeHex } from "../core/palette";
+import { BIOME_PALETTES, shadeHex } from "../core/palette";
+
+/** The cubes' side faces as shares of the top's colour: the lit left, the shaded right. */
+const SIDE_LIT = 0.76,
+    SIDE_SHADE = 0.6;
 import { voxelHash } from "../render/voxel";
 
 /**
@@ -27,9 +31,11 @@ export function drawEmblem(host: HTMLElement) {
         [1, 1, 2, 2, 1],
         [0, 1, 1, 1, 0],
     ];
-    const TOP = [0x3a8ad8, 0xe8d590, 0x62b440, 0x8c8478],
-        LEFT = [0x2a6ab0, 0xb8a060, 0x3f8a32, 0x6a625c],
-        RIGHT = [0x1f5590, 0x9a8450, 0x2f6a28, 0x554e48];
+    // The meadow land's own colours (core/palette.ts), lit from the upper left like the game's cubes.
+    const m = BIOME_PALETTES.meadow;
+    const TOP = [m.sea, m.sand, m.low, m.rock],
+        LEFT = TOP.map((c) => shadeHex(c, SIDE_LIT)),
+        RIGHT = TOP.map((c) => shadeHex(c, SIDE_SHADE));
     /** Micro voxels per cube edge: each face is TILES × TILES micro tiles, each its own shade, as in the game. */
     const TILES = 3;
     const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;

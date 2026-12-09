@@ -25,6 +25,7 @@
  */
 import type { ScoreRow } from "./remote_scores";
 import type { Mode } from "../core/difficulty";
+import type { Quality } from "../render/tier";
 
 const KEY = "tl-save";
 
@@ -49,10 +50,6 @@ export interface Save {
     /** Options: left-handed touch controls (joystick on the right, toolbar on the left). */
     lefty: boolean;
 }
-
-/** Options' Graphics choice: auto (render/tier.ts detects it) or a forced tier ("high" is mobile-high on touch screens). */
-export type Quality = "auto" | "high" | "mid" | "low" | "very-low";
-export const QUALITIES: Quality[] = ["auto", "high", "mid", "low", "very-low"];
 
 /** How many rows the local High scores table keeps. */
 export const LOCAL_MAX = 10;

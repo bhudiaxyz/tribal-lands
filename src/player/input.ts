@@ -35,7 +35,7 @@
 import nipplejs from "nipplejs";
 import { POWERS } from "../core/rules";
 
-export const isTouch = matchMedia("(pointer: coarse)").matches;
+import { isTouch } from "./device";
 
 export interface Handlers {
     /** Cast at a screen point (alt = the selected power's alternative). */

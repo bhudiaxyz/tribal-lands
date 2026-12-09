@@ -18,9 +18,9 @@
  * See also: main.ts (menu, pause), store/local_scores.ts, render/tier.ts; CONTRIBUTING.md "11. Input and UI".
  */
 import { isMuted, toggleMute } from "../fx/audio";
-import { isTouch } from "../player/input";
-import type { Tier } from "../render/tier";
-import { QUALITIES, type Quality, save, setOption } from "../store/local_scores";
+import { isTouch } from "../player/device";
+import { QUALITIES, type Quality, type Tier } from "../render/tier";
+import { save, setOption } from "../store/local_scores";
 import { closeSheet, showSheet } from "./menu";
 
 const QUALITY_NAME: Record<Quality, string> = {

@@ -31,6 +31,8 @@ import { bannerGeo, buildingGeo, siteGeo, totemGeo, WONDER_STAGES, wonderGeo, ty
 import { foodGeos } from "./food";
 import { natureGeos, wildlifeGeo, type NatureGeos } from "./nature";
 import { WHITE } from "../core/colors";
+import { frameStep } from "./tier";
+import { REDUCED_MOTION } from "../player/device";
 
 const SIZE = 192;
 const CYCLE: Mode[] = ["walk", "fight", "idle", "cheer"];
@@ -96,12 +98,11 @@ export function animatePreviews(root: HTMLElement): () => void {
         return m;
     };
 
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0,
         last = performance.now(),
         t = 0;
     const frame = (now: number) => {
-        const dt = reduced ? 0 : Math.max(0, Math.min(0.05, (now - last) / 1000));
+        const dt = REDUCED_MOTION ? 0 : frameStep(now - last);
         last = now;
         t += dt;
         for (const cv of canvases) {

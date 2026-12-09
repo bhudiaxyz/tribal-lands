@@ -72,10 +72,19 @@ import {
 } from "./core/difficulty";
 import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local_scores";
 import { N } from "./core/world";
-import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
-import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
+import { resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
+import { enterFullscreen, isTouch, keepAwake, REDUCED_MOTION } from "./player/device";
+import { clearInput, HELP, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
 import { animatePreviews } from "./render/preview";
-import { detectTier, Governor, QUALITY_KEY, type Tier, TIER_SETTINGS, type TierSettings } from "./render/tier";
+import {
+    detectTier,
+    frameStep,
+    Governor,
+    QUALITY_KEY,
+    type Tier,
+    TIER_SETTINGS,
+    type TierSettings,
+} from "./render/tier";
 import { applyLefty, options } from "./ui/options";
 import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
@@ -240,6 +249,7 @@ function attractGame() {
 
 function showMenu() {
     wake();
+    void keepAwake(false);
     game = null;
     paused = false;
     stopTutorial();
@@ -290,28 +300,15 @@ function showMenu() {
 }
 
 function worldSelect() {
-    const body = document.createElement("div");
-    const stars = totalStars();
-    // Boons: earned ones plain, the next few dimmed with the stars they need.
-    const boons = document.createElement("ul");
-    boons.className = "boons";
-    for (const b of BOONS) {
-        const li = document.createElement("li");
-        li.classList.toggle("locked", stars < b.stars);
-        li.textContent = `${b.stars} ★ · ${b.name}: ${b.blurb}`;
-        boons.append(li);
-    }
-    const note = document.createElement("p");
-    note.className = "cr-note";
-    note.textContent = `${stars} ★ earned. Stars unlock boons for every world (not the daily world):`;
-    body.append(
-        note,
-        boons,
-        worldSelectBody(save.reached, save.stars, modeInfo().shift, (n) => (closeSheet(), startRun(n)))
-    );
     showSheet({
         title: "Book of Worlds",
-        body,
+        body: worldSelectBody(
+            save.reached,
+            save.stars,
+            totalStars(),
+            modeInfo().shift,
+            (n) => (closeSheet(), startRun(n))
+        ),
         actions: [{ label: "Back", kbd: "Esc", action: closeSheet }],
     });
 }
@@ -394,7 +391,9 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
             },
             run.advanced
         );
-    if (isTouch) document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+    enterFullscreen();
+    // Touch play is intermittent: keep the phone from dimming and locking mid-world.
+    void keepAwake(true);
 }
 
 // ---- Casting -------------------------------------------------------------------------------------
@@ -750,7 +749,6 @@ const MENU_SLEEP = 90;
 /** Touch devices: in play, rendering drops to CALM_FPS after this long without input (s). */
 const CALM_AFTER = 15,
     CALM_FPS = 30;
-const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let running = false;
 let idleFor = 0;
 let inputAt = performance.now();
@@ -772,7 +770,7 @@ function frame(now: number) {
     // Anything to animate? A run in play; else the attract world behind the menu, unless a sheet
     // covers it, motion is reduced, or (touch devices) nobody has touched the screen for a while.
     const quiet = (now - inputAt) / 1000;
-    const touring = !game && !sheetOpen() && !STILL && !(isTouch && quiet > MENU_SLEEP);
+    const touring = !game && !sheetOpen() && !REDUCED_MOTION && !(isTouch && quiet > MENU_SLEEP);
     const active = (!!game && !paused) || touring;
     idleFor = active ? 0 : idleFor + Math.min(0.1, (now - last) / 1000);
     if (idleFor > SETTLE) {
@@ -792,7 +790,7 @@ function frame(now: number) {
         if (owed < min - 1) return;
         owed = Math.min(owed - min, min);
     }
-    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    const dt = frameStep(now - last);
     if (game && !paused) governor.frame(now - last);
     last = now;
     if (game && !paused) {
@@ -883,6 +881,8 @@ function wireEvents() {
     document.addEventListener("visibilitychange", () => {
         governor?.reset();
         if (document.hidden && game && !paused && game.phase === "play") showPause("pause");
+        // Browsers drop the wake lock with the tab: take it back for the world in hand.
+        if (!document.hidden && game) void keepAwake(true);
     });
     $(".ls-controls").textContent = isTouch
         ? "Tap a menu item to begin"

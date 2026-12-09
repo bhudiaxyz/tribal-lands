@@ -33,8 +33,8 @@ The structure, style and much of the code come from the sibling projects:
 
 | From | Reused as |
 | --- | --- |
-| mayhem-miner | `core/random.ts` (rng), the voxel mesher (`render/voxel.ts`) and joint rig (`render/characters.ts`), `render/tier.ts`, the composer / Governor / context-loss handling in `render/view.ts`, `render/preview.ts`, `ui/menu.ts` (main menu, sheets, spatial focus, pager, carousels), `fx/audio.ts` (synth and scheduler), the pooled particles in `fx/effects.ts`, the `main.ts` flow, `scripts/ts-resolve.mjs`, `scripts/smoke.py` |
-| voxel-planet | value noise and fbm (`core/random.ts`), `fx/clouds.ts` (instanced voxel clouds) and `fx/birds.ts` (flocks), ported with a `scale` option and changed to the macro / micro voxel look (§9) |
+| mayhem-miner | `rng` (`core/math.ts`), the voxel mesher (`render/voxel.ts`) and joint rig (`render/characters.ts`), `render/tier.ts`, the composer / Governor / context-loss handling in `render/view.ts`, `render/preview.ts`, `ui/menu.ts` (main menu, sheets, spatial focus, pager, carousels), `fx/audio.ts` (synth and scheduler), the pooled particles in `fx/effects.ts`, the `main.ts` flow, `scripts/ts-resolve.mjs`, `scripts/smoke.py` |
+| voxel-planet | value noise and fbm (`core/noise.ts`), `fx/clouds.ts` (instanced voxel clouds) and `fx/birds.ts` (flocks), ported with a `scale` option and changed to the macro / micro voxel look (§9) |
 | thrust-force | the tier rules (via mayhem-miner), the banded difficulty curve (with mayhem-miner, `core/difficulty.ts`) and the procedural-name approach (`worldName`) |
 | voxel-planet (tiers) | the fifth `very-low` tier, its mobile GPU classification and its world-detail knobs (clouds, birds, ground / foliage detail) in `render/tier.ts` |
 
@@ -51,7 +51,8 @@ src/core/      pure rules, no DOM or three.js
   rival.ts       the rival god's AI (only Game.cast)
   difficulty.ts  the difficulty curve: bands of ten worlds
   colors.ts      every shared colour, named (pure, no imports)
-  palette.ts, random.ts
+  math.ts        shared numeric helpers (clamp, lerp) and the seeded rng (after trench-run)
+  palette.ts, noise.ts (value noise, fbm)
 src/render/    reads game state, never writes it
   voxel.ts       shared: the macro / micro mesher (with surface relief), materials, Geo builder,
                  roof and wall shapes, the tier's voxel detail
@@ -63,6 +64,8 @@ src/render/    reads game state, never writes it
   terrain.ts     the chunked island mesh
   fx.ts          particle presets: digging, rubble, dust, eruptions, quakes, spray, farming
   view.ts        the scene: instancing, walkers, camera, picking, post-processing
+  surfaces.ts    the view's stand-alone parts: water, shore, sky, fog / ice / overlay / preview
+                 tiles, cursor, contact-shadow blob, the diorama pass
   preview.ts     How to play turntables
   tier.ts        GPU tiers and the Governor
 src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
@@ -70,7 +73,8 @@ src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info),
                sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
                emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials),
                options.ts (the Options sheet)
-src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
+src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad), device.ts (touch, reduced motion,
+               phone browser, wake lock, full screen; after trench-run and thrust-force)
 src/store/     local_scores.ts (the tl-save localStorage record: progress, stars, the High scores table),
                remote_scores.ts (the online Hall of Fame over Supabase's REST API; db/high_scores.sql)
 src/main.ts    composition root
@@ -348,9 +352,9 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 | Object | Macro | Micro | Where |
 | --- | --- | --- | --- |
 | Terrain columns | 1 cell (a level is 0.5 tall) | 1/6 tiles (high tier) or 1/4, plus a few tufts and pebbles | `render/terrain.ts` (`MICRO` in `render/voxel.ts`) |
-| Water and lava | 1 cell shade | 1/6 or 1/4 texels, drifting in whole texels | `render/view.ts` (`waterTexture`) |
+| Water and lava | 1 cell shade | 1/6 or 1/4 texels, drifting in whole texels | `render/surfaces.ts` (`waterTexture`) |
 | Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/24 (`SUB` = 2) | `render/voxel.ts` |
-| Overlay tiles | 11/12 cell | 1/48 or 1/36 | `render/view.ts` (`overlayMesh`) |
+| Overlay tiles | 11/12 cell | 1/24 (`SUB` = 2) | `render/surfaces.ts` (`overlayMesh`) |
 | Walkers | 1/28 (`VOX`) | 1/112 or 1/84 | `render/characters.ts` |
 | Birds | 0.14 × flock scale | ÷ 3 | `fx/birds.ts` |
 | Clouds | 2 × scale (snapped puffs) | ÷ 3, sampled in the shader | `fx/clouds.ts` |
@@ -686,4 +690,7 @@ play that has gone quiet (`CALM_AFTER`, 15 s without input) renders at `CALM_FPS
 ticks at 20 Hz, so nothing is lost, and the next touch restores the full rate. The How to play
 previews run their own loop only while the sheet is open; a hidden tab stops everything. Boot
 steps yield two frames each (a timeout in a hidden tab, which gets none), and the audio context is
-created on the first press rather than inside the click that builds a world.
+created on the first press rather than inside the click that builds a world. A world in hand holds a
+Screen Wake Lock (`keepAwake`, `player/device.ts`; taken again when the tab returns, released at
+the main menu), so a phone left watching the island doesn't dim, and touch devices go full screen
+on starting one. Both frame loops step by `frameStep` (`render/tier.ts`, at most `MAX_FRAME_S`).

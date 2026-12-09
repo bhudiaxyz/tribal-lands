@@ -25,6 +25,9 @@
  *   - detectTier(quality): probes a throwaway WebGL2 context for UNMASKED_RENDERER_WEBGL ('none'
  *     without WebGL2); then `?tier=high|mobile-high|mid|low|very-low`, then Options' Graphics
  *     choice (as clucky-egg), else classifies the renderer.
+ *   - frameStep(ms): a frame's elapsed milliseconds as seconds, capped at MAX_FRAME_S, so a stall
+ *     (a hidden tab, a GC pause, a world build) never makes the world jump (main.ts and
+ *     render/preview.ts loops).
  *   - Governor: steps quality down at runtime if frames stay slow (resolution, then bloom,
  *     then shadows), so a wrong guess on an old phone or tablet still ends up smooth. main.ts
  *     remembers how far it stepped per tier (QUALITY_KEY) and starts the next visit one step short.
@@ -35,7 +38,8 @@
  *
  * See also: render/view.ts, render/voxel.ts, render/terrain.ts, main.ts; CONTRIBUTING.md "8. Rendering".
  */
-import type { Quality } from "../store/local_scores";
+import { clamp } from "../core/math";
+import { isMobileBrowser } from "../player/device";
 
 export type Tier = "high" | "mobile-high" | "mid" | "low" | "very-low";
 
@@ -219,6 +223,10 @@ export function classifyGpu(p: GpuProbe): Tier {
     return p.cores >= 8 ? "mid" : "low";
 }
 
+/** Options' Graphics choice (kept in tl-save): auto (detectTier probes) or a forced tier. */
+export type Quality = "auto" | "high" | "mid" | "low" | "very-low";
+export const QUALITIES: Quality[] = ["auto", "high", "mid", "low", "very-low"];
+
 /** localStorage key prefix for how many Governor steps a tier needed on this device (main.ts). */
 export const QUALITY_KEY = "tl-quality-";
 
@@ -238,8 +246,7 @@ export function detectTier(quality: Quality = "auto"): Tier | "none" {
     // Overrides apply only once WebGL2 is known to work, so boot can still explain its absence.
     const forced = new URLSearchParams(location.search).get("tier");
     if (forced && forced in TIER_SETTINGS) return forced as Tier;
-    const ua = navigator.userAgent;
-    const mobile = /Mobi|Android|iPad|iPhone/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const mobile = isMobileBrowser();
     if (quality !== "auto") return quality === "high" && mobile ? "mobile-high" : quality;
     return classifyGpu({
         renderer,
@@ -248,6 +255,10 @@ export function detectTier(quality: Quality = "auto"): Tier | "none" {
         memGB: (navigator as { deviceMemory?: number }).deviceMemory,
     });
 }
+
+/** The longest step a frame loop takes, in seconds. */
+export const MAX_FRAME_S = 0.05;
+export const frameStep = (ms: number) => clamp(ms / 1000, 0, MAX_FRAME_S);
 
 /**
  * Governor: a safety net under the tier guess. Fed the time between rendered frames, it asks

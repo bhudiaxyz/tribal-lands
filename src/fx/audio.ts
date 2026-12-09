@@ -20,6 +20,7 @@
  *
  * See also: main.ts (event routing).
  */
+import { clamp } from "../core/math";
 const now = () => ctx?.currentTime ?? 0;
 
 export const sfx: Record<string, () => void> = {
@@ -114,7 +115,7 @@ export function resumeAudio() {
 
 /** 0 = peace, 1 = war on every front. */
 export function setWar(v: number) {
-    war += (Math.min(1, Math.max(0, v)) - war) * 0.03;
+    war += (clamp(v, 0, 1) - war) * 0.03;
 }
 
 const midi = (m: number) => 440 * 2 ** ((m - 69) / 12);

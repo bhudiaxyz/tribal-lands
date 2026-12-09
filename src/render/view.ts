@@ -47,7 +47,7 @@
  *     where it walks (or its foe in a fight), hops between terrace levels, and when it falls,
  *     topples and sinks into the ground before the model goes.
  *
- * See also: render/voxel.ts, render/terrain.ts, render/buildings.ts, render/nature.ts, render/characters.ts, fx/;
+ * See also: render/surfaces.ts (its materials, textures, tiles and passes), render/voxel.ts, render/terrain.ts, render/buildings.ts, render/nature.ts, render/characters.ts, fx/;
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
@@ -85,20 +85,7 @@ import { createClouds } from "../fx/clouds";
 import { createFalls, createWeather } from "../fx/weather";
 import { Effects } from "../fx/effects";
 import { SHAMAN, walkerModel, type Character } from "./characters";
-import {
-    BV,
-    faceGeometry,
-    GLOW,
-    MICRO,
-    SOLID,
-    SWAY,
-    SWAY_GLOW,
-    SWAY_UNIFORMS,
-    voxelFaces,
-    voxelHash,
-    type Box,
-    type Geo,
-} from "./voxel";
+import { BV, GLOW, MICRO, SOLID, SWAY, SWAY_GLOW, SWAY_UNIFORMS, voxelHash } from "./voxel";
 import {
     bannerGeo,
     buildingGeo,
@@ -135,7 +122,34 @@ import {
     type Snapshot,
 } from "./terrain";
 import type { TierSettings } from "./tier";
-import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, ICE, REFUSE, SNOW, WHITE } from "../core/colors";
+import { clamp } from "../core/math";
+import {
+    instanced,
+    propGroup,
+    GRADE,
+    DIORAMA,
+    layShore,
+    shoreWater,
+    blobGeometry,
+    EMPTY,
+    PREVIEW_R,
+    previewMesh,
+    FOG_FADE,
+    FOG_MATERIAL,
+    fogTile,
+    iceTile,
+    overlayMesh,
+    cursorGeometry,
+    skyTexture,
+    WATER_CELLS,
+    waterTexture,
+    PREVIEW_A,
+    FOG_LOW,
+    FOG_VARY,
+    FOG_NEAR,
+} from "./surfaces";
+import { REDUCED_MOTION } from "../player/device";
+import { CLOUD, EMBER, GREYSTONE, GLOW_GOLD, REFUSE, SNOW, WHITE } from "../core/colors";
 
 const FOV = 38;
 /** Camera tilt above the horizon (radians): the default, and the range the player can tilt through. */
@@ -147,7 +161,6 @@ const YAW = 0.7,
 const DIST_MIN = 10,
     DIST_MAX = 62;
 const BLOOM_STRENGTH = 0.5;
-const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /**
  * Per-instance colour shift on trees and undergrowth (layDecor), so a wood of one species isn't
  * one green: brightness ±TINT_BRIGHT / 2, and warmer (yellower) or cooler by up to TINT_WARM / 2.
@@ -1507,215 +1520,17 @@ export class View {
     }
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-
-function instanced(g: Geo, cap: number, solid: THREE.Material = SOLID, glow: THREE.Material = GLOW) {
-    const out: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = [
-        new THREE.InstancedMesh(g.solid, solid, cap),
-    ];
-    if (g.glow) out.push(new THREE.InstancedMesh(g.glow, glow, cap));
-    out[0].castShadow = true;
-    out[0].receiveShadow = true;
-    for (const m of out) m.count = 0;
-    return out;
-}
-
-/** A prop's meshes (lit + glow) in a group, casting shadows. */
-function propGroup(g: Geo) {
-    const grp = new THREE.Group();
-    const m = new THREE.Mesh(g.solid, SOLID);
-    m.castShadow = true;
-    grp.add(m);
-    if (g.glow) grp.add(new THREE.Mesh(g.glow, GLOW));
-    return grp;
-}
-
-/** Each land's colour grade: a gain on red, green and blue (warm meadows and dunes, cool frost, red embers). */
-const GRADE: Record<World["biome"], [number, number, number]> = {
-    meadow: [1.03, 1.01, 0.96],
-    dunes: [1.07, 1.0, 0.9],
-    frost: [0.95, 1.0, 1.07],
-    ember: [1.08, 0.95, 0.92],
-};
-/**
- * The miniature look, before the output pass (linear HDR): a two-axis blur that grows above and
- * below a clear band across the middle of the screen (tilt-shift, so the island reads as a model),
- * a little extra saturation, the land's grade and a soft vignette.
- */
-/** How much the corners darken (at the corner: half this). */
-const VIGNETTE = "0.45";
-const DIORAMA = {
-    uniforms: {
-        tDiffuse: { value: null },
-        uTexel: { value: new THREE.Vector2(1, 1) },
-        uGrade: { value: new THREE.Vector3(1, 1, 1) },
-    },
-    vertexShader: /* glsl */ `varying vec2 vUv;
-        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `uniform sampler2D tDiffuse;
-        uniform vec2 uTexel;
-        uniform vec3 uGrade;
-        varying vec2 vUv;
-        void main() {
-            float blur = smoothstep(0.22, 0.5, abs(vUv.y - 0.5)) * 3.0;
-            vec4 c = texture2D(tDiffuse, vUv);
-            if (blur > 0.01) {
-                vec4 sum = c;
-                for (int i = 1; i <= 3; i++) {
-                    vec2 o = uTexel * blur * float(i);
-                    sum += texture2D(tDiffuse, vUv + vec2(o.x, 0.0)) + texture2D(tDiffuse, vUv - vec2(o.x, 0.0));
-                    sum += texture2D(tDiffuse, vUv + vec2(0.0, o.y)) + texture2D(tDiffuse, vUv - vec2(0.0, o.y));
-                }
-                c = sum / 13.0;
-            }
-            float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-            vec2 d = vUv - 0.5;
-            c.rgb = mix(vec3(l), c.rgb, 1.08) * uGrade * (1.0 - ${VIGNETTE} * dot(d, d));
-            gl_FragColor = c;
-        }`,
-};
-
-/** Cells from the shore at which the water reaches its deepest shade. */
-const DEEP = 4;
-/**
- * The shallows and the foam, over the whole island at one texel per micro voxel: red is how far
- * a cell lies from land (light shallows to dark depths, a shade per cell, jittered per texel),
- * green marks foam texels along each shore edge (their value sets the shimmer's phase).
- */
-function layShore(w: World, shore: { tex: THREE.DataTexture; size: number }) {
-    const S = N * MICRO;
-    if (shore.size !== S) {
-        shore.tex.dispose();
-        shore.tex = new THREE.DataTexture(new Uint8Array(S * S * 4), S, S);
-        shore.tex.magFilter = shore.tex.minFilter = THREE.NearestFilter;
-        shore.size = S;
-    }
-    // Distance from land, a breadth-first spread over the sea cells (capped at DEEP).
-    const dist = new Uint8Array(N * N).fill(DEEP);
-    let front: number[] = [];
-    for (let i = 0; i < N * N; i++) if (w.h[i] > w.sea) ((dist[i] = 0), front.push(i));
-    for (let d = 1; d < DEEP && front.length; d++) {
-        const next: number[] = [];
-        for (const i of front)
-            for (const [dx, dy] of DIRS4) {
-                const x = (i % N) + dx,
-                    y = ((i / N) | 0) + dy;
-                if (x >= 0 && y >= 0 && x < N && y < N && dist[idx(x, y)] > d)
-                    ((dist[idx(x, y)] = d), next.push(idx(x, y)));
-            }
-        front = next;
-    }
-    const data = shore.tex.image.data as Uint8Array;
-    const land = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N && w.h[idx(x, y)] > w.sea;
-    for (let ty = 0; ty < S; ty++)
-        for (let tx = 0; tx < S; tx++) {
-            const x = (tx / MICRO) | 0,
-                y = (ty / MICRO) | 0,
-                sx = tx % MICRO,
-                sy = ty % MICRO;
-            const o = (ty * S + tx) * 4;
-            const d = dist[idx(x, y)];
-            data[o] = Math.min(255, Math.round(((d - 1 + voxelHash(tx, 3, ty) * 0.5) / (DEEP - 1)) * 255));
-            // Foam: the micro voxels of a sea cell touching land, most of them.
-            const edge =
-                d === 1 &&
-                ((sx === 0 && land(x - 1, y)) ||
-                    (sx === MICRO - 1 && land(x + 1, y)) ||
-                    (sy === 0 && land(x, y - 1)) ||
-                    (sy === MICRO - 1 && land(x, y + 1)));
-            const r = voxelHash(tx, 17, ty);
-            data[o + 1] = edge && r < 0.75 ? 128 + Math.round(r * 127) : 0;
-        }
-    shore.tex.needsUpdate = true;
-}
-const DIRS4 = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-];
-
-/** The water's material, lighter in the shallows, darker in the deep, with foam on the shore. */
-function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTexture }) {
-    m.onBeforeCompile = (sh) => {
-        sh.uniforms.uShore = {
-            get value() {
-                return shore.tex;
-            },
-        };
-        sh.uniforms.uHalf = {
-            get value() {
-                return H0;
-            },
-        };
-        sh.uniforms.uTime = TERRAIN_NOW;
-        sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vWorldXZ;")
-            .replace(
-                "#include <begin_vertex>",
-                "#include <begin_vertex>\nvWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;"
-            );
-        sh.fragmentShader = sh.fragmentShader
-            .replace(
-                "#include <common>",
-                "#include <common>\nvarying vec2 vWorldXZ;\nuniform sampler2D uShore;\nuniform float uHalf;\nuniform float uTime;"
-            )
-            .replace(
-                "#include <map_fragment>",
-                `#include <map_fragment>
-                vec4 sd = texture2D(uShore, (vWorldXZ + uHalf) / (2.0 * uHalf));
-                diffuseColor.rgb *= mix(1.3, 0.72, sd.r);
-                float foam = sd.g > 0.0 ? 0.55 + 0.45 * sin(uTime * 1.8 + sd.g * 40.0) : 0.0;
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), foam * 0.75);
-                diffuseColor.a = mix(diffuseColor.a, 1.0, foam * 0.6);`
-            );
-    };
-    m.customProgramCacheKey = () => "water-shore";
-    return m;
-}
 
 /** Contact shadows drawn at most (both tribes' walkers). */
 const BLOB_CAP = 2 * MAX_WALKERS;
 /** The smallest shadow map the Governor steps down to before turning shadows off. */
 const SHADOW_MIN = 512;
-/** A walker's contact shadow: a rounded patch of dark macro voxels, meshed as micro voxels. */
-function blobGeometry() {
-    const D = 0x000000;
-    return faceGeometry(
-        voxelFaces([
-            [1, 0, 0, 3, 1, 5, D],
-            [0, 0, 1, 5, 1, 3, D],
-        ]).solid,
-        BV
-    ).translate(-2.5 * BV, -BV + 0.005, -2.5 * BV);
-}
-
-/** Geometry for a mesh with nothing to draw (a model without glowing parts). */
-const EMPTY = new THREE.BufferGeometry();
-
 const UP = new THREE.Vector3(0, 1, 0);
 /** Impact rings: seconds one takes to sweep out and fade, how many at once, and their tiles' cap. */
 const RING_S = 0.7,
     RING_MAX = 4,
     RING_CAP = RING_MAX * 8 * 4;
-/** Cast preview: the widest reach drawn (cells round the cursor), and its tiles' opacity. */
-const PREVIEW_R = 4,
-    PREVIEW_A = 0.28;
-/** The cast preview's tiles: one thin macro-voxel tile per cell, meshed as micro voxels, tinted like the cursor. */
-function previewMesh(cap = (2 * PREVIEW_R + 1) ** 2) {
-    const tile = faceGeometry(voxelFaces([[0, 0, 0, 10, 1, 10, WHITE]]).solid, BV).translate(-5 * BV, 0, -5 * BV);
-    const m = new THREE.InstancedMesh(
-        tile,
-        new THREE.MeshBasicMaterial({ transparent: true, opacity: PREVIEW_A, depthWrite: false, vertexColors: true }),
-        cap
-    );
-    m.frustumCulled = false;
-    m.renderOrder = 5;
-    m.visible = false;
-    return m;
-}
-
 /** Wildlife: animals per world, cells they roam per trot, and their speed (cells a second). */
 const WILD_N = 8,
     WILD_ROAM = 3,
@@ -1742,130 +1557,4 @@ function seasonTint(time: number, out: THREE.Color) {
     // Each season holds, then turns quickly into the next.
     const t = THREE.MathUtils.smoothstep(y % 1, 0.75, 1);
     out.setRGB(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
-}
-
-/** Fog banks: a cell-wide macro-voxel column FOG_H voxels tall, scaled FOG_LOW .. FOG_LOW + FOG_VARY per cell. */
-const FOG_H = 16,
-    FOG_LOW = 0.9,
-    FOG_VARY = 0.2;
-/** Cells over which the fog thickens from FOG_NEAR opacity (beside explored land) to opaque. */
-const FOG_FADE = 5,
-    FOG_NEAR = 0.25;
-/** The fog's material: lit like the land (so it follows the day), each instance's opacity from aFog. */
-const FOG_MATERIAL = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 1,
-    transparent: true,
-    depthWrite: false,
-});
-FOG_MATERIAL.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float aFog;\nvarying float vFog;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFog = aFog;");
-    sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying float vFog;")
-        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= vFog;");
-};
-FOG_MATERIAL.customProgramCacheKey = () => "fog-fade";
-let fogGeo: THREE.BufferGeometry | null = null;
-function fogTile() {
-    return (fogGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, FOG_H, 12, CLOUD]]).solid, BV).translate(
-        -6 * BV,
-        0,
-        -6 * BV
-    ));
-}
-
-let iceGeo: THREE.BufferGeometry | null = null;
-/** A cell of sea ice: one thin macro-voxel slab, meshed as micro voxels with their own jitter. */
-function iceTile() {
-    return (iceGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, 1, 12, ICE]]).solid, BV).translate(
-        -6 * BV,
-        -BV,
-        -6 * BV
-    ));
-}
-
-/**
- * The planning overlay: one thin macro-voxel tile per cell (meshed as micro voxels, so it keeps
- * the grid's look), translucent, tinted per instance.
- */
-function overlayMesh() {
-    const tile = faceGeometry(voxelFaces([[0, 0, 0, 11, 1, 11, WHITE]]).solid, BV).translate(-5.5 * BV, 0, -5.5 * BV);
-    const m = new THREE.InstancedMesh(
-        tile,
-        new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false }),
-        N * N
-    );
-    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * N * 3), 3);
-    m.frustumCulled = false;
-    m.renderOrder = 4;
-    m.visible = false;
-    return m;
-}
-
-/** The cursor: a rim of macro voxels round a cell with taller corner posts, meshed as micro voxels. */
-function cursorGeometry() {
-    const c = WHITE;
-    const boxes: Box[] = [
-        [0, 0, 0, 12, 1, 1, c],
-        [0, 0, 11, 12, 1, 1, c],
-        [0, 0, 1, 1, 1, 10, c],
-        [11, 0, 1, 1, 1, 10, c],
-        ...[0, 11].flatMap((x): Box[] => [0, 11].map((z): Box => [x, 1, z, 1, 2, 1, c])),
-    ];
-    return faceGeometry(voxelFaces(boxes).solid, BV).translate(-6 * BV, 0, -6 * BV);
-}
-
-/** A vertical sky gradient as the scene background. */
-function skyTexture([top, horizon]: [number, number]) {
-    const c = document.createElement("canvas");
-    c.width = 2;
-    c.height = 256;
-    const x = c.getContext("2d")!;
-    const gr = x.createLinearGradient(0, 0, 0, 256);
-    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
-    gr.addColorStop(0, hex(top));
-    gr.addColorStop(0.7, hex(horizon));
-    gr.addColorStop(1, hex(horizon));
-    x.fillStyle = gr;
-    x.fillRect(0, 0, 2, 256);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-}
-
-/**
- * The sea's surface on the terrain's macro / micro grid: one texel per terrain micro-voxel
- * (1 / MICRO of a cell), each MICRO × MICRO block (one cell) sharing a macro shade. Water gets
- * scattered bright crests; lava a dark crust per cell with glowing micro seams along cell edges
- * and random vents. A tile spans WATER_CELLS cells; nearest filtering keeps every micro-voxel crisp.
- */
-const WATER_CELLS = 8;
-function waterTexture(lava: boolean) {
-    const S = WATER_CELLS * MICRO;
-    const c = document.createElement("canvas");
-    c.width = c.height = S;
-    const x = c.getContext("2d")!;
-    for (let y = 0; y < S; y++)
-        for (let i = 0; i < S; i++) {
-            const macro = voxelHash(Math.floor(i / MICRO), Math.floor(y / MICRO), lava ? 13 : 77);
-            const micro = voxelHash(i, y, lava ? 9 : 5);
-            if (lava) {
-                const edge = i % MICRO === 0 || y % MICRO === 0;
-                const hot = (edge && micro > 0.45) || micro > 0.94;
-                const k = hot ? 255 : Math.floor(40 + macro * 30 + micro * 20);
-                x.fillStyle = `rgb(${k},${Math.floor(k * 0.7)},${Math.floor(k * 0.5)})`;
-            } else {
-                const k = micro > 0.95 ? 255 : Math.floor(170 + macro * 45 + micro * 30);
-                x.fillStyle = `rgb(${k},${k},${k})`;
-            }
-            x.fillRect(i, y, 1, 1);
-        }
-    const t = new THREE.CanvasTexture(c);
-    t.magFilter = THREE.NearestFilter;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(N / WATER_CELLS, N / WATER_CELLS);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
 }

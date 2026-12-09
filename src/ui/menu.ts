@@ -11,7 +11,7 @@
  *   - renderMainMenu(items) / renderButtons(host, actions): plain buttons; first enabled takes focus.
  *   - showSheet / closeSheet / sheetOpen: the modal sheet; Esc / gamepad B = onBack.
  *   - menuNav(dx, dy) / menuSelect() / menuBack(): arrows and pad move focus spatially.
- *   - worldSelectBody(reached, stars, shift, onPick): the Book of Worlds, worlds 1 .. reached + 1
+ *   - worldSelectBody(reached, stars, total, shift, onPick): the Book of Worlds (its boons from total stars), worlds 1 .. reached + 1
  *     with names, band, land, rival, best stars and band challenges.
  *   - howToBody(controls) / wireHowTo(root): How to play as six pages with a pager: the rules,
  *     the powers, the controls, then three carousels with live voxel previews (render/preview.ts):
@@ -25,7 +25,7 @@
  *
  * See also: main.ts, render/preview.ts, styles.css.
  */
-import { bandName, CHALLENGES, challengeFor, difficulty } from "../core/difficulty";
+import { bandName, BOONS, CHALLENGES, challengeFor, difficulty } from "../core/difficulty";
 import {
     ADJ,
     FLAT_FOR,
@@ -171,13 +171,29 @@ const rivalWord = (n: number, shift = 0) => {
 export const worldFacts = (n: number, shift = 0, biome = BIOMES[n % 4]) =>
     `${bandName(n, shift)} · ${BIOME_NAMES[biome]} · rival ${rivalWord(n, shift)}`;
 
-/** The Book of Worlds: worlds 1 .. reached + 1, with band, land, best stars and band challenges. */
+/**
+ * The Book of Worlds: the boons (earned plain, the rest dimmed with the stars they need, from
+ * `total` stars), then worlds 1 .. reached + 1 with band, land, best stars and band challenges.
+ */
 export function worldSelectBody(
     reached: number,
     stars: Record<number, number>,
+    total: number,
     shift: number,
     onPick: (n: number) => void
 ) {
+    const body = document.createElement("div");
+    const note = document.createElement("p");
+    note.className = "cr-note";
+    note.textContent = `${total} ★ earned. Stars unlock boons for every world (not the daily world):`;
+    const boons = document.createElement("ul");
+    boons.className = "boons";
+    for (const b of BOONS) {
+        const li = document.createElement("li");
+        li.classList.toggle("locked", total < b.stars);
+        li.textContent = `${b.stars} ★ · ${b.name}: ${b.blurb}`;
+        boons.append(li);
+    }
     const grid = document.createElement("div");
     grid.className = "world-grid";
     for (let n = 0; n <= reached; n++) {
@@ -192,7 +208,8 @@ export function worldSelectBody(
         b.addEventListener("click", () => onPick(n));
         grid.append(b);
     }
-    return grid;
+    body.append(note, boons, grid);
+    return body;
 }
 
 const RULES = `

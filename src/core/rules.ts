@@ -24,7 +24,8 @@
  * See also: core/game.ts (the simulation), core/rival.ts, ui/menu.ts (How to play reads the
  * blurbs); CONTRIBUTING.md "3. Architecture" (constants) and "6. Rules".
  */
-import { hash2 } from "./random";
+import { clamp } from "./math";
+import { hash2 } from "./noise";
 import { N, type Biome } from "./world";
 
 export const TICK = 1 / 20;
@@ -245,7 +246,7 @@ export const WEATHER: Record<Biome, { kind: WeatherKind; often: number }> = {
 };
 export const weatherAt = (biome: Biome, time: number) => {
     const o = WEATHER[biome].often;
-    return Math.min(1, Math.max(0, ((Math.sin((time / WEATHER_S) * Math.PI * 2) - o) / (1 - o)) * 1.6));
+    return clamp(((Math.sin((time / WEATHER_S) * Math.PI * 2) - o) / (1 - o)) * 1.6, 0, 1);
 };
 /** Weather this strong is announced (a "weather" event). */
 export const WEATHER_ON = 0.3;

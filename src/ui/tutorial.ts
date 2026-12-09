@@ -20,7 +20,7 @@
  *   - stopTutorial(): closes it (menu, a new run, the end of the world).
  *
  * Highlights
- *   - Device-aware wording (tap / click, swipe / drag) from player/input.ts isTouch; the card sits
+ *   - Device-aware wording (tap / click, swipe / drag) from player/device.ts isTouch; the card sits
  *     clear of each layout's toolbar, view buttons and joystick (styles.css #coach).
  *   - The step's control (when it has one) glows with a bobbing arrow on it until the step is
  *     done; steps that only explain highlight nothing.
@@ -45,7 +45,7 @@ import {
     WEATHER_NOTE,
 } from "../core/rules";
 import { N } from "../core/world";
-import { isTouch } from "../player/input";
+import { isTouch } from "../player/device";
 
 /** Settlements the "Grow" step asks for; shaping casts the first steps ask for. */
 const GROW_TO = 4,

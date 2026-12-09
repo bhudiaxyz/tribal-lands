@@ -60,7 +60,7 @@ import {
     type Difficulty,
     type Goal,
 } from "./difficulty";
-import { rng } from "./random";
+import { clamp, rng } from "./math";
 import { personaFor, Rival, type Persona } from "./rival";
 import {
     ADJ,
@@ -85,7 +85,6 @@ import {
     HERO_STR,
     INFLUENCE,
     KIND_GROW,
-    type Level,
     levelFor,
     LEVELS,
     MAX_MANA,
@@ -1068,9 +1067,7 @@ export class Game {
     }
 
     private headFor(w: Walker, x: number, y: number) {
-        w.tx = Math.min(N - 0.5, Math.max(0.5, x));
-        w.ty = Math.min(N - 0.5, Math.max(0.5, y));
+        w.tx = clamp(x, 0.5, N - 0.5);
+        w.ty = clamp(y, 0.5, N - 0.5);
     }
 }
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));

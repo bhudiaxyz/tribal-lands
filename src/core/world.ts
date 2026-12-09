@@ -32,7 +32,8 @@
  * CONTRIBUTING.md "4. Worlds" and "5. Terraforming".
  */
 import { difficulty, WORLD_SIZE } from "./difficulty";
-import { fbm, noise2, rng } from "./random";
+import { rng } from "./math";
+import { fbm, noise2 } from "./noise";
 
 /** The largest world's width in cells. */
 export const MAX_N = WORLD_SIZE[1];

@@ -28,6 +28,7 @@
  * See also: render/view.ts (owner, the FX presets), main.ts (event → effect).
  */
 import * as THREE from "three";
+import { clamp } from "../core/math";
 
 /** Chip edge in world units at size 1: about a terrain micro voxel at MICRO 6 (render/tier.ts high). */
 const CHIP = 0.085;
@@ -100,7 +101,7 @@ export class Effects {
 
     constructor(scene: THREE.Scene, max: number) {
         this.max = max;
-        this.k = DENSITY * Math.min(1.5, Math.max(0.25, max / BUDGET_REF));
+        this.k = DENSITY * clamp(max / BUDGET_REF, 0.25, 1.5);
         this.pos = new Float32Array(max * 3);
         this.vel = new Float32Array(max * 3);
         this.base = new Float32Array(max * 3);

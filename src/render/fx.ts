@@ -29,6 +29,7 @@
  */
 import * as THREE from "three";
 import type { Game } from "../core/game";
+import { clamp } from "../core/math";
 import { ADJ, BLESS_R } from "../core/rules";
 import { topColor, type BiomePalette } from "../core/palette";
 import {
@@ -218,8 +219,8 @@ export class WorldFx {
     /** World point on the ground (or sea) at cell coordinates, lifted a little. */
     private at(x: number, y: number, lift = 0.15) {
         const w = this.world!;
-        const cx = Math.min(N - 1, Math.max(0, Math.floor(x))),
-            cy = Math.min(N - 1, Math.max(0, Math.floor(y)));
+        const cx = clamp(Math.floor(x), 0, N - 1),
+            cy = clamp(Math.floor(y), 0, N - 1);
         return this.v.set(x - H0, Math.max(w.h[idx(cx, cy)], w.sea) * STEP + lift, y - H0);
     }
 
@@ -306,7 +307,7 @@ export class WorldFx {
     /** The colour of the ground at a cell (its top by height). */
     private soil(x: number, y: number) {
         const w = this.world!;
-        const i = idx(Math.min(N - 1, Math.max(0, Math.floor(x))), Math.min(N - 1, Math.max(0, Math.floor(y))));
+        const i = idx(clamp(Math.floor(x), 0, N - 1), clamp(Math.floor(y), 0, N - 1));
         return topColor(this.pal, w.h[i], w.sea);
     }
 
