@@ -14,7 +14,7 @@
  *     Tutorial (world 1 with a calm rival and the step-by-step coach, ui/tutorial.ts), Advanced
  *     tutorial (ADVANCED_N, calm, the coach's second course), Daily world
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
- *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Sound.
+ *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Options (ui/options.ts).
  *   - highScores() / hallOfFame() / offerScore(g) (ui/scores.ts): two top-ten tables of world scores: High scores
  *     on this device (store/local_scores.ts) and the online Hall of Fame (store/remote_scores.ts, schema
  *     tribal_lands). A won world whose score makes either asks for a name once and signs each
@@ -75,7 +75,8 @@ import { N } from "./core/world";
 import { isMuted, resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { clearInput, HELP, isTouch, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
 import { animatePreviews } from "./render/preview";
-import { detectTier, Governor, TIER_SETTINGS, type TierSettings } from "./render/tier";
+import { detectTier, Governor, QUALITY_KEY, type Tier, TIER_SETTINGS, type TierSettings } from "./render/tier";
+import { applyLefty, options } from "./ui/options";
 import type { FxKind } from "./render/fx";
 import { View } from "./render/view";
 import { setTerrainDetail, setVoxelDetail } from "./render/voxel";
@@ -130,6 +131,8 @@ const PAN_SPEED = 16,
 let view: View;
 let settings: TierSettings;
 let governor: Governor;
+/** The tier this boot runs (Options shows it beside Auto). */
+let tier: Tier = "low";
 let owed = 0;
 let lastRender = 0;
 let attract: Game;
@@ -175,7 +178,8 @@ const STEPS = ["Kindling the sun", "Raising the island", "Calling the tribes", "
 async function step(i: number) {
     $(".ls-gauge span").style.width = `${(i / STEPS.length) * 100}%`;
     $(".ls-tip").textContent = i < STEPS.length ? `${STEPS[i]}…` : "Ready";
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // Two frames, so the gauge paints before the next heavy step; a hidden tab gets no frames.
+    await new Promise((r) => (document.hidden ? setTimeout(r) : requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
 function bootError(sub: string, tip: string) {
@@ -186,12 +190,13 @@ function bootError(sub: string, tip: string) {
 
 async function startup() {
     await step(0);
-    const tier = detectTier();
-    if (tier === "none")
+    const detected = detectTier(save.quality);
+    if (detected === "none")
         return bootError(
             "This game needs WebGL2, which this browser doesn't provide.",
             "Try a current Chrome, Edge, Firefox or Safari."
         );
+    tier = detected;
     document.documentElement.dataset.tier = tier;
     await step(1);
     settings = TIER_SETTINGS[tier];
@@ -199,7 +204,15 @@ async function startup() {
     setVoxelDetail(settings.sub);
     setTerrainDetail(settings.micro);
     view = new View($("#app"), settings);
-    governor = new Governor(() => view.degrade(), settings.maxFps);
+    // Start where the Governor left this device last time, one step short so it can recover.
+    const key = QUALITY_KEY + tier;
+    let shed = Math.max(0, (Number(localStorage.getItem(key)) || 0) - 1);
+    for (let i = 0; i < shed && view.degrade(); i++);
+    governor = new Governor(() => {
+        if (!view.degrade()) return false;
+        localStorage.setItem(key, String(++shed));
+        return true;
+    }, settings.maxFps);
     view.onContextLost = () => {
         if (game && !paused && game.phase === "play") showPause("pause");
     };
@@ -272,7 +285,7 @@ function showMenu() {
             title: `${modeInfo().name}: ${modeInfo().blurb}`,
             action: () => (setMode(MODES[(MODES.indexOf(modeInfo()) + 1) % MODES.length].id), showMenu()),
         },
-        { label: isMuted() ? "Sound: off" : "Sound: on", action: () => (toggleMute(), showMenu()) },
+        { label: "Options", action: () => options(showMenu, tier) },
     ]);
 }
 
@@ -702,7 +715,7 @@ function showPause(kind: "pause" | "won" | "lost") {
                     { label: "Resume", kbd: "Esc", primary: true, action: resume },
                     { label: "Restart world", kbd: "R", action: () => startRun(g.n, run) },
                 ]),
-        { label: isMuted() ? "Sound: off" : "Sound: on", kbd: "M", action: () => (toggleMute(), showPause(kind)) },
+        { label: "Options", action: () => options(() => showPause(kind), tier) },
         { label: "Main menu", kbd: "Q", action: showMenu },
     ]);
     $("#pause .bindings").innerHTML = bindings();
@@ -850,6 +863,8 @@ function wireEvents() {
             menuNav(...arrow);
         }
     });
+    // Audio starts on the first press (a user gesture), its own task rather than part of a world build.
+    for (const ev of ["pointerup", "keydown"] as const) addEventListener(ev, unlock, { once: true, passive: true });
     // Gamepads can't wake a sleeping loop by events, so poll their buttons slowly while idle.
     setInterval(() => !running && pollPads(), 120);
     // Any input or resize wakes the loop (and resets the quiet timers).
@@ -879,6 +894,7 @@ function wireEvents() {
 }
 
 drawEmblem($(".ls-emblem"));
+applyLefty();
 wireEvents();
 startup().catch((err) => {
     console.error(err);

@@ -419,6 +419,17 @@ kbd {
         width: auto;
     }
 }
+/* Left-handed (Options): the joystick on the right, the powers on the left. */
+@media (pointer: coarse) {
+    body.lefty #t-stick {
+        left: auto;
+        right: calc(12px + env(safe-area-inset-right));
+    }
+    body.lefty #toolbar {
+        right: auto;
+        left: calc(8px + env(safe-area-inset-left));
+    }
+}
 @media (pointer: coarse) and (orientation: landscape) {
     #view-ctl {
         top: auto;
@@ -463,6 +474,16 @@ kbd {
     .h-panel {
         min-width: 0;
         flex: 1;
+    }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+    body.lefty .h-top {
+        left: calc(240px + env(safe-area-inset-left));
+        right: max(8px, env(safe-area-inset-right));
+    }
+    body.lefty #t-pause {
+        left: auto;
+        right: calc(12px + env(safe-area-inset-right));
     }
 }
 
@@ -635,10 +656,9 @@ body.playing #boot {
 #boot.ready .ls-tip {
     display: none;
 }
-/* The main menu (after bedrock-dash): a compact, centred grid of identical buttons, two columns
-   (one on phones held upright), so the live island behind it stays in view. Where it would fill too
-   much of the screen it scrolls in a window --menu-rows buttons tall (a half button showing that
-   there's more), fading at the foot. */
+/* The main menu (after bedrock-dash): a compact, centred grid of identical buttons in two columns,
+   so the live island behind it stays in view. On short landscape screens it scrolls in a window
+   --menu-rows buttons tall (a half button showing that there's more), fading at the foot. */
 .ls-menu {
     display: none;
     grid-template-columns: repeat(var(--menu-cols, 1), var(--menu-w));
@@ -718,10 +738,10 @@ body.playing #boot {
         --menu-cols: 2;
     }
 }
-/* The scrolling window: phones upright (one column, about 4½ buttons) and short screens (two
-   columns, about 3½ rows). The extra foot padding lets the last button scroll clear of the fade;
-   the side padding keeps the buttons' shadow and focus ring. */
-@media (orientation: portrait) and (max-width: 600px), (max-height: 560px) {
+/* The scrolling window, for short landscape screens only (two columns, about 3½ rows). The extra
+   foot padding lets the last button scroll clear of the fade; the side padding keeps the buttons'
+   shadow and focus ring. */
+@media (orientation: landscape) and (max-height: 560px) {
     .ls-menu {
         --menu-rows: 3.5;
         max-height: calc(var(--menu-h) * var(--menu-rows) + var(--menu-gap) * (var(--menu-rows) - 0.5));
@@ -736,20 +756,45 @@ body.playing #boot {
         scroll-snap-align: start;
     }
 }
-@media (orientation: portrait) and (max-width: 600px) {
-    .ls-menu {
-        --menu-cols: 1;
-        --menu-rows: 4.5;
-    }
+@media (max-height: 820px) {
     .ls-emblem {
         width: 120px;
         height: 120px;
     }
 }
-@media (max-height: 820px) {
+/* Phones held upright (as bedrock-dash): the whole menu in view, two columns of compact buttons,
+   each hint under its label; the splash shrinks as the screen gets shorter. */
+@media (orientation: portrait) and (max-width: 600px) {
+    .ls-menu {
+        --menu-cols: 2;
+        --menu-w: min(172px, calc(50vw - 23px));
+        --menu-h: 38px;
+    }
+    .ls-menu .menu-btn {
+        flex-direction: column;
+        justify-content: center;
+        align-items: flex-start;
+        gap: 0;
+        padding: 0 10px;
+        font-size: 13px;
+        line-height: 1.15;
+    }
+    .ls-menu .menu-btn small {
+        max-width: 100%;
+        font-size: 10.5px;
+    }
     .ls-emblem {
-        width: 120px;
-        height: 120px;
+        width: 96px;
+        height: 96px;
+    }
+}
+@media (orientation: portrait) and (max-width: 600px) and (max-height: 700px) {
+    .ls-emblem {
+        width: 64px;
+        height: 64px;
+    }
+    .ls-rule {
+        margin: 6px auto;
     }
 }
 /* Short screens drop the splash decoration first (as trench-run), so the menu and the island keep the room. */

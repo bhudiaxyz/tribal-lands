@@ -68,7 +68,8 @@ src/render/    reads game state, never writes it
 src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
 src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info), menu.ts (menus,
                sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
-               emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials)
+               emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials),
+               options.ts (the Options sheet)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad)
 src/store/     local_scores.ts (the tl-save localStorage record: progress, stars, the High scores table),
                remote_scores.ts (the online Hall of Fame over Supabase's REST API; db/high_scores.sql)
@@ -326,11 +327,16 @@ In attract mode both tribes are AI.
   `fogVersion`), low and faint beside explored land and thickening to opaque `FOG_FADE` cells out
   (per-instance opacity, `FOG_MATERIAL`, cache key "fog-fade"; blended, not hashed, which read as
   grain). The overview map paints unexplored cells `CLOUD` and hides the rival's there.
-- **Contact shadows:** on tiers without a shadow map, a dark micro-voxel blob under each walker
-  (`blobs`, one InstancedMesh).
+- **Contact shadows:** while there is no shadow map (the tier has none, or the Governor turned it
+  off), a dark micro-voxel blob under each walker (`blobs`, one InstancedMesh).
 - **Post:** RenderPass → UnrealBloomPass (bloom tiers) → the diorama pass (tilt-shift blur at
   the top and bottom of the screen and a per-biome colour grade, `GRADE`; tier knob `diorama`,
-  the first thing the governor drops) → OutputPass on a HalfFloat MSAA target.
+  the first thing the governor drops; also a soft `VIGNETTE`) → OutputPass on a HalfFloat MSAA target.
+- **Shaders compile off the main thread:** `compile()` (`compileAsync`, parallel shader compile
+  where the browser has it) at boot (`warmup`), on each world build and when the Governor turns
+  shadows off; frames are skipped, not stalled, until the programs are ready, and a lost context
+  settles it. Production builds skip three.js's shader-log checks (`checkShaderErrors`, dev only),
+  which block on the driver after every compile.
 - **Tiers:** five, down to 2016-18 phones (§14).
 
 ## 9. Look and feel
@@ -502,11 +508,18 @@ Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait an
 landscape.
 
 Main menu: Continue, New game, Tutorial, Advanced tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
-Difficulty (the mode as its hint, its description as the tooltip), Sound. Every item is the same size
+Difficulty (the mode as its hint, its description as the tooltip), Options. Every item is the same size
 (`--menu-w` × `--menu-h`), so a hint never stretches one. After bedrock-dash: two centred
-columns wherever they fit, one on phones held upright; on phones upright (about 4½ items) and short
-screens (about 3½ rows, the emblem hidden first, as trench-run) the menu scrolls in a short
+columns everywhere. On phones held upright the whole menu shows: compact buttons (38 px, at most
+172 px wide) with each hint under its label, and a smaller emblem on shorter screens. Only short
+landscape screens (about 3½ rows, the emblem hidden first, as trench-run) scroll it, in a short
 window that fades at the foot, so most of the live island stays in view.
+
+**Options** (`ui/options.ts`, after clucky-egg; from the main menu and the pause dialog): Sound
+(M anywhere), Graphics (Auto, showing the detected tier, or High / Medium / Low / Very low; High
+is `mobile-high` on touch screens; read once at boot by `detectTier(save.quality)`, so a change
+offers Reload now; `?tier=` still wins) and, on touch screens, the joystick side (`save.lefty`:
+the stick on the right, the powers on the left, and in landscape the HUD and pause move over).
 
 **High scores and Hall of Fame** (after bedrock-dash): two top-ten tables of each player's world
 stars (`totalStars` in `store/local_scores.ts`), with the furthest world as the level text, shown alike
@@ -640,21 +653,26 @@ flood from 4, Wonder from 5. The Book of Worlds and the intro card show each wor
 ## 14. Device tiers
 
 `render/tier.ts` extends mayhem-miner's four tiers with voxel-planet's fifth, `very-low`, and its
-world-detail knobs. `classifyGpu` reads the WebGL renderer string, cores and memory; `?tier=`
-overrides it. The Governor steps resolution, then bloom, then shadows down at runtime if frames
-stay slow (its bar is relaxed on the 30 fps tier).
+world-detail knobs. `classifyGpu` reads the WebGL renderer string, cores and memory; `?tier=`,
+then Options' Graphics choice, override it (both only once WebGL2 is known to work). The Governor steps resolution, then the diorama, bloom, a smaller shadow map (down to
+`SHADOW_MIN`, redrawn every other frame), then shadows off, at runtime if frames stay slow (its bar
+is relaxed on the 30 fps tier). Only the last step recompiles, in the background. main.ts keeps
+how many steps a device needed per tier (`QUALITY_KEY`, its own localStorage key, not `tl-save`)
+and starts the next visit one step short, so an old device doesn't stutter down the whole ladder
+each time yet can recover. Phones and `mid` redraw shadows every other frame (`shadowEvery`).
 
 | Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | Weather drops, falls per cell | fps |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 2, 6 | 100%, 30, 9 | 7000, 28 | display |
 | mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 2, 4 | 100%, 20, 7 | 3500, 18 | 60 |
-| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, off | 2, 4 | 100%, 16, 6 | 3000, 16 | 60 |
+| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, 1024 hard | 2, 4 | 100%, 16, 6 | 3000, 16 | 60 |
 | low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 1500, 10 | 60 |
 | very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | none, 6 | 30 |
 
 Voxel detail is set once at boot, before anything is meshed (`setVoxelDetail`, `setTerrainDetail`),
 because every model's geometry is cached. `scripts/check.ts` asserts reference devices, including
-2016-18 phones landing on `very-low`.
+2016-18 phones landing on `very-low`, the Galaxy S22 Ultra (Adreno 730 / Xclipse 920) and iPads
+on `mobile-high`, and common laptop GPUs.
 
 ## 15. Frame loop and idle
 
@@ -666,4 +684,6 @@ key, pointer, wheel or resize event, every flow change (menu, sheet, pause, resu
 and a 120 ms gamepad poll while asleep (gamepads can't wake a page by events). On touch devices,
 play that has gone quiet (`CALM_AFTER`, 15 s without input) renders at `CALM_FPS` (30): the game
 ticks at 20 Hz, so nothing is lost, and the next touch restores the full rate. The How to play
-previews run their own loop only while the sheet is open; a hidden tab stops everything.
+previews run their own loop only while the sheet is open; a hidden tab stops everything. Boot
+steps yield two frames each (a timeout in a hidden tab, which gets none), and the audio context is
+created on the first press rather than inside the click that builds a world.

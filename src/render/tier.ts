@@ -9,8 +9,8 @@
  *                  finest terrain (models SUB 2 on every tier above very-low), uncapped frame rate
  *     mobile-high  flagship phone / tablet, any WebGL2 iPad / iPhone: DPR 2 (≤ 3.7 MP), 2x MSAA,
  *                  bloom, soft shadows, terrain 4 per cell, 60 fps cap
- *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, no
- *                  shadows, terrain 4 per cell, 60 fps
+ *     mid          modern integrated GPU, 2019-21 phones: DPR 1.5 (≤ 2.1 MP), 2x MSAA, bloom, hard
+ *                  shadows redrawn every other frame, terrain 4 per cell, 60 fps
  *     low          older Intel UHD/HD, 2018-19 budget phones, software GL on desktop: DPR 1, no
  *                  MSAA / bloom / shadows, coarser terrain (2 per cell), 60 fps
  *     very-low     2016-18 phones (Adreno 5xx, older Mali, PowerVR), ≤ 4 cores or ≤ 2 GB: DPR 1
@@ -22,10 +22,12 @@
  *   - classifyGpu(probe): pure mapping from {renderer string, mobile, cores, memGB} to a tier.
  *     Desktop rules as mayhem-miner / thrust-force; mobile rules after voxel-planet (Apple first,
  *     because Safari under-reports cores). scripts/check.ts asserts reference devices.
- *   - detectTier(): `?tier=high|mobile-high|mid|low|very-low` override, else probes a throwaway
- *     WebGL2 context for UNMASKED_RENDERER_WEBGL and classifies. Returns 'none' without WebGL2.
+ *   - detectTier(quality): probes a throwaway WebGL2 context for UNMASKED_RENDERER_WEBGL ('none'
+ *     without WebGL2); then `?tier=high|mobile-high|mid|low|very-low`, then Options' Graphics
+ *     choice (as clucky-egg), else classifies the renderer.
  *   - Governor: steps quality down at runtime if frames stay slow (resolution, then bloom,
- *     then shadows), so a wrong guess on an old phone or tablet still ends up smooth.
+ *     then shadows), so a wrong guess on an old phone or tablet still ends up smooth. main.ts
+ *     remembers how far it stepped per tier (QUALITY_KEY) and starts the next visit one step short.
  *
  * Usage
  *   main.ts: const tier = detectTier(); setVoxelDetail / setTerrainDetail (before anything is
@@ -33,6 +35,8 @@
  *
  * See also: render/view.ts, render/voxel.ts, render/terrain.ts, main.ts; CONTRIBUTING.md "8. Rendering".
  */
+import type { Quality } from "../store/local_scores";
+
 export type Tier = "high" | "mobile-high" | "mid" | "low" | "very-low";
 
 export interface TierSettings {
@@ -42,6 +46,8 @@ export interface TierSettings {
     maxPixels: number;
     /** Render-rate cap (0 = the display's rate). The game ticks at 20 Hz, so 60 fps is plenty on phones. */
     maxFps: number;
+    /** Redraw the shadow map every n frames (2 halves its cost on phones; casters lag one frame at most). */
+    shadowEvery: number;
     /** Soft (PCF) shadow edges. */
     softShadows: boolean;
     /** MSAA samples on the post-processing render target (0 = off). */
@@ -76,6 +82,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         msaa: 4,
         bloom: true,
         shadowMap: 2048,
+        shadowEvery: 1,
         softShadows: true,
         particles: 900,
         sub: 2,
@@ -94,6 +101,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         msaa: 2,
         bloom: true,
         shadowMap: 1024,
+        shadowEvery: 2,
         softShadows: true,
         particles: 400,
         sub: 2,
@@ -111,7 +119,8 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         maxFps: 60,
         msaa: 2,
         bloom: true,
-        shadowMap: 0,
+        shadowMap: 1024,
+        shadowEvery: 2,
         softShadows: false,
         particles: 400,
         sub: 2,
@@ -130,6 +139,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         msaa: 0,
         bloom: false,
         shadowMap: 0,
+        shadowEvery: 1,
         softShadows: false,
         particles: 200,
         sub: 2,
@@ -148,6 +158,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         msaa: 0,
         bloom: false,
         shadowMap: 0,
+        shadowEvery: 1,
         softShadows: false,
         particles: 120,
         sub: 1,
@@ -208,10 +219,11 @@ export function classifyGpu(p: GpuProbe): Tier {
     return p.cores >= 8 ? "mid" : "low";
 }
 
-/** `?tier=` wins, then the GPU probe. */
-export function detectTier(): Tier | "none" {
-    const forced = new URLSearchParams(location.search).get("tier");
-    if (forced && forced in TIER_SETTINGS) return forced as Tier;
+/** localStorage key prefix for how many Governor steps a tier needed on this device (main.ts). */
+export const QUALITY_KEY = "tl-quality-";
+
+/** `?tier=` wins, then Options' Graphics choice ("high" is mobile-high on touch screens), then the GPU probe. */
+export function detectTier(quality: Quality = "auto"): Tier | "none" {
     let renderer = "";
     try {
         const gl = document.createElement("canvas").getContext("webgl2", { powerPreference: "high-performance" });
@@ -223,8 +235,12 @@ export function detectTier(): Tier | "none" {
     } catch {
         return "none";
     }
+    // Overrides apply only once WebGL2 is known to work, so boot can still explain its absence.
+    const forced = new URLSearchParams(location.search).get("tier");
+    if (forced && forced in TIER_SETTINGS) return forced as Tier;
     const ua = navigator.userAgent;
     const mobile = /Mobi|Android|iPad|iPhone/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (quality !== "auto") return quality === "high" && mobile ? "mobile-high" : quality;
     return classifyGpu({
         renderer,
         mobile,

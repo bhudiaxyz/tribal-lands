@@ -26,7 +26,7 @@ Instructions for coding agents working in this repository. Explicit user instruc
 - New mechanics a newcomer must learn get a tutorial step (`ui/tutorial.ts`) as well as How to play.
 - New building models or nature varieties need a How to play carousel entry (`ui/menu.ts`) so players can recognise them.
 - Rendering quality is tiered (`render/tier.ts`); test with `?tier=high|mobile-high|mid|low`. The touch layout comes from `pointer: coarse` CSS in `src/styles.css`.
-- Keep the `tl-save` localStorage format backward-compatible (`store/local_scores.ts`: reached, won, stars, daily, mode, losses, seenHelp, name, scores). Add fields with defaults; never rename or repurpose one. Don't invalidate players' progress.
+- Keep the `tl-save` localStorage format backward-compatible (`store/local_scores.ts`: reached, won, stars, daily, mode, losses, seenHelp, name, scores, quality, lefty). Add fields with defaults; never rename or repurpose one. Don't invalidate players' progress.
 - Keep the frame loop's idle behaviour (main.ts, CONTRIBUTING.md §15): anything that starts animation from outside the frame loop must call `wake()`.
 - All worlds, names, characters, art, sound and music are original. Don't copy layouts, names or assets from existing games.
 

@@ -737,6 +737,8 @@ for (const n of [0, 1, 2, 3, 5, 8]) {
     );
     save.scores = [];
 }
+// Options came later: a save without them loads with the defaults.
+ok(save.quality === "auto" && save.lefty === false, "Options default to Auto graphics, right-handed touch");
 
 // ---- Tiers ----
 ok(classifyGpu({ renderer: "ANGLE (NVIDIA GeForce RTX 3070)", mobile: false, cores: 16 }) === "high", "tier: RTX high");
@@ -756,6 +758,21 @@ for (const [renderer, cores, tier] of [
     ok(classifyGpu({ renderer, mobile: true, cores }) === tier, `tier: ${renderer} → ${tier}`);
 ok(classifyGpu({ renderer: "Apple GPU", mobile: true, cores: 6, memGB: 2 }) === "mid", "tier: low-memory iPhone mid");
 ok(TIER_SETTINGS["very-low"].sub === 1 && TIER_SETTINGS["very-low"].maxFps === 30, "very-low: macro voxels, 30 fps");
+// Named targets: Galaxy S22 Ultra (both chips), iPads (Safari says "Apple GPU" and a desktop UA), laptops.
+for (const [renderer, mobile, cores, tier] of [
+    ["Adreno (TM) 730", true, 8, "mobile-high"],
+    ["Samsung Xclipse 920", true, 8, "mobile-high"],
+    ["Apple GPU", true, 4, "mobile-high"],
+    ["ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)", false, 8, "low"],
+    ["ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)", false, 8, "mid"],
+    ["ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)", false, 16, "mid"],
+    ["ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)", false, 8, "high"],
+] as const)
+    ok(classifyGpu({ renderer, mobile, cores }) === tier, `tier: ${renderer.slice(0, 40)} → ${tier}`);
+ok(
+    Object.values(TIER_SETTINGS).every((t) => t.shadowEvery >= 1 && (t.shadowMap > 0 || t.shadowEvery === 1)),
+    "tiers: shadow cadence set, and only where there are shadows"
+);
 
 if (failed) {
     console.error(`${failed} check(s) failed`);

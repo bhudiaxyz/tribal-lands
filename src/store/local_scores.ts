@@ -6,7 +6,8 @@
  *   - save: the loaded state, merged over defaults so new fields never break an old save:
  *     { reached, won, seenHelp, stars (best per world), daily (fastest win, s, per date key),
  *       mode (Pilgrim / Chieftain / God-king), losses (losses in a row per world),
- *       name (the last name signed on a high-score table), scores (this device's High scores) }.
+ *       name (the last name signed on a high-score table), scores (this device's High scores),
+ *       quality (Options' Graphics, read at boot), lefty (Options' joystick side) }.
  *   - recordWin(n, stars): unlocks world n + 1, keeps the best stars, clears that world's losses.
  *   - recordLoss(n): one more loss in a row on world n; returns the count (the adaptive ease
  *     offers itself from the second, ui flow in main.ts).
@@ -14,7 +15,7 @@
  *   - localQualifies(score) / addLocalScore(name, score, level): the local High scores table
  *     (top LOCAL_MAX; the online Hall of Fame is store/remote_scores.ts).
  *   - totalStars(): the stars of every world won (boons).
- *   - setMode(mode), markHelpSeen(), setName(name).
+ *   - setMode(mode), markHelpSeen(), setName(name), setOption(key, value) (ui/options.ts).
  *
  * Highlights
  *   - Every read and write is try / caught (private mode, quota): progress never crashes play.
@@ -43,7 +44,15 @@ export interface Save {
     name: string;
     /** This device's High scores, best first: the same rows as the online Hall of Fame's. */
     scores: ScoreRow[];
+    /** Options: Graphics quality (read once at boot, so a change applies on reload). */
+    quality: Quality;
+    /** Options: left-handed touch controls (joystick on the right, toolbar on the left). */
+    lefty: boolean;
 }
+
+/** Options' Graphics choice: auto (render/tier.ts detects it) or a forced tier ("high" is mobile-high on touch screens). */
+export type Quality = "auto" | "high" | "mid" | "low" | "very-low";
+export const QUALITIES: Quality[] = ["auto", "high", "mid", "low", "very-low"];
 
 /** How many rows the local High scores table keeps. */
 export const LOCAL_MAX = 10;
@@ -61,6 +70,8 @@ function load(): Save {
         losses: {},
         name: "",
         scores: [],
+        quality: "auto",
+        lefty: false,
     };
     try {
         return { ...base, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
@@ -129,6 +140,12 @@ export function addLocalScore(username: string, score: number, level: string, at
         .slice(0, LOCAL_MAX);
     write();
     return row;
+}
+
+/** Sets one of the Options fields and writes the save. */
+export function setOption<K extends "quality" | "lefty">(key: K, value: Save[K]) {
+    save[key] = value;
+    write();
 }
 
 export function markHelpSeen() {

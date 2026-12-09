@@ -30,7 +30,8 @@
  *   - strike() / setFist(on): the hand-of-god cursor slams down on a cast, clenches while sculpting.
  *   - setOverlay(colors): the planning overlay (main.ts builds the colours from the game's maps).
  *   - fall(id): the walker died (main.ts, on die / drown / sink), so its model topples and sinks.
- *   - warmup(), degrade() (Governor), resize().
+ *   - warmup(), degrade() (Governor: resolution, diorama, bloom, lighter then no shadows), resize();
+ *     programs compile in the background (compile(): frames skip, never stall).
  *
  * Highlights
  *   - Day and night (daylight): the sun's arc, dusk, a rising moon light and cooler sky light,
@@ -219,8 +220,8 @@ export class View {
     private bloom?: UnrealBloomPass;
     /** Holy sites' standing stones (siteGeo), one per world.sites. */
     private sites: { mesh: THREE.Group; owner: number }[] = [];
-    /** Contact shadows under walkers where the tier has no shadow map (blobGeometry). */
-    private blobs?: THREE.InstancedMesh;
+    /** Contact shadows under walkers while there is no shadow map (blobGeometry; the Governor can turn it off). */
+    private blobs: THREE.InstancedMesh;
     /** The miniature look (tier diorama): tilt-shift and the land's colour grade. */
     private diorama?: ShaderPass;
     private effects: Effects;
@@ -303,6 +304,12 @@ export class View {
     private cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
     private dprScale = 1;
     private lost = false;
+    /** Programs are compiling in the background (compile()): frames are skipped, not stalled. */
+    private compiling = false;
+    private unblock = () => {};
+    private shadowEvery: number;
+    private shadowFrame = 0;
+    private pickAt = new THREE.Vector2();
     private m4 = new THREE.Matrix4();
     private c = new THREE.Color();
     private q = new THREE.Quaternion();
@@ -344,15 +351,21 @@ export class View {
         private ts: TierSettings
     ) {
         this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        // Reading shader logs after every compile blocks on the driver (no parallel compile): dev only.
+        this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.05;
         this.renderer.shadowMap.enabled = ts.shadowMap > 0;
         this.renderer.shadowMap.type = THREE.PCFShadowMap;
+        this.shadowEvery = ts.shadowEvery;
+        this.renderer.shadowMap.autoUpdate = ts.shadowEvery <= 1;
         host.append(this.renderer.domElement);
         const el = this.renderer.domElement;
         el.addEventListener("webglcontextlost", (e) => {
             e.preventDefault();
             this.lost = true;
+            // three.js's compileAsync never settles on a lost context.
+            this.unblock();
             this.onContextLost();
         });
         el.addEventListener("webglcontextrestored", () => (this.lost = false));
@@ -427,17 +440,16 @@ export class View {
             this.composer.addPass(this.bloom);
         }
         if (ts.diorama) this.composer.addPass((this.diorama = new ShaderPass(DIORAMA)));
-        if (!ts.shadowMap) {
-            this.blobs = new THREE.InstancedMesh(
-                blobGeometry(),
-                new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false }),
-                BLOB_CAP
-            );
-            this.blobs.count = 0;
-            this.blobs.frustumCulled = false;
-            this.blobs.renderOrder = 3;
-            this.scene.add(this.blobs);
-        }
+        this.blobs = new THREE.InstancedMesh(
+            blobGeometry(),
+            new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false }),
+            BLOB_CAP
+        );
+        this.blobs.count = 0;
+        this.blobs.frustumCulled = false;
+        this.blobs.renderOrder = 3;
+        this.blobs.visible = !ts.shadowMap;
+        this.scene.add(this.blobs);
         this.composer.addPass(new OutputPass());
         this.resize();
         new ResizeObserver(() => this.resize()).observe(host);
@@ -468,20 +480,48 @@ export class View {
         if (this.diorama?.enabled) return ((this.diorama.enabled = false), step("miniature look off"));
         if (this.bloom?.enabled) return ((this.bloom.enabled = false), step("bloom off"));
         if (this.renderer.shadowMap.enabled) {
+            // Lighter shadows first: a smaller map, redrawn every other frame. Neither recompiles.
+            const sh = this.sun.shadow;
+            if (sh.mapSize.x > SHADOW_MIN) {
+                sh.mapSize.multiplyScalar(0.5);
+                sh.map?.dispose();
+                sh.map = null;
+                this.shadowEvery = Math.max(2, this.shadowEvery);
+                this.renderer.shadowMap.autoUpdate = false;
+                return step(`shadows ${sh.mapSize.x}px`);
+            }
+            // Off recompiles every lit material: in the background, so the page doesn't freeze.
             this.renderer.shadowMap.enabled = this.sun.castShadow = false;
+            this.blobs.visible = true;
             this.scene.traverse((o) => {
                 const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
                 if (m) for (const mm of Array.isArray(m) ? m : [m]) mm.needsUpdate = true;
             });
+            void this.compile();
             return step("shadows off");
         }
         return false;
     }
 
+    /**
+     * Compile every program the scene needs with parallel shader compile, skipping frames (not
+     * blocking the page) until they are ready. Settles on a lost context too.
+     */
+    private compile() {
+        this.compiling = true;
+        return new Promise<void>((done) => {
+            this.unblock = done;
+            this.renderer.compileAsync(this.scene, this.camera).then(
+                () => done(),
+                () => done()
+            );
+        }).finally(() => (this.compiling = false));
+    }
+
     async warmup() {
         this.effects.burst(new THREE.Vector3(0, -50, 0), new THREE.Color(0, 0, 0), { n: 4 });
-        await this.renderer.compileAsync(this.scene, this.camera);
-        this.composer.render();
+        await this.compile();
+        if (!this.lost) this.composer.render();
         this.effects.clear();
     }
 
@@ -598,7 +638,7 @@ export class View {
     pick(clientX: number, clientY: number): number {
         const r = this.renderer.domElement.getBoundingClientRect();
         this.ray.setFromCamera(
-            new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1),
+            this.pickAt.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1),
             this.camera
         );
         const hit = this.ray.intersectObjects(this.chunks, false)[0];
@@ -814,6 +854,8 @@ export class View {
         this.layFalls();
         const s = w.starts[PLAYER];
         this.focus(s % N, (s / N) | 0);
+        // This world's materials (another land's water, sky) compile off the main thread.
+        void this.compile();
     }
 
     private layDecor() {
@@ -1118,7 +1160,9 @@ export class View {
         this.placeCamera(dt, attract);
         this.v.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
         this.birds.update(dt, this.origin, this.v, w.biome === "ember" ? 1 : 0);
-        if (!this.lost) this.composer.render();
+        if (this.lost || this.compiling) return;
+        if (this.shadowEvery > 1) this.renderer.shadowMap.needsUpdate = this.shadowFrame++ % this.shadowEvery === 0;
+        this.composer.render();
     }
 
     // ---- Hand and overlay ----------------------------------------------------------------------
@@ -1385,8 +1429,8 @@ export class View {
         const byId = this.byId;
         byId.clear();
         for (const k of g.walkers) byId.set(k.id, k);
-        const blobs = this.blobs;
-        if (blobs) blobs.count = 0;
+        this.blobs.count = 0;
+        const blobs = this.blobs.visible ? this.blobs : undefined;
         this.q.identity();
         this.s.setScalar(1);
         for (const k of g.walkers) {
@@ -1497,8 +1541,10 @@ const GRADE: Record<World["biome"], [number, number, number]> = {
 /**
  * The miniature look, before the output pass (linear HDR): a two-axis blur that grows above and
  * below a clear band across the middle of the screen (tilt-shift, so the island reads as a model),
- * a little extra saturation and the land's grade.
+ * a little extra saturation, the land's grade and a soft vignette.
  */
+/** How much the corners darken (at the corner: half this). */
+const VIGNETTE = "0.45";
 const DIORAMA = {
     uniforms: {
         tDiffuse: { value: null },
@@ -1524,7 +1570,8 @@ const DIORAMA = {
                 c = sum / 13.0;
             }
             float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-            c.rgb = mix(vec3(l), c.rgb, 1.08) * uGrade;
+            vec2 d = vUv - 0.5;
+            c.rgb = mix(vec3(l), c.rgb, 1.08) * uGrade * (1.0 - ${VIGNETTE} * dot(d, d));
             gl_FragColor = c;
         }`,
 };
@@ -1630,6 +1677,8 @@ function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTextu
 
 /** Contact shadows drawn at most (both tribes' walkers). */
 const BLOB_CAP = 2 * MAX_WALKERS;
+/** The smallest shadow map the Governor steps down to before turning shadows off. */
+const SHADOW_MIN = 512;
 /** A walker's contact shadow: a rounded patch of dark macro voxels, meshed as micro voxels. */
 function blobGeometry() {
     const D = 0x000000;

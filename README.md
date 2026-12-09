@@ -17,7 +17,7 @@ starting with where your people are.
 - **Desktop:** click to use the selected power (right click lowers or raises instead). Drag or use
   WASD / arrows to look around, Q / E to turn, R / V to tilt (or right-drag: sideways turns, up /
   down tilts), wheel or Z / X to zoom, and 0 or Home to reset the view. Keys 1-8 pick a power,
-  F / G / H set Settle / Gather / Fight. T changes the game speed, Esc pauses, M toggles sound.
+  F / G / H set Settle / Gather / Fight. T changes the game speed, Esc pauses, M toggles sound. Options (main menu or pause) has Sound, Graphics quality and, on touch screens, a left-handed layout.
 - **Phone and tablet:** tap to use a power, long-press for the opposite. Drag or use the joystick
   to look around, pinch to zoom, twist with two fingers to turn, and slide two fingers up or down
   to tilt. Powers and behaviours are on the toolbar.
