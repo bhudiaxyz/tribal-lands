@@ -589,15 +589,16 @@ change) also bring a warning message: "Karrok gathers the Dusk warriors…".
 `dt`; par and times stay in game time.
 
 **Advanced tutorial** (`ADVANCED_N`, a calm stones world, the same coach with the `ADVANCED`
-steps): game speed, weather, holding a standing stone, world goals, the rival's persona, the
-score and boons. Winning it offers "Play on" (the furthest world).
+steps): game speed, weather, holding a standing stone, fog, world goals and founding a Wonder,
+the rival's persona and the event log, the miracles of wrath (and the band each reaches the rival,
+`RIVAL_UNLOCKS`), ages, the score and boons. Winning it offers "Play on" (the furthest world).
 
 **Tutorial** (`ui/tutorial.ts`): world 1 at its gentlest, with a calm rival
 (`new Game(n, { calm })`: no rival god, so the Dusk tribe only settles). A coach card walks through
 ten steps: your people; looking around; shaping land; flattening for bigger homes; the overlay;
 growing to four settlements; Blessing; Gather and the totem; Fight and the war banner; winning.
 Each step highlights its control, and a labelled marker bobs over its place in the world while the
-camera glides there (`View.glideTo`, until the player pans; `View.screenOf` places the marker).
+camera glides there (`GodCamera.glideTo`, until the player pans; `View.screenOf` places the marker).
 Step 1 also shows the reach overlay, a gold patch on the land around your people, so a newcomer
 sees at once where they are. Steps that ask for an action advance when it is done (main.ts reports
 casts and the overlay; the rest is read from the game every few frames) and can be skipped. The
@@ -704,7 +705,9 @@ then Options' Graphics choice, override it (both only once WebGL2 is known to wo
 is relaxed on the 30 fps tier). Only the last step recompiles, in the background. main.ts keeps
 how many steps a device needed per tier (`QUALITY_KEY`, its own localStorage key, not `tl-save`)
 and starts the next visit one step short, so an old device doesn't stutter down the whole ladder
-each time yet can recover. Phones and `mid` redraw shadows every other frame (`shadowEvery`).
+each time yet can recover. Phones and `mid` redraw shadows every other frame (`shadowEvery`),
+and always when the map is missing (the first frame, or just after the Governor freed it), or lit
+materials would sample a colour texture through their shadow sampler (a WebGL error per draw).
 `extras` gates the quick wins that cost GPU or particle time: at 1 (`mid` and up) sun glints on the
 sea, worn paths, lightning in storms and night motes (fireflies on meadows, embers on ember
 worlds); at 2 (`high`, `mobile-high`) rain rings on the sea as well. `low` and `very-low` have

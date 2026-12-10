@@ -26,7 +26,7 @@
  */
 import { clamp } from "./math";
 import { hash2 } from "./noise";
-import { N, type Biome } from "./world";
+import { type Biome, xOf, yOf } from "./world";
 
 export const TICK = 1 / 20;
 /** Game seconds between samples of both tribes' people (Game.history, the end-of-world chart). */
@@ -186,7 +186,7 @@ export const ROLE_LEVEL = 2;
 export const ADJ = 3;
 /** The role a settlement on cell i takes once it reaches ROLE_LEVEL: half are homes. */
 export function roleFor(i: number, seed: number): Role {
-    const r = hash2(i % N, (i / N) | 0, seed ^ 0x701e);
+    const r = hash2(xOf(i), yOf(i), seed ^ 0x701e);
     return r < 0.5 ? "home" : ROLES[1 + Math.floor((r - 0.5) * 2 * (ROLES.length - 1))].id;
 }
 

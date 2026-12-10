@@ -58,20 +58,9 @@ import {
 } from "./core/rules";
 import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
-import {
-    BOONS,
-    boonsFor,
-    CHALLENGES,
-    GOAL_HOLD,
-    GOALS,
-    dailyN,
-    difficulty,
-    MODES,
-    STAR_LOSSES,
-    todaySeed,
-} from "./core/difficulty";
+import { BOONS, boonsFor, CHALLENGES, GOAL_HOLD, GOALS, dailyN, difficulty, MODES, todaySeed } from "./core/difficulty";
 import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local_scores";
-import { N } from "./core/world";
+import { N, xOf, yOf } from "./core/world";
 import { resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { enterFullscreen, isTouch, keepAwake, REDUCED_MOTION } from "./player/device";
 import { clearInput, HELP, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
@@ -95,7 +84,6 @@ import {
     castRadius,
     cellInfo,
     mapAlert,
-    drawChart,
     drawHud,
     drawMap,
     message,
@@ -105,6 +93,7 @@ import {
     setupMap,
 } from "./ui/hud";
 import { drawEmblem } from "./ui/emblem";
+import { fillPause, type PauseKind, type Run } from "./ui/pause";
 import { hallOfFame, highScores, offerScore } from "./ui/scores";
 import { ADVANCED_N, noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
@@ -115,7 +104,6 @@ import {
     menuBack,
     menuNav,
     menuSelect,
-    renderButtons,
     renderMainMenu,
     sheetOpen,
     showIntro,
@@ -158,11 +146,10 @@ let cursorUntil = 0;
 let useCentre = false;
 let mapT = 0;
 /** The run being played: daily world or campaign, eased or not; the day's best and losses after it ends. */
-let run: { daily: boolean; ease: boolean; tutorial?: boolean; advanced?: boolean; record?: boolean; losses?: number } =
-    {
-        daily: false,
-        ease: false,
-    };
+let run: Run = {
+    daily: false,
+    ease: false,
+};
 /** Today's daily world: one island and name for everyone on a date (core/difficulty.ts). */
 const DAILY_SEED = todaySeed();
 const DAILY_N = dailyN(DAILY_SEED);
@@ -385,7 +372,7 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
             game,
             {
                 onFinish: markHelpSeen,
-                focus: (c) => view.cam.glideTo(c % N, (c / N) | 0),
+                focus: (c) => view.cam.glideTo(xOf(c), yOf(c)),
                 showReach(on) {
                     overlayMode = on ? OVERLAY_REACH : 0;
                     refreshOverlay();
@@ -405,8 +392,8 @@ function castAt(cell: number, alt: boolean) {
     if (!g || paused || g.phase !== "play" || cell < 0) return;
     let p: Power = POWERS[selected].id;
     if (alt) p = p === "lower" ? "raise" : "lower";
-    const x = cell % N,
-        y = (cell / N) | 0;
+    const x = xOf(cell),
+        y = yOf(cell);
     const why = g.castBlock(PLAYER, p, x, y);
     if (why) {
         sfx.deny();
@@ -660,7 +647,7 @@ function onEvent(e: GameEvent) {
 
 // ---- Pause / end ---------------------------------------------------------------------------------
 
-function showPause(kind: "pause" | "won" | "lost") {
+function showPause(kind: PauseKind) {
     wake();
     const g = game!;
     paused = true;
@@ -668,73 +655,15 @@ function showPause(kind: "pause" | "won" | "lost") {
     clearInput();
     const el = $("#pause");
     el.dataset.kind = kind === "pause" ? "pause" : "over";
-    const TITLES: Record<string, [string, string]> = {
-        wonder: ["Your Wonder stands", "The Dusk Wonder is complete"],
-        stones: ["The stones are yours", "The Dusk tribe holds the stones"],
-        raid: ["Your raiders carry the day", "The Dusk raiders carry the day"],
-        conquest: ["The land is yours", "Your tribe is no more"],
-    };
-    const [winTitle, loseTitle] = TITLES[g.victory || "conquest"];
-    $("#pause-title").textContent = kind === "won" ? winTitle : kind === "lost" ? loseTitle : "Paused";
-    const s = g.tribes[PLAYER].stats;
-    const where = run.tutorial
-        ? `Tutorial · ${g.world.name}`
-        : run.daily
-          ? `Daily world · ${g.world.name}`
-          : `World ${g.n + 1} · ${g.world.name}`;
-    const tally = `${s.built} built · ${s.conquered} taken · ${s.slain} foes fallen · ${s.miracles} miracles · ${ERAS[g.tribes[PLAYER].era].name} · ${clock(g.time)}`;
-    let result = "";
-    if (kind === "won" && run.tutorial) result = "Tutorial complete: you know the ways of a god";
-    else if (kind === "won" && run.daily)
-        result = `Won in ${clock(g.time)} · par ${clock(g.diff.par)}${run.record ? " · today's best!" : ` · today's best ${clock(save.daily[DAILY_KEY])}`}`;
-    else if (kind === "won") {
-        // Stars, and what earned (or missed) each one.
-        const st = g.stars();
-        const fast = g.time <= g.diff.par,
-            clean = g.victory === "wonder" || s.lost < STAR_LOSSES;
-        result = `${"★".repeat(st)}${"☆".repeat(3 - st)} · score ${g.score()} · won${fast ? " · within par" : ` · par ${clock(g.diff.par)}`}${clean ? (g.victory === "wonder" ? " · by Wonder" : " · few losses") : ` · ${s.lost} settlements lost`}`;
-    }
-    $("#pause .p-score").textContent =
-        kind === "pause"
-            ? `${where} · ${Math.round(g.tribes[PLAYER].pop)} people`
-            : [result, tally].filter(Boolean).join(" — ");
-    // Adaptive help: after two losses in a row on a world, offer it one band easier (this attempt only).
-    const canEase =
-        kind === "lost" && !run.daily && (run.losses ?? 0) >= 2 && difficulty(g.n, g.shift - 1).band < g.diff.band;
-    const again = () => startRun(g.n, { daily: run.daily, tutorial: run.tutorial, advanced: run.advanced });
-    renderButtons($("#pause nav"), [
-        ...(kind === "won"
-            ? run.tutorial
-                ? [
-                      run.advanced
-                          ? { label: "Play on", kbd: "Enter", primary: true, action: () => startRun(save.reached) }
-                          : { label: "Begin world 1", kbd: "Enter", primary: true, action: () => startRun(0) },
-                  ]
-                : run.daily
-                  ? [{ label: "Play it again", kbd: "Enter", primary: true, action: again }]
-                  : [{ label: `On to world ${g.n + 2}`, kbd: "Enter", primary: true, action: () => startRun(g.n + 1) }]
-            : kind === "lost"
-              ? [
-                    { label: "Try again", kbd: "Enter", primary: true, action: again },
-                    ...(canEase
-                        ? [
-                              {
-                                  label: "Try again, one band easier",
-                                  kbd: "E",
-                                  action: () => startRun(g.n, { ease: true }),
-                              },
-                          ]
-                        : []),
-                ]
-              : [
-                    { label: "Resume", kbd: "Esc", primary: true, action: resume },
-                    { label: "Restart world", kbd: "R", action: () => startRun(g.n, run) },
-                ]),
-        { label: "Options", action: () => options(() => showPause(kind), tier) },
-        { label: "Main menu", kbd: "Q", action: showMenu },
-    ]);
+    fillPause(kind, g, run, {
+        start: startRun,
+        resume,
+        options: () => options(() => showPause(kind), tier),
+        menu: showMenu,
+        reached: save.reached,
+        dailyBest: save.daily[DAILY_KEY],
+    });
     $("#pause .bindings").innerHTML = bindings();
-    if (kind !== "pause") drawChart(document.querySelector<SVGSVGElement>("#pause .p-chart")!, g.history);
     el.dataset.state = kind;
     el.classList.add("open");
     el.querySelector<HTMLElement>("nav button")?.focus({ preventScroll: true });
@@ -822,7 +751,7 @@ function frame(now: number) {
             if (useCentre) cursor = centreCell();
             else if (now > cursorUntil) cursor = -1;
         } else cursor = hoverX >= 0 ? view.pick(hoverX, hoverY) : -1;
-        const ok = cursor >= 0 && !game.castBlock(PLAYER, POWERS[selected].id, cursor % N, (cursor / N) | 0);
+        const ok = cursor >= 0 && !game.castBlock(PLAYER, POWERS[selected].id, xOf(cursor), yOf(cursor));
         drawHud(game, selected, cellInfo(game, cursor));
         tutorialFrame(game, (i, out) => view.screenOf(i, out));
         overlayT -= dt;

@@ -5,7 +5,7 @@ Usage: python scripts/smoke.py [out_dir]   (needs `pip install playwright` + `pl
 
 Checks, on desktop (1280 x 720), tablets (820 x 1180 and 1180 x 820, touch) and phones
 (412 x 860 and 860 x 412, touch):
-  - boot reaches the main menu with every item on screen, all one width, and no page errors occur;
+  - boot reaches the main menu with every item on screen, all one width, and no page or WebGL errors occur;
   - the menu has the Daily world and a Difficulty item that cycles the modes;
   - How to play opens with its carousel preview and pages; New game starts a run;
   - casting Raise at the land under the start changes the terrain (world.version) and spends mana;
@@ -37,6 +37,8 @@ def run(p, name, viewport, touch):
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    # WebGL errors (a texture bound to the wrong sampler type, ...) only reach the console.
+    page.on("console", lambda m: "GL_INVALID" in m.text and errors.append(m.text))
     page.goto(URL)
     page.wait_for_selector("#boot.ready .menu-btn", timeout=120_000)
     page.wait_for_timeout(800)

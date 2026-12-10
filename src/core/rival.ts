@@ -28,7 +28,7 @@
 import type { Game } from "./game";
 import { RIVAL, type Building, type Power, type Tribe } from "./rules";
 import { rivalUses } from "./difficulty";
-import { idx, inside, isLand, N } from "./world";
+import { idx, inside, isLand, xOf, yOf } from "./world";
 
 export interface Persona {
     id: "builder" | "raider" | "trickster";
@@ -282,6 +282,6 @@ export class Rival {
                     if (d < best) ((best = d), (cell = o.i));
                 }
         }
-        if (cell >= 0 && g.tribes[this.t].banner !== cell) g.cast(this.t, "banner", cell % N, (cell / N) | 0);
+        if (cell >= 0 && g.tribes[this.t].banner !== cell) g.cast(this.t, "banner", xOf(cell), yOf(cell));
     }
 }

@@ -20,6 +20,8 @@
  *     onto `changed` (the game destroys buildings standing on those cells).
  *   - quake / volcano / swamp / flood: the terrain side of the divine powers.
  *   - relax(h): the one-step rule as a fix-point (generation, and tests).
+ *   - idx(x, y) / xOf(i) / yOf(i), inside, NEIGH8: the cell grid.
+ *   - firstStep(from, walkable, goal): the first step of a shortest 8-way route (walkers).
  *
  * Highlights
  *   - Pure: no DOM, no three.js, so scripts/check.ts runs it headless.
@@ -80,6 +82,9 @@ export interface World {
 }
 
 export const idx = (x: number, y: number) => y * N + x;
+/** A cell index's column and row (the inverse of idx). */
+export const xOf = (i: number) => i % N;
+export const yOf = (i: number) => (i / N) | 0;
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N;
 export const isLand = (w: World, i: number) => w.h[i] > w.sea;
 export const NEIGH8 = [
@@ -92,6 +97,48 @@ export const NEIGH8 = [
     [0, 1],
     [1, 1],
 ];
+
+// Route-finding scratch, allocated once at the largest size and shared: firstStep never runs
+// inside itself (its walkable and goal tests don't search).
+const seen = new Uint32Array(MAX_N * MAX_N),
+    prev = new Int32Array(MAX_N * MAX_N),
+    queue = new Int32Array(MAX_N * MAX_N);
+let stamp = 0;
+
+/**
+ * Breadth-first search from cell `from` over 8-way steps through cells where `walkable` holds, to
+ * the nearest cell (not `from`) where `goal` holds. Returns the first step of that route, or -1.
+ * A diagonal step needs both side cells walkable too, or the straight-line walk between cell
+ * centres would clip what's between them.
+ */
+export function firstStep(from: number, walkable: (i: number) => boolean, goal: (i: number) => boolean): number {
+    const s = ++stamp;
+    let head = 0,
+        tail = 0;
+    queue[tail++] = from;
+    seen[from] = s;
+    prev[from] = -1;
+    while (head < tail) {
+        const c = queue[head++];
+        if (c !== from && goal(c)) {
+            let step = c;
+            while (prev[step] !== from) step = prev[step];
+            return step;
+        }
+        const x = xOf(c),
+            y = yOf(c);
+        for (const [dx, dy] of NEIGH8) {
+            if (!inside(x + dx, y + dy)) continue;
+            const j = idx(x + dx, y + dy);
+            if (seen[j] === s || !walkable(j)) continue;
+            if (dx && dy && !(walkable(idx(x + dx, y)) && walkable(idx(x, y + dy)))) continue;
+            seen[j] = s;
+            prev[j] = c;
+            queue[tail++] = j;
+        }
+    }
+    return -1;
+}
 
 // ---- Names ---------------------------------------------------------------------------------------
 
@@ -134,8 +181,8 @@ export function relax(h: Uint8Array) {
         for (const dir of [1, -1]) {
             for (let k = 0; k < N * N; k++) {
                 const i = dir > 0 ? k : N * N - 1 - k;
-                const x = i % N,
-                    y = (i / N) | 0;
+                const x = xOf(i),
+                    y = yOf(i);
                 let lo = 255;
                 for (const [dx, dy] of NEIGH8) if (inside(x + dx, y + dy)) lo = Math.min(lo, h[idx(x + dx, y + dy)]);
                 if (h[i] > lo + 1) ((h[i] = lo + 1), (changed = true));
@@ -176,8 +223,8 @@ export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {
     const top = sorted[N * N - 1];
     const h = new Uint8Array(N * N);
     for (let i = 0; i < N * N; i++) {
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         if (x === 0 || y === 0 || x === N - 1 || y === N - 1 || e[i] <= q) continue;
         // A gentle curve: broad lowlands, few peaks reaching the snow line.
         h[i] = Math.min(MAX_H, 1 + Math.floor(((e[i] - q) / (top - q)) ** 1.25 * MAX_H));
@@ -204,8 +251,8 @@ export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {
     const tn = noise2(seed ^ 0x5eed);
     for (let i = 0; i < N * N; i++) {
         if (!isLand(w, i)) continue;
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         if (h[i] >= 2 && tn(x / 5, y / 5) > 0.15 && r() < trees) w.deco[i] = DECO_TREE;
         else if (r() < rocks * (h[i] >= 5 ? 2.5 : 1)) w.deco[i] = DECO_ROCK;
         else if (h[i] < MAX_H && r() < food) w.deco[i] = DECO_FOOD;
@@ -228,7 +275,7 @@ const SITE_APART = 8;
  */
 function placeSites(w: World, r: () => number) {
     const far = (i: number, from: number[]) =>
-        from.every((j) => Math.max(Math.abs((i % N) - (j % N)), Math.abs(((i / N) | 0) - ((j / N) | 0))) >= SITE_APART);
+        from.every((j) => Math.max(Math.abs(xOf(i) - xOf(j)), Math.abs(yOf(i) - yOf(j))) >= SITE_APART);
     const middle = startNear(w, 0.5, 0.5, r);
     if (middle >= 0 && far(middle, w.starts)) w.sites.push(middle);
     for (let k = 0; k < 400 && w.sites.length < SITES; k++) {
@@ -246,7 +293,7 @@ function startNear(w: World, fx: number, fy: number, r: () => number) {
         bestD = Infinity;
     for (let i = 0; i < N * N; i++) {
         if (w.h[i] < 2 || !isLand(w, i)) continue;
-        const d = Math.hypot((i % N) - cx, ((i / N) | 0) - cy);
+        const d = Math.hypot(xOf(i) - cx, yOf(i) - cy);
         if (d < bestD) ((bestD = d), (best = i));
     }
     // Fallback: any land at all (makeWorld's quantile guarantees some).
@@ -255,8 +302,8 @@ function startNear(w: World, fx: number, fy: number, r: () => number) {
 }
 
 function clearAround(w: World, i: number) {
-    const x = i % N,
-        y = (i / N) | 0;
+    const x = xOf(i),
+        y = yOf(i);
     for (let dy = -2; dy <= 2; dy++)
         for (let dx = -2; dx <= 2; dx++)
             if (inside(x + dx, y + dy) && !openDeco(w.deco[idx(x + dx, y + dy)]))
@@ -270,8 +317,8 @@ function spread(w: World, i: number, up: boolean, changed: number[]) {
     const q = [i];
     while (q.length) {
         const c = q.pop()!;
-        const x = c % N,
-            y = (c / N) | 0;
+        const x = xOf(c),
+            y = yOf(c);
         for (const [dx, dy] of NEIGH8) {
             if (!inside(x + dx, y + dy)) continue;
             const j = idx(x + dx, y + dy);

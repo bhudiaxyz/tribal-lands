@@ -67,6 +67,8 @@ import {
     QUAKE_R,
     VOLCANO_RISE,
     type World,
+    xOf,
+    yOf,
 } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
@@ -378,7 +380,7 @@ export class View {
     async warmup() {
         this.effects.burst(new THREE.Vector3(0, -50, 0), new THREE.Color(0, 0, 0), { n: 4 });
         await this.compile();
-        if (!this.lost) this.composer.render();
+        if (!this.lost) this.render();
         this.effects.clear();
     }
 
@@ -413,8 +415,8 @@ export class View {
      */
     screenOf(i: number, out: { x: number; y: number }) {
         if (!this.world) return false;
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         this.v.set(cellX(x), this.cam.groundAt(cellX(x), cellZ(y)), cellZ(y)).project(this.camera);
         if (this.v.z > 1 || Math.abs(this.v.x) > 1 || Math.abs(this.v.y) > 1) return false;
         const r = this.rect;
@@ -553,7 +555,7 @@ export class View {
         this.placeWater(0);
         this.layFalls();
         const s = w.starts[PLAYER];
-        this.cam.focus(s % N, (s / N) | 0);
+        this.cam.focus(xOf(s), yOf(s));
         // This world's materials (another land's water, sky) compile off the main thread.
         void this.compile();
     }
@@ -568,8 +570,8 @@ export class View {
             if (d !== DECO_TREE && d !== DECO_ROCK && d !== DECO_FLORA && d !== DECO_FOOD) continue;
             // Old devices draw only part of the undergrowth (render/tier.ts flora).
             if (d === DECO_FLORA && voxelHash(i, 11, 3) >= this.ts.flora) continue;
-            const x = i % N,
-                y = (i / N) | 0;
+            const x = xOf(i),
+                y = yOf(i);
             const hsh = voxelHash(x, 3, y);
             const kind =
                 d === DECO_TREE
@@ -678,8 +680,8 @@ export class View {
         this.cursor.visible = cursor >= 0 && !attract;
         this.hand.visible = this.cursor.visible;
         if (this.cursor.visible) {
-            const x = cursor % N,
-                y = (cursor / N) | 0;
+            const x = xOf(cursor),
+                y = yOf(cursor);
             const top = Math.max(w.h[cursor], w.sea) * STEP;
             this.cursor.position.set(cellX(x), top + 0.01, cellZ(y));
             this.cursor.material.color
@@ -713,7 +715,18 @@ export class View {
         this.v.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
         this.birds.update(dt, this.origin, this.v, w.biome === "ember" ? 1 : 0);
         if (this.lost || this.compiling) return;
-        if (this.shadowEvery > 1) this.renderer.shadowMap.needsUpdate = this.shadowFrame++ % this.shadowEvery === 0;
+        this.render();
+    }
+
+    /**
+     * Draw a frame, the shadow map on its cadence (shadowEvery). Also whenever the map is missing
+     * (the first frame, or the Governor just freed it): lit materials would sample a non-depth
+     * texture through their shadow sampler (GL_INVALID_OPERATION, sampler type mismatch).
+     */
+    private render() {
+        const sm = this.renderer.shadowMap;
+        if (sm.enabled && !sm.autoUpdate)
+            sm.needsUpdate = !this.daylight.sun.shadow.map || this.shadowFrame++ % this.shadowEvery === 0;
         this.composer.render();
     }
 

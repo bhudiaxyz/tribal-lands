@@ -31,7 +31,7 @@
 import * as THREE from "three";
 import { EMBER } from "../core/colors";
 import { shadeHex as shade, topColor, type BiomePalette } from "../core/palette";
-import { DECO_SWAMP, idx, inside, N, type World } from "../core/world";
+import { DECO_SWAMP, idx, inside, N, type World, xOf, yOf } from "../core/world";
 import { AO, FLAT, faceSetGeometry, MICRO, quadTriangles, SWAY_UNIFORMS, voxelHash, type FaceSet } from "./voxel";
 
 export const STEP = 0.5;
@@ -66,8 +66,8 @@ export function dirtyChunks(prev: Snapshot, w: World): Set<number> {
     }
     for (let i = 0; i < N * N; i++) {
         if (prev.h[i] === w.h[i] && prev.deco[i] === w.deco[i]) continue;
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         for (const [dx, dy] of [
             [0, 0],
             [1, 0],

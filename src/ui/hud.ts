@@ -58,6 +58,8 @@ import {
     QUAKE_R,
     SWAMP_R,
     VOLCANO_RISE,
+    xOf,
+    yOf,
 } from "../core/world";
 import { KINDS } from "../render/characters";
 import { CLOUD, REFUSE } from "../core/colors";
@@ -293,8 +295,8 @@ export function drawMap(g: Game, camX: number, camY: number) {
                   : w.deco[i] === DECO_SWAMP
                     ? p.swamp
                     : topColor(p, w.h[i], w.sea);
-            const cx = i % N,
-                cy = (i / N) | 0;
+            const cx = xOf(i),
+                cy = yOf(i);
             for (let dy = 0; dy < MAP_PX; dy++)
                 for (let dx = 0; dx < MAP_PX; dx++) {
                     const o = ((cy * MAP_PX + dy) * N * MAP_PX + cx * MAP_PX + dx) * 4;
@@ -317,9 +319,9 @@ export function drawMap(g: Game, camX: number, camY: number) {
     // Holy sites: a ring in the holder's colour (pale when unheld).
     g.world.sites.forEach((s, k) => {
         const o = g.siteOwner[k];
-        if (!shown(s % N, (s / N) | 0)) return;
+        if (!shown(xOf(s), yOf(s))) return;
         x.strokeStyle = o < 0 ? "#f0e6c8" : cssHex(TRIBES[o].primary);
-        x.strokeRect((s % N) * MAP_PX - 2.5, ((s / N) | 0) * MAP_PX - 2.5, MAP_PX + 5, MAP_PX + 5);
+        x.strokeRect(xOf(s) * MAP_PX - 2.5, yOf(s) * MAP_PX - 2.5, MAP_PX + 5, MAP_PX + 5);
     });
     for (const k of g.walkers) {
         if (k.tribe !== PLAYER && !shown(k.x, k.y)) continue;

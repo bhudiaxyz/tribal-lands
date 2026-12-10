@@ -45,6 +45,8 @@ import {
     QUAKE_R,
     SWAMP_R,
     type World,
+    xOf,
+    yOf,
 } from "../core/world";
 import type { Effects, Spray } from "../fx/effects";
 import { H0, STEP, type Snapshot } from "./terrain";
@@ -332,7 +334,7 @@ export class WorldFx {
             const water = cols([this.pal.sea, 0xcfeaff, WHITE]);
             for (let i = 0; i < N * N; i++)
                 if (prev.h[i] > prev.sea && w.h[i] <= w.sea && Math.random() < 0.25)
-                    e.burst(this.at((i % N) + 0.5, ((i / N) | 0) + 0.5, 0.05), water, { ...SPLASH, n: 3 });
+                    e.burst(this.at(xOf(i) + 0.5, yOf(i) + 0.5, 0.05), water, { ...SPLASH, n: 3 });
         }
         let changed = 0;
         for (let i = 0; i < N * N; i++) if (prev.h[i] !== w.h[i] || prev.deco[i] !== w.deco[i]) changed++;
@@ -344,8 +346,8 @@ export class WorldFx {
             const was = prev.deco[i],
                 now = w.deco[i];
             if (!dh && was === now) continue;
-            const x = (i % N) + 0.5,
-                y = ((i / N) | 0) + 0.5;
+            const x = xOf(i) + 0.5,
+                y = yOf(i) + 0.5;
             const p = this.at(x, y, 0.05);
             const soil = topColor(this.pal, w.h[i], w.sea);
             if (dh) {
@@ -373,8 +375,8 @@ export class WorldFx {
         this.pollenT = POLLEN_S;
         const i = this.foodCells[Math.floor(Math.random() * this.foodCells.length)];
         if (g.world.deco[i] !== DECO_FOOD) return;
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         for (let dy = -ADJ; dy <= ADJ; dy++)
             for (let dx = -ADJ; dx <= ADJ; dx++)
                 if (inside(x + dx, y + dy) && g.at[idx(x + dx, y + dy)]) {

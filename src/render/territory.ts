@@ -29,7 +29,7 @@
 import * as THREE from "three";
 import type { Game } from "../core/game";
 import { TRIBES, type BiomePalette } from "../core/palette";
-import { idx, MAX_N, N } from "../core/world";
+import { idx, MAX_N, N, xOf, yOf } from "../core/world";
 import { WHITE } from "../core/colors";
 import { BV, faceGeometry, voxelFaces } from "./voxel";
 import { cellX, cellZ, STEP, TERRAIN_PATH, TERRAIN_WEAR } from "./terrain";
@@ -118,8 +118,8 @@ export class Territory {
         for (let i = 0; i < N * N && n < BORDER_CAP; i++) {
             const t = owner[i];
             if (t < 0) continue;
-            const x = i % N,
-                y = (i / N) | 0;
+            const x = xOf(i),
+                y = yOf(i);
             for (const [dx, dy, turn] of EDGES) {
                 const nx = x + dx,
                     ny = y + dy;

@@ -35,7 +35,7 @@
  *     settlements near your great ones may defect. Wrathful: harder-hitting walkers, cheaper miracles.
  *   - Combat: enemy walkers that meet fight until one falls; a walker on an enemy building storms
  *     it, strength against the people inside. Fighters path over land by breadth-first search
- *     (pathTo); with no route they report `stuck` and the rival god raises causeways.
+ *     (pathTo, core/world.ts firstStep); with no route they report `stuck` and the rival god raises causeways.
  *   - Overlays (for the view): flatMap(), influenceMap(t), territoryMap().
  *   - history: both tribes' population every HISTORY_S (the end screen's chart).
  *   - onEvent(e): build, grow, spawn, clash, die, drown, sink, conquer, ruin, cast, behave, era, donate,
@@ -139,6 +139,7 @@ import {
     MAX_SEA,
     MAX_N,
     N,
+    firstStep,
     NEIGH8,
     openDeco,
     quake,
@@ -146,6 +147,8 @@ import {
     swamp,
     volcano,
     type World,
+    xOf,
+    yOf,
 } from "./world";
 
 export class Game {
@@ -185,8 +188,8 @@ export class Game {
     private rivals: Rival[] = [];
     /** Walkers per tribe, counted once per tick (and bumped as walkers are sent out). */
     private walking = [0, 0];
-    // Pathfinding scratch (pathTo), allocated once: field initialisers run before the constructor
-    // makes the world (and sets N), so they take the largest size.
+    // Who stands where (occupancy, a bit per tribe; the fighters' route goal), allocated once: field
+    // initialisers run before the constructor makes the world (and sets N), so it takes the largest size.
     private mask = new Uint8Array(MAX_N * MAX_N);
     private maskTick = -1;
     /** Who holds each holy site (world.sites): a tribe, or -1. */
@@ -200,10 +203,6 @@ export class Game {
     explored = new Uint8Array(MAX_N * MAX_N);
     fogVersion = 0;
     private frozen = false;
-    private seen = new Uint32Array(MAX_N * MAX_N);
-    private prev = new Int32Array(MAX_N * MAX_N);
-    private queue = new Int32Array(MAX_N * MAX_N);
-    private stamp = 0;
 
     /**
      * opts.demo: AI for both tribes (attract mode). opts.seed: a layout seed (the daily world).
@@ -237,7 +236,7 @@ export class Game {
         for (const t of [0, 1] as Tribe[]) {
             const s = this.world.starts[t];
             for (let k = 0; k < this.diff.walkers[t] + (t === PLAYER ? this.boons.walkers : 0); k++)
-                this.addWalker(t, (s % N) + 0.5, ((s / N) | 0) + 0.5, 5, 0);
+                this.addWalker(t, xOf(s) + 0.5, yOf(s) + 0.5, 5, 0);
         }
         this.persona = personaFor(n, opts.seed);
         this.goal = opts.seed === undefined && this.world.sites.length ? goalFor(n) : "conquest";
@@ -272,7 +271,7 @@ export class Game {
         for (const b of this.buildings) if (b.tribe === PLAYER) near(b.x, b.y);
         for (const w of this.walkers) if (w.tribe === PLAYER) near(w.x, w.y);
         const t = this.world.starts[PLAYER];
-        near(t % N, (t / N) | 0);
+        near(xOf(t), yOf(t));
         if (more) this.fogVersion++;
     }
 
@@ -287,8 +286,8 @@ export class Game {
         if (this.challenge === "wonder") {
             // On the first level site near the rival's start, as if it had cast it.
             const s = this.world.starts[RIVAL];
-            const sx = s % N,
-                sy = (s / N) | 0;
+            const sx = xOf(s),
+                sy = yOf(s);
             for (let d = 2; d < 10 && !rv.wonder; d++)
                 for (let dy = -d; dy <= d && !rv.wonder; dy++)
                     for (let dx = -d; dx <= d && !rv.wonder; dx++)
@@ -367,8 +366,8 @@ export class Game {
 
     /** The tribe whose wonder covers cell i, or -1. */
     wonderAt(i: number): number {
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         for (const t of [0, 1]) {
             const w = this.tribes[t].wonder;
             if (w && Math.abs(w.x - x) <= 1 && Math.abs(w.y - y) <= 1) return t;
@@ -383,8 +382,8 @@ export class Game {
     }
 
     flatAround(i: number) {
-        const x = i % N,
-            y = (i / N) | 0,
+        const x = xOf(i),
+            y = yOf(i),
             h = this.world.h[i];
         let c = 0;
         for (let dy = -2; dy <= 2; dy++)
@@ -397,8 +396,8 @@ export class Game {
     canBuild(i: number) {
         const w = this.world;
         if (!isLand(w, i) || !openDeco(w.deco[i]) || this.wonderAt(i) >= 0 || w.sites.includes(i)) return false;
-        const x = i % N,
-            y = (i / N) | 0;
+        const x = xOf(i),
+            y = yOf(i);
         for (let dy = -2; dy <= 2; dy++)
             for (let dx = -2; dx <= 2; dx++) if (inside(x + dx, y + dy) && this.at[idx(x + dx, y + dy)]) return false;
         return true;
@@ -421,10 +420,10 @@ export class Game {
         const R = this.reachBase(t);
         const near = (cx: number, cy: number, r = R) => Math.max(Math.abs(cx - x), Math.abs(cy - y)) <= r;
         const tt = this.tribes[t].totem;
-        if (near(tt % N, (tt / N) | 0)) return true;
+        if (near(xOf(tt), yOf(tt))) return true;
         for (const b of this.buildings) if (b.tribe === t && near(b.x, b.y, this.reachOf(b))) return true;
         for (const w of this.walkers) if (w.tribe === t && near(Math.floor(w.x), Math.floor(w.y))) return true;
-        return this.world.sites.some((s, k) => this.siteOwner[k] === t && near(s % N, (s / N) | 0, SITE_REACH));
+        return this.world.sites.some((s, k) => this.siteOwner[k] === t && near(xOf(s), yOf(s), SITE_REACH));
     }
 
     // ---- Overlays ------------------------------------------------------------------------------
@@ -445,10 +444,10 @@ export class Game {
         };
         const tt = this.tribes[t].totem;
         const R = this.reachBase(t);
-        mark(tt % N, (tt / N) | 0, R);
+        mark(xOf(tt), yOf(tt), R);
         for (const b of this.buildings) if (b.tribe === t) mark(b.x, b.y, this.reachOf(b));
         for (const w of this.walkers) if (w.tribe === t) mark(Math.floor(w.x), Math.floor(w.y), R);
-        this.world.sites.forEach((s, k) => this.siteOwner[k] === t && mark(s % N, (s / N) | 0, SITE_REACH));
+        this.world.sites.forEach((s, k) => this.siteOwner[k] === t && mark(xOf(s), yOf(s), SITE_REACH));
         return out;
     }
 
@@ -602,7 +601,7 @@ export class Game {
         if (tr.behaviour === b) return;
         tr.behaviour = b;
         const at = tr.banner >= 0 && b === "fight" ? tr.banner : tr.totem;
-        this.emit("behave", t, (at % N) + 0.5, ((at / N) | 0) + 0.5);
+        this.emit("behave", t, xOf(at) + 0.5, yOf(at) + 0.5);
     }
 
     /** A building falls: its people spill out as one walker. */
@@ -725,7 +724,7 @@ export class Game {
             while (t.era < ERAS.length - 1 && t.peak >= ERAS[t.era + 1].pop) {
                 t.era++;
                 const s = this.world.starts[i];
-                this.emit("era", i as Tribe, (s % N) + 0.5, ((s / N) | 0) + 0.5);
+                this.emit("era", i as Tribe, xOf(s) + 0.5, yOf(s) + 0.5);
             }
         });
     }
@@ -796,8 +795,8 @@ export class Game {
             id: this.nextId++,
             tribe: w.tribe,
             i,
-            x: i % N,
-            y: (i / N) | 0,
+            x: xOf(i),
+            y: yOf(i),
             level,
             pop: 0,
             role: roleFor(i, this.world.seed),
@@ -922,8 +921,8 @@ export class Game {
             // With a wonder, gathering builds it; otherwise walkers merge at the totem.
             const won = tr.wonder;
             const goal = won ? won.i : tr.totem;
-            const tx = (goal % N) + 0.5,
-                ty = ((goal / N) | 0) + 0.5;
+            const tx = xOf(goal) + 0.5,
+                ty = yOf(goal) + 0.5;
             if (Math.hypot(tx - w.x, ty - w.y) < (won ? 1.6 : 0.7)) {
                 if (won) return this.donate(w, won);
                 for (const o of this.walkers)
@@ -935,23 +934,23 @@ export class Game {
                 return;
             }
             const next = this.pathTo(here, (c) => c === goal);
-            return next >= 0 ? this.headFor(w, (next % N) + 0.5, ((next / N) | 0) + 0.5) : this.headFor(w, tx, ty);
+            return next >= 0 ? this.headFor(w, xOf(next) + 0.5, yOf(next) + 0.5) : this.headFor(w, tx, ty);
         }
         if (beh === "fight") {
             // March on the banner first; near it (or with no way there), seek the nearest
             // reachable enemy. None reachable: note it (the rival god bridges the water).
             const bn = tr.banner;
             if (bn >= 0 && w.rally !== bn) {
-                if (Math.max(Math.abs((bn % N) - cx), Math.abs(((bn / N) | 0) - cy)) <= BANNER_NEAR) w.rally = bn;
+                if (Math.max(Math.abs(xOf(bn) - cx), Math.abs(yOf(bn) - cy)) <= BANNER_NEAR) w.rally = bn;
                 else {
                     const next = this.pathTo(here, (c) => c === bn);
-                    if (next >= 0) return this.headFor(w, (next % N) + 0.5, ((next / N) | 0) + 0.5);
+                    if (next >= 0) return this.headFor(w, xOf(next) + 0.5, yOf(next) + 0.5);
                 }
             }
             this.occupancy();
             const foe = 1 << (1 - w.tribe);
             const next = this.pathTo(here, (c) => (this.mask[c] & foe) !== 0);
-            if (next >= 0) return this.headFor(w, (next % N) + 0.5, ((next / N) | 0) + 0.5);
+            if (next >= 0) return this.headFor(w, xOf(next) + 0.5, yOf(next) + 0.5);
             this.stuck[w.tribe]++;
         }
         if (w.kind !== HERO && w.age > 0.5 && this.canBuild(here) && this.flatAround(here) >= 3)
@@ -968,7 +967,7 @@ export class Game {
             const s = this.flatAround(i) - Math.hypot(x - cx, y - cy) * 0.3;
             if (s > bestScore) ((bestScore = s), (best = i));
         }
-        if (best >= 0) return this.headFor(w, (best % N) + 0.5, ((best / N) | 0) + 0.5);
+        if (best >= 0) return this.headFor(w, xOf(best) + 0.5, yOf(best) + 0.5);
         this.headFor(w, cx + 0.5 + Math.round((this.r() - 0.5) * 8), cy + 0.5 + Math.round((this.r() - 0.5) * 8));
     }
 
@@ -1003,13 +1002,15 @@ export class Game {
         if (this.ice[i]) return this.weather >= ICE_AT + ICE_THIN;
         return isLand(this.world, i) && this.world.deco[i] !== DECO_SWAMP;
     }
+    /** walkable, bound once (pathTo passes it every search). */
+    private canWalk = (i: number) => this.walkable(i);
 
     /** Holy sites, once a second: held by the one tribe with a settlement within SITE_R (dry land only). */
     private holdSites() {
         const w = this.world;
         w.sites.forEach((s, k) => {
-            const sx = s % N,
-                sy = (s / N) | 0;
+            const sx = xOf(s),
+                sy = yOf(s);
             let near = 0;
             for (const b of this.buildings)
                 if (Math.max(Math.abs(b.x - sx), Math.abs(b.y - sy)) <= SITE_R) near |= 1 << b.tribe;
@@ -1044,37 +1045,7 @@ export class Game {
      * when adjacent), or -1 when no goal can be reached.
      */
     private pathTo(from: number, goal: (c: number) => boolean): number {
-        const seen = this.seen,
-            prev = this.prev,
-            q = this.queue;
-        const stamp = ++this.stamp;
-        let head = 0,
-            tail = 0;
-        q[tail++] = from;
-        seen[from] = stamp;
-        prev[from] = -1;
-        while (head < tail) {
-            const c = q[head++];
-            if (c !== from && goal(c)) {
-                let step = c;
-                while (prev[step] !== from) step = prev[step];
-                return step;
-            }
-            const x = c % N,
-                y = (c / N) | 0;
-            for (const [dx, dy] of NEIGH8) {
-                if (!inside(x + dx, y + dy)) continue;
-                const j = idx(x + dx, y + dy);
-                if (seen[j] === stamp || !this.walkable(j)) continue;
-                // No cutting corners: a diagonal step needs both side cells walkable too, or the
-                // straight-line walk between cell centres would clip the water.
-                if (dx && dy && !(this.walkable(idx(x + dx, y)) && this.walkable(idx(x, y + dy)))) continue;
-                seen[j] = stamp;
-                prev[j] = c;
-                q[tail++] = j;
-            }
-        }
-        return -1;
+        return firstStep(from, this.canWalk, goal);
     }
 
     private headFor(w: Walker, x: number, y: number) {

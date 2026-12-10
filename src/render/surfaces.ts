@@ -20,7 +20,7 @@
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import { idx, N, type World } from "../core/world";
+import { idx, N, type World, xOf, yOf } from "../core/world";
 import { cssHex } from "../core/palette";
 import { BV, faceGeometry, GLOW, MICRO, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
 import { H0, TERRAIN_NOW } from "./terrain";
@@ -115,8 +115,8 @@ export function layShore(w: World, shore: { tex: THREE.DataTexture; size: number
         const next: number[] = [];
         for (const i of front)
             for (const [dx, dy] of DIRS4) {
-                const x = (i % N) + dx,
-                    y = ((i / N) | 0) + dy;
+                const x = xOf(i) + dx,
+                    y = yOf(i) + dy;
                 if (x >= 0 && y >= 0 && x < N && y < N && dist[idx(x, y)] > d)
                     ((dist[idx(x, y)] = d), next.push(idx(x, y)));
             }

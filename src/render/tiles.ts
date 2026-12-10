@@ -25,7 +25,7 @@
  */
 import * as THREE from "three";
 import type { Game } from "../core/game";
-import { N } from "../core/world";
+import { N, xOf, yOf } from "../core/world";
 import { GLOW_GOLD, REFUSE } from "../core/colors";
 import { REDUCED_MOTION } from "../player/device";
 import { SOLID } from "./voxel";
@@ -137,8 +137,8 @@ export class Tiles {
         for (let i = 0; i < N * N; i++) if (g.explored[i]) ((dist[i] = 0), queue.push(i));
         for (let q = 0; q < queue.length; q++) {
             const i = queue[q],
-                x = i % N,
-                y = (i / N) | 0;
+                x = xOf(i),
+                y = yOf(i);
             if (dist[i] + 1 >= FOG_FADE) continue;
             for (let dy = -1; dy <= 1; dy++)
                 for (let dx = -1; dx <= 1; dx++) {
@@ -153,8 +153,8 @@ export class Tiles {
         this.q.identity();
         for (let i = 0; i < N * N; i++) {
             if (g.explored[i]) continue;
-            const x = i % N,
-                y = (i / N) | 0;
+            const x = xOf(i),
+                y = yOf(i);
             const f = dist[i] / FOG_FADE;
             this.s.set(1, (FOG_LOW + FOG_VARY * (((x * 7 + y * 13) % 5) / 4)) * (0.4 + 0.6 * f), 1);
             alpha.setX(n, FOG_NEAR + (1 - FOG_NEAR) * f * f);
@@ -230,8 +230,8 @@ export class Tiles {
         p.visible = cursor >= 0 && r > 0;
         if (!p.visible) return;
         const w = g.world,
-            cx = cursor % N,
-            cy = (cursor / N) | 0;
+            cx = xOf(cursor),
+            cy = yOf(cursor);
         let n = 0;
         this.q.identity();
         this.s.setScalar(1);
@@ -259,10 +259,7 @@ export class Tiles {
         this.s.setScalar(1);
         for (let i = 0; i < N * N; i++)
             if (g.ice[i])
-                this.ice.setMatrixAt(
-                    n++,
-                    this.m4.compose(this.v.set(cellX(i % N), y, cellZ((i / N) | 0)), this.q, this.s)
-                );
+                this.ice.setMatrixAt(n++, this.m4.compose(this.v.set(cellX(xOf(i)), y, cellZ(yOf(i))), this.q, this.s));
         this.ice.count = n;
         this.ice.instanceMatrix.needsUpdate = true;
     }
@@ -280,7 +277,7 @@ export class Tiles {
             const show = c[i * 3] >= 0;
             this.s.setScalar(show ? 1 : 0);
             this.m4.compose(
-                this.v.set(cellX(i % N), Math.max(w.h[i], w.sea) * STEP + 0.03, cellZ((i / N) | 0)),
+                this.v.set(cellX(xOf(i)), Math.max(w.h[i], w.sea) * STEP + 0.03, cellZ(yOf(i))),
                 this.q,
                 this.s
             );

@@ -29,7 +29,7 @@
 import * as THREE from "three";
 import type { Game } from "../core/game";
 import { ALIGN_ON, ERAS, WONDER_GOAL } from "../core/rules";
-import { N, type World } from "../core/world";
+import { N, type World, xOf, yOf } from "../core/world";
 import { SHAMAN, walkerModel, type Character } from "./characters";
 import {
     bannerGeo,
@@ -222,7 +222,7 @@ export class Settlements {
         g.tribes.forEach((tr, i) => {
             const bn = this.banners[i];
             bn.visible = tr.banner >= 0;
-            if (bn.visible) bn.position.set(cellX(tr.banner % N), w.h[tr.banner] * STEP, cellZ((tr.banner / N) | 0));
+            if (bn.visible) bn.position.set(cellX(xOf(tr.banner)), w.h[tr.banner] * STEP, cellZ(yOf(tr.banner)));
             const wo = this.wonders[i];
             wo.group.visible = !!tr.wonder;
             if (!tr.wonder) return;
@@ -246,7 +246,7 @@ export class Settlements {
                 (site.mesh.children[0] as THREE.Mesh).geometry = sg.solid;
                 (site.mesh.children[1] as THREE.Mesh).geometry = sg.glow ?? EMPTY;
             }
-            site.mesh.position.set(cellX(s % N), w.h[s] * STEP, cellZ((s / N) | 0));
+            site.mesh.position.set(cellX(xOf(s)), w.h[s] * STEP, cellZ(yOf(s)));
         });
         // Totems: the sun disc shows the tribe's alignment.
         g.tribes.forEach((tr, i) => {
@@ -258,8 +258,8 @@ export class Settlements {
                 (tm.mesh.children[0] as THREE.Mesh).geometry = tg.solid;
                 if (tg.glow) (tm.mesh.children[1] as THREE.Mesh).geometry = tg.glow;
             }
-            const x = tr.totem % N,
-                y = (tr.totem / N) | 0;
+            const x = xOf(tr.totem),
+                y = yOf(tr.totem);
             tm.mesh.position.set(cellX(x), w.h[tr.totem] * STEP, cellZ(y));
             tm.shaman.pose({ dt, t: g.time, phase: 0, mode: "dance" });
         });
@@ -273,7 +273,7 @@ export class Settlements {
             // Rises fast, stands, sinks away at the end.
             const k = Math.min(1, (SCAFFOLD_S - b.t) / 0.25, b.t / 0.5);
             this.s.set(1, Math.max(0.01, k), 1);
-            this.v.set(cellX(b.i % N), g.world.h[b.i] * STEP, cellZ((b.i / N) | 0));
+            this.v.set(cellX(xOf(b.i)), g.world.h[b.i] * STEP, cellZ(yOf(b.i)));
             this.scaffolds.setMatrixAt(n, this.m4.compose(this.v, this.q, this.s));
         });
         this.scaffolds.count = this.building.length;

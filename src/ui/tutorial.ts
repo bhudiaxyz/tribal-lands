@@ -12,7 +12,7 @@
  *   - startTutorial(game, hooks, advanced?): opens the card at step 1 (main.ts, on a tutorial
  *     run: world 1 with a calm rival, core/game.ts opts.calm). The advanced tutorial (ADVANCED_N,
  *     a standing-stones world, also calm) walks through game speed, weather, holy sites, world
- *     goals, the rival's character, the score and boons. hooks: onFinish, focus(cell) (the camera
+ *     goals and the Wonder, the rival's character, the miracles of wrath, ages, the score and boons. hooks: onFinish, focus(cell) (the camera
  *     glides to each step's place), showReach(on) (step 1 paints the land around your people).
  *   - noteTutorial(what): main.ts reports the player's casts (by power id) and "overlay".
  *   - tutorialFrame(game, screenOf): once a frame in play: advances when the step is done,
@@ -31,12 +31,14 @@
  *
  * See also: main.ts (tutorial runs), ui/hud.ts (toolbar), index.html (#coach), styles.css.
  */
-import { BOONS, GOALS } from "../core/difficulty";
+import { BAND_NAMES, BOONS, GOALS, RIVAL_UNLOCKS } from "../core/difficulty";
 import type { Game } from "../core/game";
 import {
     BLESS_GROW,
+    ERAS,
     FOG_R,
     PLAYER,
+    POWERS,
     powerInfo,
     RIVAL,
     SITE_MANA,
@@ -44,7 +46,7 @@ import {
     SITE_REACH,
     WEATHER_NOTE,
 } from "../core/rules";
-import { N } from "../core/world";
+import { N, xOf, yOf } from "../core/world";
 import { isTouch } from "../player/device";
 
 /** Settlements the "Grow" step asks for; shaping casts the first steps ask for. */
@@ -88,8 +90,8 @@ function smallest(g: Game) {
 /** The Dusk settlement nearest the player's people; before they have one, a walker, or their start. */
 function enemy(g: Game) {
     const h = home(g);
-    const hx = h % N,
-        hy = (h / N) | 0;
+    const hx = xOf(h),
+        hy = yOf(h);
     let best = -1,
         bd = Infinity;
     const near = (x: number, y: number) => {
@@ -113,7 +115,7 @@ const BASIC: Step[] = [
         title: "Look around",
         text: isTouch
             ? "Drag to move over the land, pinch to zoom and twist two fingers to turn. Slide two fingers up or down to tilt. The view buttons do the same; ⌂ puts the view back."
-            : "Drag, or use WASD or the arrows, to move over the land. The wheel zooms; Q and E (or right-drag) turn the view. The view buttons do the same; ⌂ puts the view back.",
+            : "Drag, or use WASD or the arrows, to move over the land. The wheel zooms; Q and E (or right-drag) turn the view, and R and V (or right-drag up and down) tilt it. The view buttons do the same; ⌂ puts the view back.",
         target: "#view-ctl",
     },
     {
@@ -170,7 +172,7 @@ const BASIC: Step[] = [
     },
     {
         title: "Win the world",
-        text: `Take every Dusk settlement (or build a Wonder) to win. Switch back to Settle now and then so new fighters keep coming. That's all you need: the land is yours to shape.`,
+        text: `Take every Dusk settlement to win (a Wonder wins too: the advanced tutorial shows how). Switch back to Settle now and then so new fighters keep coming. That's all you need: the land is yours to shape.`,
         target: '[data-behave="settle"]',
         mark: enemy,
     },
@@ -179,14 +181,23 @@ const BASIC: Step[] = [
 /** The holy site nearest the player's people. */
 function site(g: Game) {
     const h = home(g);
-    const d = (s: number) => Math.hypot((s % N) - (h % N), ((s / N) | 0) - ((h / N) | 0));
+    const d = (s: number) => Math.hypot(xOf(s) - xOf(h), yOf(s) - yOf(h));
     return g.world.sites.length ? g.world.sites.reduce((a, b) => (d(b) < d(a) ? b : a)) : -1;
 }
+
+/** The destructive miracles, and when the rival starts casting the later ones (by band). */
+const WRATH = POWERS.filter((p) => p.wrath);
+const RIVAL_TOOLS = Object.entries(RIVAL_UNLOCKS)
+    .map(
+        ([p, band]) =>
+            `${powerInfo(p as keyof typeof RIVAL_UNLOCKS).name.toLowerCase()} from ${BAND_NAMES[band - 1]} worlds`
+    )
+    .join(", ");
 
 const ADVANCED: Step[] = [
     {
         title: "Take your time, or don't",
-        text: `The » button (or T) speeds the game up to 2× and 3×, and back. Your time against par still counts in game time. Try it.`,
+        text: `The » button${isTouch ? "" : " (or T)"} speeds the game up to 2× and 3×, and back. Your time against par still counts in game time. Try it.`,
         target: '[data-view="speed"]',
         done: (_, t) => (t.speed ?? 0) >= 1,
     },
@@ -209,19 +220,32 @@ const ADVANCED: Step[] = [
     {
         title: "Other ways to win",
         text: (g) =>
-            `Conquest and a Wonder always win. Some worlds add a goal of their own, shown on the world's card: ${GOALS.stones.blurb} ${GOALS.raid.blurb} This world: ${GOALS[g.goal].name}.`,
+            `Conquest and a Wonder always win. For ${powerInfo("wonder").cost} mana, found a Wonder on flat 3 × 3 ground, then choose Gather: your walkers build it, and the Dusk tribe will try to tear it down. Some worlds add a goal of their own, shown on the world's card: ${GOALS.stones.blurb} ${GOALS.raid.blurb} This world: ${GOALS[g.goal].name}.`,
         mark: site,
     },
     {
         title: "Know your rival",
         text: (g) =>
-            `Each rival god has a character, named on the world's card: this one is ${g.persona.name}, who ${g.persona.blurb}. They taunt you as they act; play to their weakness. Their miracles, battles and any settlement you lose are listed under the map: ${isTouch ? "tap" : "click"} one to look there. The ${isTouch ? "walker button" : "C key"} follows your walkers, champions first.`,
+            `Each rival god has a character, named on the world's card: this one is ${g.persona.name}, who ${g.persona.blurb}. They taunt you as they act; play to their weakness. Their miracles and marches, battles and any settlement you lose are listed under the map: ${isTouch ? "tap" : "click"} one to look there. The ${isTouch ? "walker button" : "C key"} follows your walkers, champions first.`,
         mark: enemy,
         label: "The Dusk tribe",
     },
     {
+        title: "Miracles of wrath",
+        text: `${WRATH.map((p) => `${p.name} (${p.cost} mana)`).join(", ")}: costly miracles to strike the Dusk tribe. The disasters hit whoever stands in their way, your own people too. The rival god gains its bigger miracles band by band: ${RIVAL_TOOLS}.`,
+        mark: enemy,
+        label: "The Dusk tribe",
+    },
+    {
+        title: "Ages",
+        text: `A tribe moves on an age when its people reach ${ERAS.slice(1)
+            .map((e) => `${e.pop} (${e.name})`)
+            .join(" and ")}: its homes change and its walkers leave stronger. The tribe panel shows your age.`,
+        target: "#h-era",
+    },
+    {
         title: "Score and stars",
-        text: `A win scores points for the win itself, for speed against par, for few settlements lost, for a Wonder and for each era, more on harder bands. Stars are for par, few losses and the win. Good scores join the High scores and the Hall of fame.`,
+        text: `A win scores points for the win itself, for speed against par, for few settlements lost, for a Wonder and for each era, more on harder bands. Stars are for the win, par, and few losses (or a Wonder). Good scores join the High scores and the Hall of fame.`,
     },
     {
         title: "Boons",
