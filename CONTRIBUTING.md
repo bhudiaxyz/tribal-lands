@@ -462,14 +462,13 @@ small, few and dim, so they accent the land rather than cover it.
   sky. The panels holding icons (toolbar, view controls) are see-through glass (`--glass`) round
   solid, borderless keys; every button (toolbar, view, main menu, dialogs, world cards, coach)
   shares the key look (`--key`, `--key-on`, `--key-shadow`, `--key-glow`), so the game has one
-  palette. Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings only;
-  Source Sans 3 for everything else (`--text`: a humanist sans, open and clear at small sizes on
-  every screen; no text below 11 px; only weights 400 and 600 load), HUD labels in small sans
-  capitals and numbers with even-width digits (`tabular-nums`). Bars are slim and rounded: the
+  palette. Outfit (a clean geometric sans; weights 600 and 800 load: titles 800, headings 600)
+  for titles and headings (`--display`, `--head`); Inter for everything else (`--text`: built for
+  screens, clear at small sizes on every device; no text below 11 px; weights 400 and 600 load),
+  HUD labels in small sans capitals and numbers with even-width digits (`tabular-nums`). Bars are slim and rounded: the
   balance is a tug-of-war between the tribes' shields (`--split`), the mana bar (`--mana-track`,
   `--mana-fill`, shared with the splash's loading gauge) has a tick at each power's cost.
-  Messages are toasts; the event log is cards with a red edge. The splash title is made bold with a thin outline in the letters' own colour
-  (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Every icon (toolbar, view
+  Messages are toasts; the event log is cards with a red edge. Every icon (toolbar, view
   buttons, How to play) is a 16 × 16 macro-voxel design meshed as 2 × 2 micro voxels with jitter,
   corner shading and an ink outline (`ui/icons.ts`, `icon(id)`, cached SVG sized by CSS `.vicon`), in
   the game's colours: miracles in gold and their element, camera controls in slate over a floating

@@ -7,9 +7,9 @@
  *
  * Theme: an illuminated "book of worlds", modernised: frosted parchment panels with dark ink, a thin
  * gold line and rounded corners over a dawn sky; the icon panels are see-through glass round solid,
- * borderless keys (toolbar, view controls, menu and dialog buttons share --key). Chiselled
- * small-capital titles and headings (Marcellus SC) only; everything else in humanist UI text (Source
- * Sans 3: clear at small sizes on every screen), numbers with even-width digits. Slim rounded bars,
+ * borderless keys (toolbar, view controls, menu and dialog buttons share --key). Titles and
+ * headings in Outfit (a clean geometric sans), everything else in Inter (built for screens, clear at
+ * small sizes on every device), numbers with even-width digits. Slim rounded bars,
  * messages as toasts, events as cards. The canvas fills the screen; the HUD floats over it.
  */
 :root {
@@ -30,12 +30,12 @@
     --mana-fill: linear-gradient(90deg, #4aa8ff, #9fe0ff);
     --mana-glow: 0 0 8px #6ec6ff88;
     --light: #fff6e0;
-    /* Marcellus SC: chiselled Roman small capitals, one weight (rules using it stay at 400, so
-       browsers never fake a bold). */
-    --display: "Marcellus SC", Georgia, serif;
-    --head: "Marcellus SC", Georgia, serif;
-    /* Body text: Source Sans 3, a humanist sans that reads well small, beside the Roman capitals. */
-    --text: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    /* Titles and headings: Outfit, a clean geometric sans (weights 600 and 800 load: titles 800,
+       headings 600, so browsers never fake a bold). */
+    --display: "Outfit", system-ui, sans-serif;
+    --head: "Outfit", system-ui, sans-serif;
+    /* Game text: Inter, built for screens, clear at small sizes (weights 400 and 600 load). */
+    --text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
     --safe-b: env(safe-area-inset-bottom, 0px);
     --radius: 14px;
     /* Panels: frosted parchment (blurred where the tier allows, below), a thin gold line, a soft shadow. */
@@ -765,10 +765,7 @@ body.playing #boot {
     animation: ls-wave 0.9s steps(3) infinite alternate;
 }
 .ls-title {
-    font: 400 clamp(34px, 8vmin, 72px) / 1.05 var(--display);
-    /* Marcellus SC has one weight: a thin outline in the letters' own colour makes the title bold
-       crisply, the same in every browser (a faked font-weight: bold smears, and differs by engine). */
-    -webkit-text-stroke: 0.045em var(--gold-hi);
+    font: 800 clamp(34px, 8vmin, 72px) / 1.05 var(--display);
     margin: 6px 0 4px;
     color: var(--gold-hi);
     letter-spacing: 0.04em;
@@ -785,7 +782,6 @@ body.playing #boot {
     text-shadow:
         0 3px 0 #1f3a5a,
         0 0 20px #6ec6ff80;
-    -webkit-text-stroke: 0.04em var(--light);
 }
 .ls-rule {
     width: min(360px, 64vw);
@@ -1102,13 +1098,15 @@ body.playing #boot {
     opacity: 0;
 }
 .panel h2 {
-    font: 400 22px var(--display);
+    font: 800 22px var(--display);
     color: #7a4a10;
     margin: 0 0 12px;
     text-align: center;
 }
 .panel h3 {
-    font: 400 13px var(--head);
+    font: 600 12px var(--head);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     color: var(--ink-soft);
     margin: 16px 0 8px;
     text-align: center;
@@ -1216,7 +1214,7 @@ dl.bindings dd {
 }
 /* How to play carousels (live voxel previews from render/preview.ts). */
 .cr-title {
-    font: 400 15px var(--head);
+    font: 600 15px var(--head);
     color: #7a4a10;
     margin: 4px 0 10px;
     text-transform: none !important;
@@ -1251,7 +1249,7 @@ dl.bindings dd {
     background: #ffe08a;
 }
 .cr-text b {
-    font: 400 16px var(--head);
+    font: 600 16px var(--head);
     color: var(--ink);
 }
 .cr-meta {
@@ -1328,7 +1326,7 @@ dl.bindings dd {
 }
 .world-grid b {
     grid-row: span 3;
-    font: 400 18px var(--display);
+    font: 600 18px var(--display);
     color: #7a4a10;
 }
 .world-grid .stars {
@@ -1353,6 +1351,12 @@ dl.bindings dd {
 /* A message during the intro card (weather, a taunt) shows below it, not behind it. */
 body:has(#intro.show) #h-msg {
     top: 46%;
+}
+/* On phones held upright the coach card spans the top: a message shows below it, not through it. */
+@media (pointer: coarse) and (orientation: portrait) {
+    body:has(#coach:not([hidden])) #h-msg {
+        top: 46%;
+    }
 }
 #intro {
     position: fixed;
@@ -1385,7 +1389,7 @@ body:has(#intro.show) #h-msg {
     margin: 0;
 }
 #intro-name {
-    font: 400 clamp(20px, 4vmin, 32px) / 1.2 var(--display);
+    font: 800 clamp(20px, 4vmin, 32px) / 1.2 var(--display);
     color: #7a4a10;
     margin: 6px 0;
 }
@@ -1446,7 +1450,7 @@ body.paused #coach-mark {
 }
 #coach-title {
     margin: 2px 0 4px;
-    font: 400 clamp(17px, 2.6vmin, 22px) / 1.2 var(--display);
+    font: 800 clamp(17px, 2.6vmin, 22px) / 1.2 var(--display);
     color: #7a4a10;
 }
 #coach-text {
@@ -1641,7 +1645,7 @@ body.paused #coach-mark {
 }
 .scores li::before {
     content: counter(rank);
-    font: 400 13px var(--display);
+    font: 600 13px var(--display);
     color: var(--ink-soft);
 }
 .scores span {
@@ -1657,7 +1661,7 @@ body.paused #coach-mark {
 }
 .scores b {
     text-align: right;
-    font: 400 15px var(--display);
+    font: 600 15px var(--display);
     color: #8a5a10;
 }
 .scores li.mine {
