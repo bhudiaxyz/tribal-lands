@@ -213,6 +213,24 @@ kbd {
     background: var(--mana-fill);
     box-shadow: var(--mana-glow);
 }
+/* Full mana is going to waste (ui/hud.ts .full): the bar glows and the keys bob once. */
+.h-mana.full .h-bar.mana > span {
+    animation: mana-full 1.6s ease-in-out infinite;
+}
+@keyframes mana-full {
+    50% {
+        box-shadow: 0 0 14px #9fe0ffcc;
+    }
+}
+#toolbar.full #tb-powers button {
+    animation: key-ready 0.6s ease-out;
+}
+@keyframes key-ready {
+    40% {
+        transform: translateY(-3px);
+        box-shadow: var(--key-glow);
+    }
+}
 /* Ticks on the mana bar at each power's cost (ui/hud.ts). */
 .h-tick {
     position: absolute;
@@ -1611,6 +1629,13 @@ body.paused #coach-mark {
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .h-mana.full .h-bar.mana > span {
+        animation: none;
+        box-shadow: 0 0 14px #9fe0ffcc;
+    }
+    #toolbar.full #tb-powers button {
+        animation: none;
+    }
     .coach-hl,
     .coach-hl::after,
     #coach-mark::before {

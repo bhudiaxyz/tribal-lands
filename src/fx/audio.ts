@@ -8,7 +8,8 @@
  *   - tone() / noise() / drum(): an oscillator with glide and decay; a filtered noise slice;
  *     a pitch-dropping sine "tom".
  *   - sfx: one entry per game event and power (build, clash, quake, flatten, banner, blessing,
- *     wonder, era, donate, defect, …) plus UI ticks.
+ *     wonder, era, donate, defect, …) plus UI ticks. sfxAt(name, pan, vol): one of them from a
+ *     place (main.ts: panned by where it is on screen, quieter the further off).
  *   - Music: an original 8-bar loop in D minor pentatonic: a triangle "flute" lead from MELODY
  *     (scale degrees, 0 = rest), a pulse bass on each bar's root, toms and shaker. setWar(0..1)
  *     raises the tempo (96 → 132 BPM) and the drums as battles rage.
@@ -76,6 +77,8 @@ const TOMS = [1, 0, 0, 1, 0, 0, 1, 0];
 let ctx: AudioContext | null = null;
 let master: GainNode;
 let sfxBus: GainNode;
+/** Where effects play into: the sfx bus, or a sound's own pan and gain while sfxAt plays it. */
+let out: AudioNode;
 let musicBus: GainNode;
 let noiseBuf: AudioBuffer;
 let muted = localStorage.getItem("tl-muted") === "1";
@@ -93,6 +96,7 @@ export function unlock() {
     musicBus = ctx.createGain();
     musicBus.gain.value = 0.32;
     sfxBus.connect(master);
+    out = sfxBus;
     musicBus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -124,7 +128,30 @@ export function setWar(v: number) {
 
 const midi = (m: number) => 440 * 2 ** ((m - 69) / 12);
 
-function tone(freq: number, dur: number, type: OscillatorType, vol: number, to = freq, at = 0, bus = sfxBus) {
+/**
+ * Play effect `name` from a place: pan -1 (left) .. 1 (right), vol its loudness there (0..1).
+ * Every voice an effect starts, even the later notes of a run, is scheduled during the call, so
+ * all of them go through this one panner. Browsers without StereoPannerNode get the gain alone.
+ */
+export function sfxAt(name: string, pan: number, vol: number) {
+    const play = sfx[name];
+    if (!ctx || !play) return;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    if (ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = clamp(pan, -1, 1);
+        g.connect(p).connect(sfxBus);
+    } else g.connect(sfxBus);
+    out = g;
+    try {
+        play();
+    } finally {
+        out = sfxBus;
+    }
+}
+
+function tone(freq: number, dur: number, type: OscillatorType, vol: number, to = freq, at = 0, bus = out) {
     if (!ctx) return;
     const t = at || ctx.currentTime;
     const o = ctx.createOscillator();
@@ -139,11 +166,11 @@ function tone(freq: number, dur: number, type: OscillatorType, vol: number, to =
     o.stop(t + dur);
 }
 
-function drum(freq: number, dur: number, vol: number, at = 0, bus = sfxBus) {
+function drum(freq: number, dur: number, vol: number, at = 0, bus = out) {
     tone(freq * 2, dur, "sine", vol, freq * 0.5, at, bus);
 }
 
-function noise(dur: number, vol: number, cutoff: number, at = 0, bus = sfxBus) {
+function noise(dur: number, vol: number, cutoff: number, at = 0, bus = out) {
     if (!ctx) return;
     const t = at || ctx.currentTime;
     const src = ctx.createBufferSource();

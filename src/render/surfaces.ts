@@ -163,7 +163,8 @@ export const WATER_FX = { glint: { value: 0 }, rain: { value: 0 } };
 
 /**
  * The water's material, lighter in the shallows, darker in the deep, with foam on the shore.
- * extras (render/tier.ts): 1 adds sun glints, 2 rain rings too; both are emissive, so they bloom.
+ * extras (render/tier.ts): 1 adds sun glints and the sky mirrored at a low tilt, 2 rain rings too;
+ * glints and rings are emissive, so they bloom.
  */
 export function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTexture }, extras = 0) {
     m.onBeforeCompile = (sh) => {
@@ -367,6 +368,10 @@ export function waterTexture(lava: boolean) {
 const GLINT_SHARE = "0.008",
     RING_RATE = "0.7",
     RING_W = "0.07";
+/** The sky in the sea (extras): how sharply it rises towards a grazing view, how much of the sky it mirrors, how much it dims the water's own colour. */
+const SKY_POW = "3.0",
+    SKY_MIRROR = "0.75",
+    SKY_DIM = "0.5";
 
 /** The glint and rain-ring shader (shoreWater), on the micro texel grid so they keep the voxel look. */
 function waterExtras(extras: number) {
@@ -377,7 +382,17 @@ function waterExtras(extras: number) {
     float th = fract(sin(dot(tx, vec2(12.9898, 78.233))) * 43758.5453);
     float tw = fract(th * 17.0 + uTime * 0.5);
     totalEmissiveRadiance += vec3(1.1, 1.05, 0.95) * uGlint * step(1.0 - ${GLINT_SHARE}, th)
-        * smoothstep(0.0, 0.15, tw) * smoothstep(0.6, 0.3, tw);`;
+        * smoothstep(0.0, 0.15, tw) * smoothstep(0.6, 0.3, tw);
+    #ifdef USE_FOG
+    // Seen low across it the sea mirrors the sky (the fog's colour is the horizon's, by the hour)
+    // and turns opaque; seen from above it stays deep. Before the lights, so the dimmed diffuse counts.
+    // The top only: the water box's sides, seen edge-on at the island's rim, would glare white.
+    float fr = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), ${SKY_POW})
+        * step(0.5, dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+    diffuseColor.rgb *= 1.0 - ${SKY_DIM} * fr;
+    diffuseColor.a = mix(diffuseColor.a, 1.0, fr);
+    totalEmissiveRadiance += fogColor * fr * ${SKY_MIRROR};
+    #endif`;
     if (extras < 2) return glint;
     return /* glsl */ `${glint}
     vec2 cell = floor(vWorldXZ);

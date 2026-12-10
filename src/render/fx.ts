@@ -21,6 +21,8 @@
  *   - ambient(game, dt): farming: food patches beside settlements give off pollen now and then.
  *   - motes(dt, night, cx, cy): round the camera's centre (tier extras): fireflies over meadow
  *     land after dusk, embers rising on ember worlds.
+ *   - steps(game, dt, cx, cy): round the camera's centre (tier extras): walkers kick up puffs of
+ *     sand or snow as they go.
  *
  * Highlights
  *   - Counts are written for the reference budget; fx/effects.ts scales them to the tier's.
@@ -200,6 +202,20 @@ const EMBERS: Spray = { n: 1, speed: 0.4, up: 1, gravity: -0.6, drag: 1, spread:
 const FIREFLY_RATE = 6,
     EMBER_RATE = 4,
     MOTE_R = 10;
+/** Footfalls (tier extras): a little puff of the ground; walkers tried a second (STEP_TRIES) round the camera's centre. */
+const PUFF: Spray = {
+    n: 2,
+    speed: 0.5,
+    up: 0.5,
+    gravity: 1,
+    drag: 3,
+    spread: 0.12,
+    size: 0.7,
+    vary: 0.2,
+    glow: false,
+    life: 0.5,
+};
+const STEP_TRIES = 8;
 
 /** Crops' colours (render/food.ts): berries, carrots, herbs, mushrooms, turnips. */
 const CROPS = [0xc8283a, 0xf08a1a, 0x5aa83a, 0xd8c8a8, 0xb06ad0];
@@ -218,6 +234,7 @@ export class WorldFx {
     private v = new THREE.Vector3();
     private pollenT = 0;
     private moteT = 0;
+    private stepT = 0;
     private flies = cols([0xd8ff70, 0xf0ff9a], 1.6);
     private embers = cols([0xff7a2a, 0xffb040], 1.5);
     private foodCells: number[] = [];
@@ -401,6 +418,24 @@ export class WorldFx {
                 ember ? this.embers : this.flies,
                 ember ? EMBERS : FIREFLY
             );
+        }
+    }
+
+    /**
+     * Footfalls round cell (cx, cy): walkers on the move over loose ground (all land on dune and
+     * frost worlds, beaches elsewhere) kick up a puff of it now and then.
+     */
+    steps(g: Game, dt: number, cx: number, cy: number) {
+        const w = this.world;
+        if (!w || !g.walkers.length) return;
+        const loose = w.biome === "dunes" || w.biome === "frost";
+        this.stepT += dt * STEP_TRIES;
+        for (; this.stepT >= 1; this.stepT--) {
+            const k = g.walkers[Math.floor(Math.random() * g.walkers.length)];
+            if ((k.x === k.px && k.y === k.py) || Math.abs(k.x - cx) > MOTE_R || Math.abs(k.y - cy) > MOTE_R) continue;
+            const h = w.h[cellAt(k.x, k.y)];
+            if (h <= w.sea || (!loose && h !== w.sea + 1)) continue;
+            this.effects.burst(this.at(k.x, k.y, 0.05), [mix(this.soil(k.x, k.y), WHITE, 0.3)], PUFF);
         }
     }
 

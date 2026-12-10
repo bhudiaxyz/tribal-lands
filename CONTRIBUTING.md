@@ -332,6 +332,25 @@ In attract mode both tribes are AI.
   "terrain-rise-paths").
 - **Night motes** (tier extras, `fx.motes`): fireflies over meadow land after dusk and embers
   rising on ember worlds, round the camera's centre.
+- **Footfalls** (tier extras, `fx.steps`): walkers on the move over loose ground (all land on dune
+  and frost worlds, beaches elsewhere) kick up a little puff of it, round the camera's centre
+  (`STEP_TRIES` walkers tried a second).
+- **Sky in the sea** (tier extras, `waterExtras`): the sea's top mirrors the horizon's colour (the
+  fog colour, so it follows the hour) and turns opaque as the view lowers across it, by
+  `(1 − cos)^SKY_POW`; seen from above it stays deep.
+- **Stars** (tier extras, `Daylight`): `STARS` loose micro cubes on a sphere round the eye, added on
+  top so they show only on the dark sky, fading in with the square of the night and hidden by
+  cloud (`STAR_CLOUD`). They lie all round the floating island, below the horizon too.
+- **Rainbow** (tier extras, rainy worlds, `Daylight`): a half ring of `BOW` bands in macro voxels,
+  meshed as micro voxels, standing `BOW_D` from the island opposite the sun with its feet in the
+  cloud sea. It eases in by day while the rain dies away (weather falling between `BOW_FROM` and
+  `BOW_TO`) and out after; blended normally, as added to a bright sky its colours wash out.
+- **Shadows fit the view** (`fitShadow`): the sun's shadow box shrinks to the ground on screen
+  (the four screen corners cast onto the target's height, plus `SHADOW_PAD`, in `SHADOW_STEP`
+  steps), so zoomed in the same map draws up to three times sharper shadows; zoomed out, or with
+  the horizon in view, it covers the whole island (`SHADOW_R`) as before. Its centre snaps to whole
+  texels along the light's own axes, so edges don't crawl while panning. Same cost on every tier
+  with shadows.
 - **Follow cam** (`view.cam.follow(id)`, `render/camera.ts`): the camera eases after one walker until it is gone or the
   player pans; main.ts cycles the player's walkers, champions first then by strength.
 - **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`, `render/tiles.ts`).
@@ -552,6 +571,13 @@ touch alike: a column on the right edge on desktop, a 2-column grid under the pa
 touch portrait, a row along the bottom centre in touch landscape. Menus are plain buttons (`ui/menu.ts`) driven by mouse,
 touch, arrows and gamepad.
 
+**Feedback.** Event sounds come from where they happen (`sfxAt` in `fx/audio.ts`, `hear` in
+main.ts): panned by where they lie across the screen (at most `PAN`) and fading with distance from
+the camera's centre, both in units of `HEAR` × the zoom; miracles, eras, Wonders and settlements
+changing hands pan but never fade. On touch devices (Android; iOS has no vibration) quakes,
+volcanoes, a settlement of yours lost and a refused cast buzz briefly (`buzz`, `BUZZ`; off under
+reduced motion). At full mana the bar glows and the keys bob once (`.full`), so mana isn't wasted.
+
 How to play has eight pages: rules, powers, controls, then five carousels with live voxel
 previews (`render/preview.ts`): Settlements (levels and variants), Buildings (specialists, the
 Wonder, the war banner, the totem), Trees, plants & stones, Food, and The people (walkers cycle
@@ -729,8 +755,8 @@ each time yet can recover. Phones and `mid` redraw shadows every other frame (`s
 and always when the map is missing (the first frame, or just after the Governor freed it), or lit
 materials would sample a colour texture through their shadow sampler (a WebGL error per draw).
 `extras` gates the quick wins that cost GPU or particle time: at 1 (`mid` and up) sun glints on the
-sea, worn paths, lightning in storms and night motes (fireflies on meadows, embers on ember
-worlds); at 2 (`high`, `mobile-high`) rain rings on the sea as well. `low` and `very-low` have
+sea and the sky mirrored in it, worn paths, lightning in storms, night motes (fireflies on
+meadows, embers on ember worlds), stars, the rainbow after rain and footfall puffs; at 2 (`high`, `mobile-high`) rain rings on the sea as well. `low` and `very-low` have
 none; territory borders, night-lit windows and the rest show on every tier.
 
 | Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | Weather drops, falls per cell | Extras | fps |

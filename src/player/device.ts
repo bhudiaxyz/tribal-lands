@@ -14,6 +14,8 @@
  *   - keepAwake(on): takes (or releases) a Screen Wake Lock; browsers drop it when the tab is
  *     hidden, so main.ts takes it again when a world becomes visible.
  *   - enterFullscreen(): touch devices only, inside a user gesture (main.ts startRun).
+ *   - buzz(ms): a short vibration on touch devices (Android; iOS has none), off under reduced
+ *     motion; main.ts on quakes, volcanoes, a settlement lost and a refused cast.
  *
  * Highlights
  *   - Media queries are guarded, so modules importing this still load headless (scripts/check.ts).
@@ -51,4 +53,9 @@ export async function keepAwake(on: boolean) {
 export function enterFullscreen() {
     if (!isTouch || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
     document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+}
+
+export function buzz(ms: number) {
+    // Chrome ignores (and warns about) vibration before the page's first tap.
+    if (isTouch && !REDUCED_MOTION && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms);
 }

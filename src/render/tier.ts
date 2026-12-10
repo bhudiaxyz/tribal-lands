@@ -76,7 +76,8 @@ export interface TierSettings {
     /** The miniature look: a tilt-shift blur away from the centre band and a colour grade per land. */
     diorama: boolean;
     /**
-     * Quick-win extras: 1 = sun glints on the sea, worn paths, lightning, night motes;
+     * Quick-win extras: 1 = sun glints and the sky mirrored on the sea, worn paths, lightning,
+     * night motes, stars, the rainbow after rain, footfall puffs;
      * 2 = rain rings on the sea too. 0 = none (older phones keep their frame time).
      */
     extras: number;

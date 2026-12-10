@@ -15,7 +15,8 @@
  *     writes still cost a style recalculation every frame on phones): the world, the balance of
  *     the tribes, mana, the era, the alignment marker, both wonders' progress. Unaffordable
  *     powers grey out with a ring filling towards their cost (--p); costs show the wrathful
- *     discount; the balance bar's tug-of-war marker follows the split (--split).
+ *     discount; the balance bar's tug-of-war marker follows the split (--split); at full mana
+ *     the bar glows and the keys bob once (.full), so mana isn't left to waste.
  *   - overlayColors(game, mode) / OVERLAYS / OVERLAY_REACH: the planning overlay's tile colours.
  *   - cellInfo(game, cell): the hover line (a settlement, Wonder, walker or the land; "Fog" when unexplored).
  *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
@@ -141,6 +142,15 @@ export function drawHud(g: Game, selected: number, info: string) {
     if (last.get("mw") !== mw) {
         last.set("mw", mw);
         $("h-mana-bar").style.width = mw;
+    }
+    // Full mana goes to waste: the bar glows and the keys bob once (styles.css .full).
+    const full = String(a.mana >= MAX_MANA);
+    if (last.get("full") !== full) {
+        last.set("full", full);
+        $("h-mana-bar")
+            .closest(".h-mana")!
+            .classList.toggle("full", full === "true");
+        $("toolbar").classList.toggle("full", full === "true");
     }
     put("h-info", info);
     // Era, alignment (a marker from wrathful, left, to benevolent, right) and wonder progress.

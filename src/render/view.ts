@@ -35,7 +35,10 @@
  *     fog of war), render/territory.ts (borders, worn paths), render/surfaces.ts (materials,
  *     textures, tiles, passes).
  *   - Weather drops per biome (WEATHER, fx/weather.ts) and waterfalls off the island's edge
- *     (layFalls); trees and undergrowth sway (render/voxel.ts SWAY); with tier extras, night motes.
+ *     (layFalls); trees and undergrowth sway (render/voxel.ts SWAY); with tier extras, night motes
+ *     and footfall puffs.
+ *   - Shadows fit to the view (fitShadow): zoomed in, the sun's shadow box shrinks to the ground
+ *     on screen, so the same map draws sharper shadows.
  *   - A new world (build) clears everything the last one left playing: particles, rings, shake,
  *     quakes, craters, the flash, the follow cam. pick and screenOf read the canvas box cached on
  *     resize.
@@ -133,6 +136,20 @@ const DECO_CAP = MAX_N * MAX_N;
 
 /** The smallest shadow map the Governor steps down to before turning shadows off. */
 const SHADOW_MIN = 512;
+/**
+ * The sun's shadow box: half its edge round the whole island (world units); the slack added round
+ * the ground in view for hills above the target's height; the step it grows and shrinks in.
+ */
+const SHADOW_R = 36,
+    SHADOW_PAD = 3,
+    SHADOW_STEP = 2;
+/** The screen's corners in normalised device coordinates (fitShadow). */
+const CORNERS = [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+];
 const UP = new THREE.Vector3(0, 1, 0);
 /** Wildlife: animals per world, cells they roam per trot, and their speed (cells a second). */
 const WILD_N = 8,
@@ -206,6 +223,10 @@ export class View {
     private c = new THREE.Color();
     private q = new THREE.Quaternion();
     private v = new THREE.Vector3();
+    /** The sun's axes (fitShadow). */
+    private lx = new THREE.Vector3();
+    private ly = new THREE.Vector3();
+    private lz = new THREE.Vector3();
     private s = new THREE.Vector3(1, 1, 1);
     private ray = new THREE.Raycaster();
     private wind = SWAY_UNIFORMS.uWind.value;
@@ -253,8 +274,8 @@ export class View {
             sun.castShadow = true;
             sun.shadow.mapSize.set(ts.shadowMap, ts.shadowMap);
             const c = sun.shadow.camera;
-            c.left = c.bottom = -36;
-            c.right = c.top = 36;
+            c.left = c.bottom = -SHADOW_R;
+            c.right = c.top = SHADOW_R;
             c.near = 5;
             c.far = 110;
             sun.shadow.bias = -0.0006;
@@ -700,12 +721,14 @@ export class View {
         }
 
         if (!attract && live) this.fx.ambient(g, dt);
-        const lit = this.daylight.update(g, live ? dt : 0, this.camT);
+        const lit = this.daylight.update(g, live ? dt : 0, this.camT, this.camera.position);
         this.weather.update(this.camT, this.cam.target, g.weather, lit, this.wind);
         this.settlements.torchesLit(this.daylight.night > 0.02);
         this.territory.update(g, dt, lit);
-        if (this.ts.extras > 0 && !attract && live)
+        if (this.ts.extras > 0 && !attract && live) {
             this.fx.motes(dt, this.daylight.night, this.cam.target.x + H0, this.cam.target.z + H0);
+            this.fx.steps(g, dt, this.cam.target.x + H0, this.cam.target.z + H0);
+        }
         this.effects.light = lit;
         this.falls.update(this.camT, lit);
         SWAY_UNIFORMS.uTime.value = TERRAIN_NOW.value = this.camT;
@@ -713,6 +736,7 @@ export class View {
         this.clouds.update(dt, this.origin, this.wind);
         this.camT += dt;
         this.cam.update(dt, this.camT, attract);
+        this.fitShadow();
         this.v.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
         this.birds.update(dt, this.origin, this.v, w.biome === "ember" ? 1 : 0);
         if (this.lost || this.compiling) return;
@@ -729,6 +753,51 @@ export class View {
         if (sm.enabled && !sm.autoUpdate)
             sm.needsUpdate = !this.daylight.sun.shadow.map || this.shadowFrame++ % this.shadowEvery === 0;
         this.composer.render();
+    }
+
+    /**
+     * Fit the sun's shadow box to the ground in view, so zoomed in the same map is spread over
+     * less land and shadows sharpen; zoomed out (or a corner over the horizon) it covers the whole
+     * island as before. The box's centre snaps to whole shadow texels in the light's own axes, so
+     * edges don't crawl as the camera pans. The day cycle sets the sun's position every frame;
+     * this moves it with the box.
+     */
+    private fitShadow() {
+        const sun = this.daylight.sun;
+        if (!sun.castShadow || !this.world) return;
+        const cp = this.camera.position,
+            tg = this.cam.target;
+        const ty = this.cam.groundAt(tg.x, tg.z);
+        let r = 0;
+        for (const [sx, sy] of CORNERS) {
+            const d = this.v.set(sx, sy, 0.5).unproject(this.camera).sub(cp);
+            if (d.y > -1e-3) {
+                r = SHADOW_R;
+                break;
+            }
+            const k = (ty - cp.y) / d.y;
+            r = Math.max(r, Math.hypot(cp.x + d.x * k - tg.x, cp.z + d.z * k - tg.z));
+        }
+        r = Math.min(SHADOW_R, Math.ceil((r + SHADOW_PAD) / SHADOW_STEP) * SHADOW_STEP);
+        const c = sun.shadow.camera;
+        if (c.right !== r) {
+            c.left = c.bottom = -r;
+            c.right = c.top = r;
+            c.updateProjectionMatrix();
+        }
+        if (r >= SHADOW_R) return void sun.target.position.set(0, 0, 0);
+        // The light's axes (as its camera's lookAt builds them), and the target snapped along them.
+        const texel = (2 * r) / sun.shadow.mapSize.x;
+        const z = this.lz.copy(sun.position).normalize();
+        const x = this.lx.crossVectors(UP, z).normalize();
+        const y = this.ly.crossVectors(z, x);
+        const snap = (axis: THREE.Vector3) => {
+            const a = tg.dot(axis);
+            return Math.round(a / texel) * texel - a;
+        };
+        const o = this.v.copy(tg).addScaledVector(x, snap(x)).addScaledVector(y, snap(y));
+        sun.target.position.copy(o);
+        sun.position.add(o);
     }
 
     // ---- Hand ----------------------------------------------------------------------

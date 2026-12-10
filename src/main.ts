@@ -61,8 +61,9 @@ import { TRIBES } from "./core/palette";
 import { BOONS, boonsFor, CHALLENGES, GOAL_HOLD, GOALS, dailyN, difficulty, MODES, todaySeed } from "./core/difficulty";
 import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local_scores";
 import { cellAt, xOf, yOf } from "./core/world";
-import { resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
-import { enterFullscreen, isTouch, keepAwake, REDUCED_MOTION } from "./player/device";
+import { resumeAudio, setWar, sfx, sfxAt, suspendAudio, toggleMute, unlock } from "./fx/audio";
+import { buzz, enterFullscreen, isTouch, keepAwake, REDUCED_MOTION } from "./player/device";
+import { clamp } from "./core/math";
 import { clearInput, HELP, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
 import { animatePreviews } from "./render/preview";
 import {
@@ -405,6 +406,7 @@ function castAt(cell: number, alt: boolean) {
     const why = g.castBlock(PLAYER, p, x, y);
     if (why) {
         sfx.deny();
+        buzz(BUZZ.deny);
         message(why === "Not enough mana" ? `${powerInfo(p).name} needs ${powerInfo(p).cost} mana` : why, 1400);
         return;
     }
@@ -524,6 +526,26 @@ const POWER_PRESET: Partial<Record<Power, FxKind>> = {
     blessing: "blessing",
 };
 
+/**
+ * Positional sound: an event pans by where it lies across the screen (at most PAN) and fades with
+ * its distance from the camera's centre, both in units of HEAR × the zoom, so zoomed out the wider
+ * view is heard. News (miracles, eras, Wonders, settlements changing hands) pans but never fades.
+ */
+const HEAR = 0.5,
+    PAN = 0.7;
+const NEWS = new Set(["era", "wonder", "conquer", "defect", "won", "lost"]);
+function hear(name: string, e: GameEvent, news = NEWS.has(name)) {
+    const [cx, cy] = view.cam.centre();
+    const dx = e.x - cx,
+        dy = e.y - cy,
+        r = view.cam.distance * HEAR,
+        yaw = view.cam.yaw;
+    const pan = clamp((dx * Math.cos(yaw) - dy * Math.sin(yaw)) / r, -1, 1) * PAN;
+    sfxAt(name, pan, news ? 1 : 1 / (1 + (Math.hypot(dx, dy) / r) ** 2));
+}
+/** Phone vibrations (ms, player/device.ts buzz): quakes and volcanoes, a settlement of yours lost, a refused cast. */
+const BUZZ = { quake: 120, volcano: 200, lost: 60, deny: 15 };
+
 function onEvent(e: GameEvent) {
     const g = game!;
     const mine = e.tribe === PLAYER;
@@ -531,7 +553,8 @@ function onEvent(e: GameEvent) {
         if (mine) noteTutorial(e.power!);
         // The rival terraforms constantly: only its miracles are heard.
         const terraform = ["raise", "lower", "flatten", "totem", "banner"].includes(e.power!);
-        if (mine || !terraform) sfx[e.power!]?.();
+        if (mine || !terraform) hear(e.power!, e, !terraform);
+        if (e.power === "quake" || e.power === "volcano") buzz(BUZZ[e.power]);
         const fx = POWER_FX[e.power!],
             preset = POWER_PRESET[e.power!];
         if (preset) view.fx.play(preset, e.x + 0.5, e.y + 0.5);
@@ -567,7 +590,8 @@ function onEvent(e: GameEvent) {
         if (overlayMode) refreshOverlay();
         return;
     }
-    if (e.type !== "spawn") sfx[e.type]?.();
+    if (e.type !== "spawn") hear(e.type, e);
+    if ((e.type === "ruin" && mine) || ((e.type === "conquer" || e.type === "defect") && !mine)) buzz(BUZZ.lost);
     const col = TRIBES[e.tribe].primary;
     if (e.type === "build" || e.type === "grow") {
         view.burst(e.x, e.y, mine ? GLOW_GOLD : col, e.type === "grow" ? 18 : 10, 2);

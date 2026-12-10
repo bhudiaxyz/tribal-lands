@@ -15,7 +15,8 @@
  *     turn, tilt and zoom back to the defaults, the shortest way round).
  *   - glideTo(x, y): eases over to a cell (the tutorial); follow(id) / followed: keeps a walker in
  *     view until it is gone. Panning or focusing ends either.
- *   - shake(s) (earthquakes, volcanoes; off under reduced motion); centre(): the cell looked at.
+ *   - shake(s) (earthquakes, volcanoes; off under reduced motion); centre(): the cell looked at;
+ *     distance: the zoom (main.ts scales how far sounds carry by it).
  *   - setWorld(world): a new world (shake and follow cleared); groundAt(wx, wz): the ground's height.
  *   - update(dt, t, attract): places the camera; attract mode orbits slowly over the whole island.
  *
@@ -121,6 +122,10 @@ export class GodCamera {
     /** The cell the camera looks at. */
     centre(): [number, number] {
         return [this.target.x + H0, this.target.z + H0];
+    }
+    /** How far out the camera is zoomed (world units from its target). */
+    get distance() {
+        return this.dist;
     }
     shake(s: number) {
         if (!REDUCED_MOTION) this.shakeAmt = Math.max(this.shakeAmt, s);
