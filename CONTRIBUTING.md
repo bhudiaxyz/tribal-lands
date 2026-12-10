@@ -460,8 +460,11 @@ small, few and dim, so they accent the land rather than cover it.
   sky, Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings, Source
   Sans 3 for text (`--text`: a humanist sans, open and clear at small sizes on every screen; no
   text below 11 px). The splash title is made bold with a thin outline in the letters' own colour
-  (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Toolbar icons are 8 × 8
-  pixel-art SVGs (`ui/hud.ts` `ICONS`).
+  (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Every icon (toolbar, view
+  buttons, How to play) is a 16 × 16 macro-voxel design meshed as 2 × 2 micro voxels with jitter,
+  corner shading and an ink outline (`ui/icons.ts`, `icon(id)`, cached SVG sized by CSS `.vicon`), in
+  the game's colours: miracles in gold and their element, camera controls in slate over a floating
+  island. Unaffordable powers turn grey.
 - **Splash emblem:** an isometric voxel island built by `drawEmblem()` in `ui/emblem.ts`, first thing
   at load, before the boot steps. Each cube face is `TILES` × `TILES` micro tiles, each its own
   shade (`voxelHash`), as in the game. CSS drops

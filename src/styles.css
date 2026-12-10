@@ -5,9 +5,12 @@
  * HUD furniture: overview map and tribe panel (top), toolbar (bottom; right on touch), view
  * controls (#view-ctl: right edge, or bottom centre in touch landscape), joystick (touch).
  *
- * Theme: an illuminated "book of worlds" — parchment panels with dark ink, gold-leaf trims and
- * a dawn sky behind; chiselled small-capital titles and headings (Marcellus SC) over humanist UI text
- * (Source Sans 3: open, humanist, clear at small sizes on every screen). The canvas fills the screen; the HUD floats over it.
+ * Theme: an illuminated "book of worlds", modernised: frosted parchment panels with dark ink, a thin
+ * gold line and rounded corners over a dawn sky; the icon panels are see-through glass round solid,
+ * borderless keys (toolbar, view controls, menu and dialog buttons share --key). Chiselled
+ * small-capital titles and headings (Marcellus SC) only; everything else in humanist UI text (Source
+ * Sans 3: clear at small sizes on every screen), numbers with even-width digits. Slim rounded bars,
+ * messages as toasts, events as cards. The canvas fills the screen; the HUD floats over it.
  */
 :root {
     --sky: #0e2235;
@@ -30,13 +33,24 @@
     /* Body text: Source Sans 3, a humanist sans that reads well small, beside the Roman capitals. */
     --text: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
     --safe-b: env(safe-area-inset-bottom, 0px);
-    --radius: 6px;
-    /* Parchment: a warm gradient with a faint fibre of pixel speckle. */
-    --parchment:
-        radial-gradient(circle at 30% 20%, #fff4d0 0, transparent 60%),
-        repeating-linear-gradient(0deg, rgba(120, 80, 30, 0.05) 0 1px, transparent 1px 3px),
-        linear-gradient(160deg, var(--paper), var(--paper2));
-    --frame: 0 0 0 2px #7a5420, 0 0 0 4px var(--gold), 0 0 0 5px #5a3a14, 0 10px 30px #0008;
+    --radius: 14px;
+    /* Panels: frosted parchment (blurred where the tier allows, below), a thin gold line, a soft shadow. */
+    --parchment: color-mix(in srgb, #fbf1d6 80%, transparent);
+    /* The panels holding the icon keys: more see-through, so the world shows round the solid keys. */
+    --glass: color-mix(in srgb, #fbf1d6 38%, transparent);
+    --frame: 0 0 0 1px color-mix(in srgb, var(--gold) 70%, transparent), 0 8px 24px #0005;
+    /* Keys (toolbar, view controls, menu buttons): solid, borderless, rounded. */
+    --key: linear-gradient(#f8ecc8, #e0c890);
+    --key-on: linear-gradient(#ffe9a8, #f2c23a);
+    --key-shadow: inset 0 -2px 0 #0001, 0 1px 3px #0003;
+    --key-glow: 0 0 0 2px #fff8, 0 4px 12px #e0a92a88;
+}
+/* Frosting: blur what's behind the panels, except on the weakest tiers, where a blur over the live
+   canvas costs every frame. */
+:root:not([data-tier="low"], [data-tier="very-low"])
+    :is(.h-panel, #toolbar, #view-ctl, #t-pause, .panel, #intro, #coach) {
+    backdrop-filter: blur(12px) saturate(1.3);
+    -webkit-backdrop-filter: blur(12px) saturate(1.3);
 }
 
 * {
@@ -108,7 +122,7 @@ kbd {
     width: clamp(72px, 12vmin, 112px);
     aspect-ratio: 1;
     image-rendering: pixelated;
-    border-radius: 3px;
+    border-radius: 12px;
     box-shadow: var(--frame);
     background: var(--sky2);
     cursor: crosshair;
@@ -121,9 +135,13 @@ kbd {
     box-shadow: var(--frame);
     min-width: min(260px, 50vw);
 }
+/* Type: the Roman capitals are for titles only; HUD labels are small sans capitals, numbers have
+   even-width digits so they don't jitter as they count. */
 #h-name {
-    font: 400 clamp(12px, 1.6vw, 16px) / 1.2 var(--head);
-    letter-spacing: 0.04em;
+    font: 600 13px/1.2 var(--text);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
     margin-bottom: 4px;
 }
 .h-balance,
@@ -133,26 +151,74 @@ kbd {
     gap: 6px;
     font-size: 12px;
 }
+/* Bars: slim and rounded, no frame. */
 .h-bar {
+    position: relative;
     flex: 1;
-    height: 10px;
-    border: 1px solid #5a3a14;
+    height: 7px;
+    border-radius: 4px;
     background: var(--dusk-tribe);
-    overflow: hidden;
-    image-rendering: pixelated;
+    box-shadow: inset 0 1px 2px #0005;
 }
 .h-bar > span {
     display: block;
     height: 100%;
     width: 50%;
+    border-radius: 4px 0 0 4px;
     background: var(--dawn-tribe);
     transition: width 0.3s;
 }
+/* The balance as a tug-of-war: a marker where the tribes meet (--split, ui/hud.ts), each tribe's
+   shield at its end. */
+.h-balance .h-bar::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: var(--split, 50%);
+    width: 4px;
+    height: 13px;
+    border-radius: 2px;
+    background: #fff;
+    box-shadow: 0 0 0 1px #2b1d0e88;
+    transform: translate(-50%, -50%);
+    transition: left 0.3s;
+}
+.h-balance::before,
+.h-balance::after {
+    content: "";
+    width: 12px;
+    height: 14px;
+    flex: none;
+    clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+    background: var(--dawn-tribe);
+    order: -1;
+}
+.h-balance::after {
+    background: var(--dusk-tribe);
+    order: 9;
+}
 .h-bar.mana {
-    background: #24344a;
+    background: #1e2c40;
 }
 .h-bar.mana > span {
-    background: repeating-linear-gradient(90deg, var(--mana) 0 6px, #a8e0ff 6px 8px);
+    background: linear-gradient(90deg, #4aa8ff, #9fe0ff);
+    box-shadow: 0 0 8px #6ec6ff88;
+}
+/* Ticks on the mana bar at each power's cost (ui/hud.ts). */
+.h-tick {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: #fffc;
+    box-shadow: 0 0 0 1px #0004;
+}
+.h-pop,
+#h-mana,
+#toolbar small {
+    font-variant-numeric: tabular-nums;
 }
 .h-pop {
     min-width: 3ch;
@@ -164,6 +230,12 @@ kbd {
 }
 .h-pop.b {
     color: var(--dusk-tribe);
+}
+.h-label,
+#h-era {
+    font: 600 11px var(--text);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
 }
 .h-label {
     color: var(--ink-soft);
@@ -178,7 +250,6 @@ kbd {
     margin-bottom: 2px;
 }
 #h-era {
-    font-weight: 600;
     color: #7a4a10;
 }
 /* Alignment: a wrathful red → benevolent gold track with a marker. */
@@ -186,7 +257,8 @@ kbd {
     position: relative;
     flex: 0 0 64px;
     height: 6px;
-    border: 1px solid #5a3a14;
+    border-radius: 3px;
+    box-shadow: inset 0 1px 2px #0005;
     background: linear-gradient(90deg, #b8281e, #8a7a6a 50%, #f4c430);
 }
 #h-align-mark {
@@ -194,8 +266,9 @@ kbd {
     top: -3px;
     left: 50%;
     width: 4px;
-    height: 10px;
+    height: 12px;
     margin-left: -2px;
+    border-radius: 2px;
     background: #2b1d0e;
     transition: left 0.4s;
 }
@@ -232,8 +305,8 @@ kbd {
     left: 50%;
     transform: translateX(-50%);
     bottom: calc(var(--toolbar-h, 70px) + 16px + var(--safe-b));
-    padding: 3px 10px;
-    border-radius: var(--radius);
+    padding: 3px 12px;
+    border-radius: 999px;
     background: color-mix(in srgb, var(--sky) 70%, transparent);
     font-size: 13px;
     white-space: nowrap;
@@ -242,22 +315,31 @@ kbd {
 #h-info:empty {
     display: none;
 }
+/* Messages: a toast that slides in. */
 #h-msg {
     position: absolute;
     top: 24%;
-    left: 0;
-    right: 0;
+    left: 50%;
+    width: max-content;
+    max-width: 90vw;
+    translate: -50% 8px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sky) 78%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 6px 18px #0006;
     text-align: center;
-    font: 400 clamp(14px, 2.4vw, 22px) var(--head);
+    font: 600 15px var(--text);
     color: var(--gold-hi);
-    text-shadow:
-        0 2px 0 #000,
-        0 0 14px #000;
     opacity: 0;
-    transition: opacity 0.3s;
+    transition:
+        opacity 0.3s,
+        translate 0.3s;
 }
 #h-msg.show {
     opacity: 1;
+    translate: -50% 0;
 }
 /* The event log: recent alerts under the HUD's top row, each a button that looks there. */
 #h-log {
@@ -273,26 +355,39 @@ kbd {
     gap: 3px;
     max-width: min(260px, 44vw);
 }
+/* Each event a card with a red edge. */
 #h-log button {
     max-width: 100%;
-    padding: 2px 8px;
-    border: 1px solid #8a643080;
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--sky) 70%, transparent);
+    padding: 5px 10px 5px 8px;
+    border: none;
+    border-left: 3px solid var(--dusk-tribe);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--sky) 72%, transparent);
+    box-shadow: 0 3px 10px #0005;
     color: #ffeccc;
-    font: 12px var(--text);
+    font: 600 12px var(--text);
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    text-shadow: 0 1px 0 #000;
+}
+/* The newest card slides in (drawLog rebuilds the list, so only the first animates). */
+#h-log li:first-child button {
+    animation: card-in 0.25s ease-out;
 }
 #h-log button:hover,
 #h-log button:focus-visible {
-    border-color: var(--gold);
+    border-left-color: var(--gold);
+}
+@keyframes card-in {
+    from {
+        opacity: 0;
+        translate: -8px 0;
+    }
 }
 
 /* ---- Toolbar -------------------------------------------------------------------------------- */
+/* A floating dock on see-through glass; the keys stay solid. */
 #toolbar {
     position: absolute;
     left: 50%;
@@ -300,9 +395,9 @@ kbd {
     transform: translateX(-50%);
     display: flex;
     gap: 10px;
-    padding: 6px;
-    background: var(--parchment);
-    border-radius: var(--radius);
+    padding: 8px 10px;
+    background: var(--glass);
+    border-radius: 22px;
     box-shadow: var(--frame);
 }
 #tb-powers,
@@ -312,7 +407,7 @@ kbd {
 }
 #tb-behave {
     padding-left: 10px;
-    border-left: 2px solid #7a5420;
+    border-left: 1px solid #8a643055;
 }
 #toolbar button {
     position: relative;
@@ -323,17 +418,43 @@ kbd {
     align-content: center;
     gap: 1px;
     padding: 2px;
-    border: 2px solid #8a6430;
-    border-radius: 4px;
-    background: linear-gradient(#f8ecc8, #e0c890);
+    border: none;
+    border-radius: 12px;
+    background: var(--key);
+    box-shadow: var(--key-shadow);
     color: var(--ink);
     font-size: 11px;
     line-height: 1;
+    transition:
+        transform 0.1s,
+        box-shadow 0.15s;
+}
+#toolbar button:active,
+#view-ctl button:active {
+    transform: scale(0.94);
 }
 #toolbar button small {
     font-size: 11px;
     color: var(--ink-soft);
 }
+/* A power's cost: a mana badge on the key's corner. */
+#tb-powers button small {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 16px;
+    padding: 2px 4px;
+    border-radius: 9px;
+    background: #2462a8;
+    color: #fff;
+    font: 600 9px/1 var(--text);
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 1px 3px #0006;
+}
+#tb-powers button small:empty {
+    display: none;
+}
+/* Key hints show while the pointer is over the dock. */
 #toolbar button kbd {
     position: absolute;
     top: 1px;
@@ -341,16 +462,48 @@ kbd {
     border: none;
     padding: 0;
     font-size: 9px;
+    opacity: 0;
+    transition: opacity 0.15s;
 }
-#toolbar button.on {
-    background: linear-gradient(#ffe08a, #e0a92a);
-    border-color: #5a3a14;
-    box-shadow:
-        inset 0 0 0 2px #fff6,
-        0 0 10px var(--gold-hi);
+#toolbar:hover kbd {
+    opacity: 0.8;
 }
-#toolbar button.poor {
-    opacity: 0.45;
+#toolbar button.on,
+#view-ctl button.on {
+    background: var(--key-on);
+    box-shadow: var(--key-glow);
+}
+/* Not yet affordable: the icon greys out (its cost badge stays readable) (the voxel icons are in colour: grey reads as
+   "not yet", where fading alone only washes them out), and a ring round the key fills towards the
+   cost (--p, ui/hud.ts). */
+#toolbar button.poor .vicon {
+    filter: grayscale(1);
+    opacity: 0.5;
+}
+#tb-powers button.poor::before {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    padding: 3px;
+    border-radius: 15px;
+    background: conic-gradient(#2a8cf0 calc(var(--p, 0) * 1turn), #24344a2a 0);
+    -webkit-mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+}
+/* Voxel icons (ui/icons.ts): sized here, sharp at any pixel ratio. A toolbar button's content box
+   holds the icon and its cost line. */
+.vicon {
+    width: 30px;
+    height: 30px;
+    flex: none;
+}
+#view-ctl .vicon {
+    width: 28px;
+    height: 28px;
 }
 #tb-behave button {
     width: 58px;
@@ -366,8 +519,8 @@ kbd {
     transform: translateY(-50%);
     display: grid;
     gap: 4px;
-    padding: 4px;
-    background: var(--parchment);
+    padding: 6px;
+    background: var(--glass);
     border-radius: var(--radius);
     box-shadow: var(--frame);
 }
@@ -377,18 +530,16 @@ kbd {
     display: grid;
     place-items: center;
     padding: 0;
-    border: 2px solid #8a6430;
-    border-radius: 4px;
-    background: linear-gradient(#f8ecc8, #e0c890);
+    border: none;
+    border-radius: 12px;
+    background: var(--key);
+    box-shadow: var(--key-shadow);
     color: var(--ink);
     touch-action: none;
+    transition: transform 0.1s;
 }
-#view-ctl button:hover,
-#view-ctl button.on {
-    background: linear-gradient(#ffe08a, #e0a92a);
-}
-#view-ctl [data-view="reset"] {
-    border-color: #5a3a14;
+#view-ctl button:hover {
+    background: var(--key-on);
 }
 
 /* ---- Touch ---------------------------------------------------------------------------------- */
@@ -427,12 +578,16 @@ kbd {
     #tb-behave {
         padding: 6px 0 0;
         border-left: none;
-        border-top: 2px solid #7a5420;
+        border-top: 1px solid #8a643055;
         justify-content: space-between;
     }
     #toolbar button {
         width: 44px;
         height: 44px;
+    }
+    #toolbar .vicon {
+        width: 26px;
+        height: 26px;
     }
     #tb-behave button {
         width: 58px;
@@ -482,7 +637,7 @@ kbd {
     }
     #tb-behave {
         border-top: none;
-        border-left: 2px solid #7a5420;
+        border-left: 1px solid #8a643055;
         padding: 0 0 0 6px;
     }
     #t-pause {
@@ -630,14 +785,13 @@ body.playing #boot {
 }
 .ls-rule {
     width: min(360px, 64vw);
-    height: 10px;
-    margin: 12px auto 10px;
-    background:
-        linear-gradient(var(--gold), var(--gold)) center / 100% 2px no-repeat,
-        repeating-linear-gradient(90deg, var(--gold) 0 6px, transparent 6px 14px) center / 60% 6px no-repeat;
+    height: 1px;
+    margin: 14px auto 12px;
+    background: linear-gradient(90deg, transparent, var(--gold) 20% 80%, transparent);
 }
 .ls-sub {
-    font: 400 15px var(--head);
+    font: 600 15px var(--text);
+    letter-spacing: 0.02em;
     color: #ffeccc;
     margin: 6px 0 12px;
     text-shadow: 0 1px 0 #000;
@@ -651,21 +805,28 @@ body.playing #boot {
     align-items: center;
     justify-content: center;
     margin: 22px auto 10px;
-    font-size: 13px;
+    font: 600 11px var(--text);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     color: var(--mana);
 }
+/* The same slim bar as the HUD's mana. */
 .ls-gauge {
     width: min(260px, 60vw);
-    height: 14px;
-    padding: 2px;
-    border: 2px solid var(--gold);
-    background: #0e2235aa;
+    height: 7px;
+    border-radius: 4px;
+    background: #1e2c40;
+    box-shadow:
+        inset 0 1px 2px #0008,
+        0 0 0 1px color-mix(in srgb, var(--gold) 50%, transparent);
 }
 .ls-gauge span {
     display: block;
     width: 0;
     height: 100%;
-    background: repeating-linear-gradient(90deg, var(--mana) 0 8px, #a8e0ff 8px 10px);
+    border-radius: 4px;
+    background: linear-gradient(90deg, #4aa8ff, #9fe0ff);
+    box-shadow: 0 0 8px #6ec6ff88;
     transition: width 0.25s ease;
 }
 .ls-tip,
@@ -702,20 +863,22 @@ body.playing #boot {
 .world-grid button {
     min-height: 44px;
     padding: 9px 18px;
-    border: 2px solid #8a6430;
-    border-radius: var(--radius);
-    background: var(--parchment);
+    border: none;
+    border-radius: 12px;
+    background: var(--key);
     color: var(--ink);
-    font: 400 15px/1.3 var(--head);
+    font: 600 15px/1.3 var(--text);
     display: flex;
     justify-content: space-between;
     gap: 16px;
     align-items: center;
     text-align: left;
-    box-shadow: 0 3px 0 #5a3a14;
+    box-shadow:
+        var(--key-shadow),
+        0 4px 14px #0003;
     transition:
         transform 0.1s,
-        box-shadow 0.1s;
+        box-shadow 0.15s;
 }
 .menu-btn {
     /* One size for every item, so a long hint never stretches its button out of line. */
@@ -739,10 +902,14 @@ body.playing #boot {
 .panel nav button:focus-visible,
 .world-grid button:hover,
 .world-grid button:focus-visible {
-    background: linear-gradient(#ffe8a0, #e8c060);
-    border-color: #5a3a14;
+    background: var(--key-on);
     transform: translateY(-1px);
-    box-shadow: 0 4px 0 #5a3a14;
+    box-shadow: var(--key-glow);
+}
+.menu-btn:active:not([disabled]),
+.panel nav button:active,
+.world-grid button:active {
+    transform: scale(0.97);
 }
 .menu-btn[disabled] {
     opacity: 0.5;
@@ -955,7 +1122,7 @@ body.playing #boot {
     margin-top: 12px;
 }
 .panel nav button.primary {
-    background: linear-gradient(#ffe8a0, #e8c060);
+    background: var(--key-on);
 }
 #pause[data-kind="over"] .controls,
 #pause[data-kind="pause"] .p-chart,
@@ -968,8 +1135,8 @@ body.playing #boot {
     width: 100%;
     height: 56px;
     margin: 8px 0 0;
-    border-bottom: 2px solid #8a6430;
-    border-left: 2px solid #8a6430;
+    border-bottom: 1px solid #8a643088;
+    border-left: 1px solid #8a643088;
 }
 @media (max-height: 560px) {
     .p-chart {
@@ -1028,8 +1195,9 @@ dl.bindings dd {
 .powers svg {
     flex: none;
     padding: 3px;
-    border: 2px solid #8a6430;
-    background: #f8ecc8;
+    border-radius: 8px;
+    background: var(--key);
+    box-shadow: var(--key-shadow);
     width: 30px;
     height: 30px;
 }
@@ -1059,17 +1227,18 @@ dl.bindings dd {
 .cr-card canvas {
     width: 128px;
     height: 128px;
-    border-radius: 4px;
+    border-radius: 12px;
     background: radial-gradient(circle at 50% 60%, #fff8e0, #c8a868 80%);
-    box-shadow: inset 0 0 0 2px #8a6430;
+    box-shadow: inset 0 1px 3px #0004;
     image-rendering: pixelated;
 }
 .cr-nav {
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    border: 2px solid #8a6430;
-    background: #f8ecc8;
+    border: none;
+    background: var(--key);
+    box-shadow: var(--key-shadow);
     color: var(--ink);
     font-size: 12px;
 }
@@ -1139,7 +1308,7 @@ dl.bindings dd {
     grid-template-columns: auto 1fr;
     gap: 0 8px;
     padding: 8px 10px;
-    border-left-width: 8px;
+    border-left: 6px solid #8a6430;
 }
 .world-grid button[data-biome="meadow"] {
     border-left-color: #4f9a36;
@@ -1205,8 +1374,8 @@ body:has(#intro.show) #h-msg {
     transform: translate(-50%, 0);
 }
 #intro-num {
-    font: 400 12px var(--head);
-    letter-spacing: 0.2em;
+    font: 600 12px var(--text);
+    letter-spacing: 0.16em;
     text-transform: uppercase;
     color: var(--ink-soft);
     margin: 0;
@@ -1266,8 +1435,8 @@ body.paused #coach-mark {
 }
 #coach-step {
     margin: 0;
-    font: 400 11px var(--head);
-    letter-spacing: 0.16em;
+    font: 600 11px var(--text);
+    letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--ink-soft);
 }
@@ -1295,14 +1464,16 @@ body.paused #coach-mark {
 }
 #coach nav button {
     padding: 5px 12px;
-    border: 2px solid #8a6430;
-    border-radius: 4px;
-    background: linear-gradient(#f8ecc8, #e0c890);
+    border: none;
+    border-radius: 10px;
+    background: var(--key);
+    box-shadow: var(--key-shadow);
     color: var(--ink);
     font: 600 13px var(--text);
 }
 #coach nav button.quiet {
     background: none;
+    box-shadow: none;
     border-color: transparent;
     color: var(--ink-soft);
     text-decoration: underline;
@@ -1410,7 +1581,8 @@ body.paused #coach-mark {
     #coach {
         top: auto;
         left: calc(var(--stick) + 28px + env(safe-area-inset-left));
-        bottom: calc(58px + var(--safe-b));
+        /* Clear of the view controls' row: 40px keys, 6px padding, 8px off the edge. */
+        bottom: calc(66px + var(--safe-b));
         /* Narrow enough to leave the middle of the screen (the camera's focus) clear. */
         width: min(260px, calc(50vw - var(--stick) - 48px));
         max-height: calc(100dvh - 58px - 96px);
@@ -1434,14 +1606,12 @@ body.paused #coach-mark {
     left: 0;
     bottom: 40px;
     transform: translateX(-50%);
-    padding: 2px 8px;
-    border-radius: var(--radius);
+    padding: 3px 10px;
+    border-radius: 999px;
     background: var(--parchment);
-    box-shadow:
-        0 0 0 2px #7a5420,
-        0 3px 8px #0008;
+    box-shadow: var(--frame);
     color: var(--ink);
-    font: 400 13px var(--head);
+    font: 600 13px var(--text);
     white-space: nowrap;
 }
 #coach-mark[data-label=""]::after {

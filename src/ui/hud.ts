@@ -7,13 +7,15 @@
  *   turns toolbar presses into commands.
  *
  * Operations
- *   - buildToolbar(onPower, onBehaviour): the twelve power buttons (pixel-art icons from ICONS,
+ *   - buildToolbar(onPower, onBehaviour): the twelve power buttons (voxel icons, ui/icons.ts,
  *     cost, key), the three behaviour buttons, and the view buttons' icons (#view-ctl:
  *     turn, tilt, zoom, overlay, speed, follow, reset; player/input.ts wires them).
+ *     Also the mana bar's ticks at each power's cost.
  *   - drawHud(game, selected, info): writes each field only when its text changed (identical DOM
  *     writes still cost a style recalculation every frame on phones): the world, the balance of
  *     the tribes, mana, the era, the alignment marker, both wonders' progress. Unaffordable
- *     powers dim; costs show the wrathful discount.
+ *     powers grey out with a ring filling towards their cost (--p); costs show the wrathful
+ *     discount; the balance bar's tug-of-war marker follows the split (--split).
  *   - overlayColors(game, mode) / OVERLAYS / OVERLAY_REACH: the planning overlay's tile colours.
  *   - cellInfo(game, cell): the hover line (a settlement, Wonder, walker or the land; "Fog" when unexplored).
  *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
@@ -22,7 +24,6 @@
  *     (#h-log, LOG_N lines on screen) that moves the camera there when chosen (onMapPick).
  *   - message(text, ms): a fading status line.
  *   - drawChart(svg, history): the end screen's chart of both tribes' population (Game.history).
- *   - pixelIcon(rows, colour): an 8 × 8 pixel-art SVG from a string grid ('#' = filled, '+' = accent).
  *
  * See also: main.ts, index.html (#hud), styles.css.
  */
@@ -48,6 +49,7 @@ import {
     type Power,
 } from "../core/rules";
 import { BIOME_PALETTES, cssHex, TRIBES, topColor } from "../core/palette";
+import { icon } from "./icons";
 import {
     DECO_FLORA,
     DECO_FOOD,
@@ -69,51 +71,14 @@ import { isTouch } from "../player/device";
 const $ = (id: string) => document.getElementById(id)!;
 const last = new Map<string, string>();
 let msgTimer = 0;
+/** Steps of the progress ring round an unaffordable power (styles.css --p). */
+const RING_STEPS = 24;
 
 function put(id: string, text: string) {
     if (last.get(id) === text) return;
     last.set(id, text);
     $(id).textContent = text;
 }
-
-export function pixelIcon(rows: string[], color = "currentColor", accent = "var(--gold)") {
-    let rects = "";
-    rows.forEach((r, y) =>
-        [...r].forEach((ch, x) => {
-            if (ch === "#") rects += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
-            if (ch === "+") rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${accent}"/>`;
-        })
-    );
-    return `<svg viewBox="0 0 8 8" width="22" height="22" fill="${color}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
-}
-
-export const ICONS: Record<string, string[]> = {
-    flatten: ["........", ".++++++.", "........", "##.##.##", "########", "########", "########", "########"],
-    banner: ["#+++++..", "#++++++.", "#+#####.", "#++++++.", "#+++++..", "#.......", "#.......", "##......"],
-    blessing: ["...+....", ".+.+.+..", "..+++...", "+++#+++.", "..+++...", ".+.+.+..", "...+....", "..###..."],
-    wonder: ["...++...", "..####..", "..####..", ".######.", ".######.", "########", "########", "########"],
-    speed: ["........", "#...#...", "##..##..", "###.###.", "###.###.", "##..##..", "#...#...", "........"],
-    overlay: ["#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+", "#.#.#.#.", ".+.+.+.+"],
-    raise: ["...++...", "..++++..", ".++++++.", "...++...", "........", "########", "########", "########"],
-    lower: ["########", "########", "########", "........", "...++...", ".++++++.", "..++++..", "...++..."],
-    totem: ["..+++...", ".+++++..", "..+++...", "...#....", ".#####..", "...#....", "...#....", "..###..."],
-    quake: ["...#....", "...##...", "....#...", "...##...", "..##....", "...#+...", "....++..", "#######."],
-    swamp: [".+...+..", "+.+.+.+.", ".+...+..", "...#....", ".#.#.#..", ".#.#.#..", "########", "#.#.#.#."],
-    volcano: ["..+.+...", "...+....", "..+++...", "..###...", ".#####..", ".##+##..", "###+###.", "#######."],
-    flood: ["........", "+.+.+.+.", ".+.+.+.+", "........", "#.#.#.#.", ".#.#.#.#", "........", "########"],
-    hero: [".....++.", "....+++.", "...+++..", "..+++...", "#+++....", ".##.....", "#.##....", "....#..."],
-    left: ["..##....", ".##.....", "########", ".##....#", "..##...#", "......#.", "....##..", "........"],
-    right: ["....##..", ".....##.", "########", "#....##.", "#...##..", ".#......", "..##....", "........"],
-    up: ["...##...", "..####..", ".##++##.", "##.++.##", "...++...", "...++...", "...++...", "........"],
-    down: ["...++...", "...++...", "...++...", "##.++.##", ".##++##.", "..####..", "...##...", "........"],
-    in: ["..###...", ".#...#..", "#..+..#.", "#.+++.#.", "#..+..#.", ".#...#..", "..###.#.", "......##"],
-    out: ["..###...", ".#...#..", "#.....#.", "#.+++.#.", "#.....#.", ".#...#..", "..###.#.", "......##"],
-    follow: ["..##....", "..##....", ".####.+.", "#.##.+++", "..##..+.", ".#..#...", ".#..#...", "#...#..."],
-    reset: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.++.#.", ".#.++.#.", ".######."],
-    settle: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.##.#.", ".#.##.#.", ".######."],
-    gather: ["#......#", ".#....#.", "..#++#..", "...++...", "...++...", "..#++#..", ".#....#.", "#......#"],
-    fight: ["#......#", ".#....#.", "..#..#..", "...##...", "...##...", "..#..#..", "+#....#+", "+......+"],
-};
 
 export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: string }[] = [
     { id: "settle", name: "Settle", key: "F", blurb: "Spread out and build on flat land." },
@@ -123,7 +88,7 @@ export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: stri
 
 export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Behaviour) => void) {
     for (const b of document.querySelectorAll<HTMLElement>("#view-ctl [data-view]"))
-        b.innerHTML = pixelIcon(ICONS[b.dataset.view!]);
+        b.innerHTML = icon(b.dataset.view!);
     const host = $("tb-powers");
     host.replaceChildren(
         ...POWERS.map((p, i) => {
@@ -132,11 +97,19 @@ export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Beha
             b.dataset.power = p.id;
             b.title = `${p.name} (${p.key})${p.cost ? ` · ${p.cost} mana${p.id === "flatten" ? " a step" : ""}` : ""}`;
             b.setAttribute("aria-label", b.title);
-            b.innerHTML = `${pixelIcon(ICONS[p.id])}<small>${p.cost || ""}</small><kbd>${p.key}</kbd>`;
+            b.innerHTML = `${icon(p.id)}<small>${p.cost || ""}</small><kbd>${p.key}</kbd>`;
             b.addEventListener("click", () => onPower(i));
             return b;
         })
     );
+    // Ticks on the mana bar at each power's (undiscounted) cost.
+    const ticks = [...new Set(POWERS.map((p) => p.cost).filter((c) => c > 1))].map((c) => {
+        const t = document.createElement("i");
+        t.className = "h-tick";
+        t.style.left = `${(100 * c) / MAX_MANA}%`;
+        return t;
+    });
+    $("h-mana-bar").after(...ticks);
     $("tb-behave").replaceChildren(
         ...BEHAVIOURS.map((m) => {
             const b = document.createElement("button");
@@ -144,7 +117,7 @@ export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Beha
             b.dataset.behave = m.id;
             b.title = `${m.name} (${m.key}): ${m.blurb}`;
             b.setAttribute("aria-label", b.title);
-            b.innerHTML = `${pixelIcon(ICONS[m.id])}<small>${m.name}</small>`;
+            b.innerHTML = `${icon(m.id)}<small>${m.name}</small>`;
             b.addEventListener("click", () => onBehaviour(m.id));
             return b;
         })
@@ -159,6 +132,7 @@ export function drawHud(g: Game, selected: number, info: string) {
     if (last.get("share") !== share) {
         last.set("share", share);
         $("h-balance-a").style.width = share;
+        $("h-balance-a").parentElement!.style.setProperty("--split", share);
     }
     put("h-pop-a", String(Math.round(a.pop)));
     put("h-pop-b", String(Math.round(b.pop)));
@@ -183,12 +157,16 @@ export function drawHud(g: Game, selected: number, info: string) {
         [a.wonder ? `Your wonder ${pct(0)}` : "", b.wonder ? `Their wonder ${pct(1)}` : ""].filter(Boolean).join(" · ")
     );
     const costs = POWERS.map((p) => g.costOf(PLAYER, p.id));
-    const state = `${selected}/${a.behaviour}/${costs.map((c) => (a.mana >= c ? 1 : 0)).join("")}`;
+    // Progress towards each cost, in RING_STEPS steps (the ring round an unaffordable power), so the
+    // toolbar rewrites a few dozen times as mana fills, not every frame.
+    const ring = costs.map((c) => (a.mana >= c ? RING_STEPS : Math.floor((a.mana / c) * RING_STEPS)));
+    const state = `${selected}/${a.behaviour}/${ring.join(",")}`;
     if (last.get("tb") === state) return;
     last.set("tb", state);
     document.querySelectorAll<HTMLElement>("#tb-powers button").forEach((el, i) => {
         el.classList.toggle("on", i === selected);
         el.classList.toggle("poor", a.mana < costs[i]);
+        el.style.setProperty("--p", String(ring[i] / RING_STEPS));
         el.querySelector("small")!.textContent = costs[i] ? String(costs[i]) : "";
         el.setAttribute("aria-pressed", String(i === selected));
     });

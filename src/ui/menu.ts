@@ -46,7 +46,7 @@ import { FOOD_NAMES } from "../render/food";
 import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
 import { KINDS } from "../render/characters";
 import { NATURE_NAMES, WILDLIFE } from "../render/nature";
-import { ICONS, pixelIcon } from "./hud";
+import { icon } from "./icons";
 
 export interface MenuItem {
     label: string;
@@ -232,7 +232,7 @@ const RULES = `
 function powersPage() {
     return `<ul class="powers">${POWERS.map(
         (p, i) =>
-            `<li>${pixelIcon(ICONS[p.id])}<div><b>${esc(p.name)}</b> <span class="cost">${p.cost ? `${p.cost} mana` : "free"} · key ${i + 1}</span><p>${esc(p.blurb)}</p></div></li>`
+            `<li>${icon(p.id)}<div><b>${esc(p.name)}</b> <span class="cost">${p.cost ? `${p.cost} mana` : "free"} · key ${i + 1}</span><p>${esc(p.blurb)}</p></div></li>`
     ).join("")}</ul>
 <p class="cr-note">Raise, lower and the totem only work within five steps of your own people. The rest reach anywhere.</p>`;
 }
