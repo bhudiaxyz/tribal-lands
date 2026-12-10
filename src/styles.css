@@ -25,6 +25,10 @@
     --dawn-tribe: #2a66d8;
     --dusk-tribe: #c0302a;
     --mana: #6ec6ff;
+    /* The mana bar (HUD and the splash's loading gauge). */
+    --mana-track: #1e2c40;
+    --mana-fill: linear-gradient(90deg, #4aa8ff, #9fe0ff);
+    --mana-glow: 0 0 8px #6ec6ff88;
     --light: #fff6e0;
     /* Marcellus SC: chiselled Roman small capitals, one weight (rules using it stay at 400, so
        browsers never fake a bold). */
@@ -198,11 +202,11 @@ kbd {
     order: 9;
 }
 .h-bar.mana {
-    background: #1e2c40;
+    background: var(--mana-track);
 }
 .h-bar.mana > span {
-    background: linear-gradient(90deg, #4aa8ff, #9fe0ff);
-    box-shadow: 0 0 8px #6ec6ff88;
+    background: var(--mana-fill);
+    box-shadow: var(--mana-glow);
 }
 /* Ticks on the mana bar at each power's cost (ui/hud.ts). */
 .h-tick {
@@ -815,7 +819,7 @@ body.playing #boot {
     width: min(260px, 60vw);
     height: 7px;
     border-radius: 4px;
-    background: #1e2c40;
+    background: var(--mana-track);
     box-shadow:
         inset 0 1px 2px #0008,
         0 0 0 1px color-mix(in srgb, var(--gold) 50%, transparent);
@@ -825,8 +829,8 @@ body.playing #boot {
     width: 0;
     height: 100%;
     border-radius: 4px;
-    background: linear-gradient(90deg, #4aa8ff, #9fe0ff);
-    box-shadow: 0 0 8px #6ec6ff88;
+    background: var(--mana-fill);
+    box-shadow: var(--mana-glow);
     transition: width 0.25s ease;
 }
 .ls-tip,
@@ -1661,8 +1665,9 @@ body.paused #coach-mark {
 }
 .name-form label {
     display: block;
-    font: 400 13px var(--display);
-    letter-spacing: 0.1em;
+    font: 600 12px var(--text);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: var(--ink-soft);
     margin-bottom: 6px;
 }
@@ -1671,8 +1676,11 @@ body.paused #coach-mark {
     width: 100%;
     margin-bottom: 16px;
     padding: 10px;
-    border-radius: var(--radius);
-    border: 1px solid #7a5420;
+    border-radius: 12px;
+    border: none;
+    box-shadow:
+        inset 0 1px 3px #0004,
+        0 0 0 1px #8a643055;
     background: var(--light);
     color: var(--ink);
     font: 16px var(--text);

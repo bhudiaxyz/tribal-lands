@@ -456,15 +456,26 @@ small, few and dim, so they accent the land rather than cover it.
 - **Eras** (`forEra` in `render/materials.ts`, matching those exact values): the same models in each age's materials. Stone: flint
   and rough stone. Bronze: bronze metal, dressed sandstone, terracotta tiles. Iron: steel,
   blue-grey granite, slate.
-- **UI theme:** a "book of worlds". Parchment panels with dark ink and gold-leaf frames over a dawn
-  sky, Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings, Source
-  Sans 3 for text (`--text`: a humanist sans, open and clear at small sizes on every screen; no
-  text below 11 px). The splash title is made bold with a thin outline in the letters' own colour
+- **UI theme:** a modernised "book of worlds". Frosted parchment panels (`--parchment`, blurred
+  behind except on the `low` / `very-low` tiers, where a blur over the live canvas costs every
+  frame) with dark ink, a thin gold line and rounded corners (`--frame`, `--radius`) over a dawn
+  sky. The panels holding icons (toolbar, view controls) are see-through glass (`--glass`) round
+  solid, borderless keys; every button (toolbar, view, main menu, dialogs, world cards, coach)
+  shares the key look (`--key`, `--key-on`, `--key-shadow`, `--key-glow`), so the game has one
+  palette. Marcellus SC (chiselled Roman small capitals, one weight) for titles and headings only;
+  Source Sans 3 for everything else (`--text`: a humanist sans, open and clear at small sizes on
+  every screen; no text below 11 px; only weights 400 and 600 load), HUD labels in small sans
+  capitals and numbers with even-width digits (`tabular-nums`). Bars are slim and rounded: the
+  balance is a tug-of-war between the tribes' shields (`--split`), the mana bar (`--mana-track`,
+  `--mana-fill`, shared with the splash's loading gauge) has a tick at each power's cost.
+  Messages are toasts; the event log is cards with a red edge. The splash title is made bold with a thin outline in the letters' own colour
   (`-webkit-text-stroke`), never `font-weight: bold`, which browsers fake differently. Every icon (toolbar, view
   buttons, How to play) is a 16 × 16 macro-voxel design meshed as 2 × 2 micro voxels with jitter,
   corner shading and an ink outline (`ui/icons.ts`, `icon(id)`, cached SVG sized by CSS `.vicon`), in
   the game's colours: miracles in gold and their element, camera controls in slate over a floating
-  island. Unaffordable powers turn grey.
+  island. An unaffordable power's icon turns grey and a ring round its key fills towards the
+  cost (`--p`, in `RING_STEPS` steps so the toolbar isn't rewritten every frame); costs are mana
+  badges on the keys' corners, and key hints show only while the pointer is over the toolbar.
 - **Splash emblem:** an isometric voxel island built by `drawEmblem()` in `ui/emblem.ts`, first thing
   at load, before the boot steps. Each cube face is `TILES` × `TILES` micro tiles, each its own
   shade (`voxelHash`), as in the game. CSS drops
