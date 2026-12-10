@@ -11,8 +11,8 @@
  *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
  *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
  *   - showMenu() / startRun(n, { daily, ease, tutorial }): Continue (furthest world), New game,
- *     Tutorial (world 1 with a calm rival and the step-by-step coach, ui/tutorial.ts), Advanced
- *     tutorial (ADVANCED_N, calm, the coach's second course), Daily world
+ *     Tutorials (a sub-menu of the coach's courses, ui/tutorial.ts COURSES: Basic, Intermediate,
+ *     Advanced, each on its own world with a calm rival; Esc goes back), Daily world
  *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
  *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Options (ui/options.ts).
  *   - highScores() / hallOfFame() / offerScore(g) (ui/scores.ts): two top-ten tables of world scores: High scores
@@ -95,7 +95,7 @@ import {
 import { drawEmblem } from "./ui/emblem";
 import { fillPause, type PauseKind, type Run } from "./ui/pause";
 import { hallOfFame, highScores, offerScore } from "./ui/scores";
-import { ADVANCED_N, noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
+import { COURSES, type Course, noteTutorial, startTutorial, stopTutorial, tutorialFrame } from "./ui/tutorial";
 import {
     clock,
     closeSheet,
@@ -136,6 +136,8 @@ let lastRender = 0;
 let attract: Game;
 let game: Game | null = null;
 let paused = false;
+/** The main menu shows the Tutorials sub-menu (Esc / back returns to the main menu). */
+let inTutorials = false;
 let selected = 0;
 let last = performance.now();
 let hoverX = -1,
@@ -238,6 +240,7 @@ function attractGame() {
 
 function showMenu() {
     wake();
+    inTutorials = false;
     void keepAwake(false);
     game = null;
     paused = false;
@@ -253,15 +256,7 @@ function showMenu() {
             ? [{ label: "Continue", hint: `World ${save.reached + 1}`, action: () => startRun(save.reached) }]
             : []),
         { label: "New game", action: () => (save.seenHelp ? startRun(0) : howTo(() => startRun(0))) },
-        {
-            label: "Tutorial",
-            hint: save.won ? "Step by step" : "New? Start here",
-            action: () => startRun(0, { tutorial: true }),
-        },
-        {
-            label: "Advanced tutorial",
-            action: () => startRun(ADVANCED_N, { tutorial: true, advanced: true }),
-        },
+        { label: "Tutorials", hint: save.won ? "Step by step" : "New? Start here", action: showTutorials },
         {
             label: "Daily world",
             hint:
@@ -285,6 +280,19 @@ function showMenu() {
             action: () => (setMode(MODES[(MODES.indexOf(modeInfo()) + 1) % MODES.length].id), showMenu()),
         },
         { label: "Options", action: () => options(showMenu, tier) },
+    ]);
+}
+
+/** The Tutorials sub-menu, in the main menu's place; Esc or Back returns. */
+function showTutorials() {
+    inTutorials = true;
+    renderMainMenu([
+        ...(Object.keys(COURSES) as Course[]).map((c) => ({
+            label: COURSES[c].label,
+            hint: COURSES[c].hint,
+            action: () => startRun(COURSES[c].n, { tutorial: c }),
+        })),
+        { label: "Back", action: showMenu },
     ]);
 }
 
@@ -329,16 +337,16 @@ function bindings() {
  * Start world n. daily: the daily world (today's seed, a band 3-6 difficulty). ease: the adaptive
  * one-band ease, offered after two losses in a row (this attempt only).
  */
-function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?: boolean; advanced?: boolean } = {}) {
+function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?: Course } = {}) {
     wake();
     unlock();
     stopTutorial();
-    run = { daily: !!opts.daily, ease: !!opts.ease, tutorial: !!opts.tutorial, advanced: !!opts.advanced };
+    run = { daily: !!opts.daily, ease: !!opts.ease, tutorial: opts.tutorial };
     // The tutorial: the first world at its gentlest, with a calm rival (no god acting for it).
     const shift = run.tutorial ? MODES[0].shift : modeInfo().shift - (opts.ease ? 1 : 0);
     // Boons from total stars help on campaign worlds only: the daily world and the tutorial stay even.
     const boons = run.daily || run.tutorial ? undefined : boonsFor(totalStars());
-    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift, calm: run.tutorial, boons });
+    game = new Game(n, { seed: opts.daily ? DAILY_SEED : undefined, shift, calm: !!run.tutorial, boons });
     game.onEvent = onEvent;
     paused = false;
     selected = 0;
@@ -378,7 +386,7 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
                     refreshOverlay();
                 },
             },
-            run.advanced
+            run.tutorial
         );
     enterFullscreen();
     // Touch play is intermittent: keep the phone from dimming and locking mid-world.
@@ -792,6 +800,7 @@ function wireEvents() {
         if (e.repeat || (e.target instanceof HTMLInputElement && e.code !== "Escape")) return;
         if (e.code === "Escape") {
             if (menuBack()) return;
+            if (inTutorials && !game) return showMenu();
             if (game && game.phase === "play") togglePause();
             return;
         }
@@ -821,7 +830,10 @@ function wireEvents() {
         if (!inMenu()) return;
         if (b in PAD_DIRS) menuNav(...PAD_DIRS[b]);
         else if (b === "select") menuSelect();
-        else if (b === "back" && !menuBack() && game && paused) resume();
+        else if (b === "back" && !menuBack()) {
+            if (inTutorials && !game) showMenu();
+            else if (game && paused) resume();
+        }
     });
     $("#t-pause").addEventListener("click", togglePause);
     addEventListener("blur", clearInput);

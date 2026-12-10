@@ -20,24 +20,25 @@ import type { Game } from "../core/game";
 import { difficulty, STAR_LOSSES } from "../core/difficulty";
 import { ERAS, PLAYER } from "../core/rules";
 import { drawChart } from "./hud";
+import type { Course } from "./tutorial";
 import { clock, renderButtons, type Action } from "./menu";
 
 /** The run being played: daily world or campaign, eased or not; the day's best and losses after it ends. */
 export interface Run {
     daily: boolean;
     ease: boolean;
-    tutorial?: boolean;
-    advanced?: boolean;
+    /** The tutorial course, on a tutorial run. */
+    tutorial?: Course;
     record?: boolean;
     losses?: number;
 }
 export type PauseKind = "pause" | "won" | "lost";
 export interface PauseHooks {
-    start(n: number, opts?: { daily?: boolean; ease?: boolean; tutorial?: boolean; advanced?: boolean }): void;
+    start(n: number, opts?: { daily?: boolean; ease?: boolean; tutorial?: Course }): void;
     resume(): void;
     options(): void;
     menu(): void;
-    /** The furthest world reached (the advanced tutorial's "Play on"). */
+    /** The furthest world reached (the later tutorials' "Play on"). */
     reached: number;
     /** Today's best time on the daily world. */
     dailyBest: number;
@@ -91,7 +92,7 @@ function scoreLine(kind: PauseKind, g: Game, run: Run, dailyBest: number) {
 }
 
 function choices(kind: PauseKind, g: Game, run: Run, h: PauseHooks): Action[] {
-    const again = () => h.start(g.n, { daily: run.daily, tutorial: run.tutorial, advanced: run.advanced });
+    const again = () => h.start(g.n, { daily: run.daily, tutorial: run.tutorial });
     if (kind === "pause")
         return [
             { label: "Resume", kbd: "Esc", primary: true, action: h.resume },
@@ -109,7 +110,7 @@ function choices(kind: PauseKind, g: Game, run: Run, h: PauseHooks): Action[] {
     }
     if (run.tutorial)
         return [
-            run.advanced
+            run.tutorial !== "basic"
                 ? { label: "Play on", kbd: "Enter", primary: true, action: () => h.start(h.reached) }
                 : { label: "Begin world 1", kbd: "Enter", primary: true, action: () => h.start(0) },
         ];

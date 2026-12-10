@@ -79,7 +79,7 @@ src/render/    reads game state, never writes it
 src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
 src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info), menu.ts (menus,
                sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
-               emblem.ts (the splash art), tutorial.ts (the basic and advanced tutorials),
+               emblem.ts (the splash art), tutorial.ts (the basic, intermediate and advanced tutorials),
                options.ts (the Options sheet)
 src/player/    input.ts (keyboard, mouse, touch, joystick, gamepad), device.ts (touch, reduced motion,
                phone browser, wake lock, full screen; after trench-run and thrust-force)
@@ -552,7 +552,8 @@ camera there. A new world clears it.
 **End screen:** won or lost, the pause dialog draws both tribes' population over the world
 (`drawChart` from `Game.history`, sampled every `HISTORY_S`), and names the peaks for screen readers.
 
-Main menu: Continue, New game, Tutorial, Advanced tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
+Main menu: Continue, New game, Tutorials (a sub-menu in the menu's place: Basic, Intermediate,
+Advanced, Back; Esc or the pad's back returns), Daily world, Book of Worlds, High scores, Hall of fame, How to play,
 Difficulty (the mode as its hint, its description as the tooltip), Options. Every item is the same size
 (`--menu-w` × `--menu-h`), so a hint never stretches one. After bedrock-dash: two centred
 columns everywhere. On phones held upright the whole menu shows: compact buttons (38 px, at most
@@ -588,12 +589,15 @@ change) also bring a warning message: "Karrok gathers the Dusk warriors…".
 **Game speed:** the » view button (T) cycles `SPEEDS` (1×, 2×, 3×) by scaling the frame's
 `dt`; par and times stay in game time.
 
-**Advanced tutorial** (`ADVANCED_N`, a calm stones world, the same coach with the `ADVANCED`
-steps): game speed, weather, holding a standing stone, fog, world goals and founding a Wonder,
-the rival's persona and the event log, the miracles of wrath (and the band each reaches the rival,
-`RIVAL_UNLOCKS`), ages, the score and boons. Winning it offers "Play on" (the furthest world).
+**Intermediate and advanced tutorials** (`COURSES` in `ui/tutorial.ts`: each course's world and
+steps, the same coach and calm rival). Intermediate (world 2) is mostly doing: found a Wonder
+and Gather to build it, cast a miracle of wrath on the Dusk tribe, make a Champion; then ages and
+the weather. Advanced (world 4, the first with standing stones) is mostly explaining: game
+speed, holding a standing stone, fog, world goals, the rival's persona, its bigger miracles by
+band (`RIVAL_UNLOCKS`) and the event log, the score and boons. Winning either offers "Play on"
+(the furthest world).
 
-**Tutorial** (`ui/tutorial.ts`): world 1 at its gentlest, with a calm rival
+**Basic tutorial** (`ui/tutorial.ts`): world 1 at its gentlest, with a calm rival
 (`new Game(n, { calm })`: no rival god, so the Dusk tribe only settles). A coach card walks through
 ten steps: your people; looking around; shaping land; flattening for bigger homes; the overlay;
 growing to four settlements; Blessing; Gather and the totem; Fight and the war banner; winning.
@@ -624,11 +628,11 @@ controls and of the screen centre. A tutorial win records no world, but marks he
   - the GPU tiers
 - `python scripts/smoke.py`, with `npm run preview` running: a browser smoke test on desktop,
   tablets in portrait and landscape, and phones in portrait and landscape. It checks the menu
-  (every item on screen and one width, the Daily world, Tutorial and the Difficulty cycle; the
-Tutorial button is matched exactly, beside Advanced tutorial; a scrolling menu's items must each
+  (every item on screen and one width, the Daily world, Tutorials and the Difficulty cycle; the
+Tutorials sub-menu lists the three courses and Esc leaves it; a scrolling menu's items must each
 be reachable, fully on screen once scrolled to), How to
   play, casting, panning, the view buttons (on screen, clear of the toolbar, tilt and reset
-  working), pause, and the whole tutorial with real clicks and taps (the card on screen and clear
+  working), pause, and the whole basic tutorial with real clicks and taps (the card on screen and clear
   of the HUD's controls and the centre, each step advancing, highlights and the marker).
 - `npm run typecheck`, `npm run build`, `npm run format`.
 

@@ -20,7 +20,6 @@ Screenshots of every step go to out_dir (default: shots/). Software GL is slow, 
 window.__game rather than sleeping fixed times. After mayhem-miner's smoke test.
 """
 
-import re
 import sys
 from pathlib import Path
 
@@ -53,7 +52,7 @@ def run(p, name, viewport, touch):
     assert len(widths) == 1, f"{name}: menu items differ in width {widths}"
 
     labels = page.locator(".ls-menu .menu-btn span").all_inner_texts()
-    assert "Daily world" in labels and "Difficulty" in labels and "Tutorial" in labels, f"{name}: menu items {labels}"
+    assert "Daily world" in labels and "Difficulty" in labels and "Tutorials" in labels, f"{name}: menu items {labels}"
     diff = lambda: page.locator(".ls-menu .menu-btn", has_text="Difficulty")
     before = diff().inner_text()
     diff().click()
@@ -127,7 +126,12 @@ def tutorial(page, name, viewport, touch):
     page.click("#t-pause")
     page.wait_for_selector("#pause.open", timeout=10_000)
     page.locator("#pause nav button", has_text="Main menu").click()
-    page.locator(".ls-menu .menu-btn", has_text=re.compile(r"^Tutorial")).click()
+    page.locator(".ls-menu .menu-btn", has_text="Tutorials").click()
+    labels = page.locator(".ls-menu .menu-btn span").all_inner_texts()
+    assert labels == ["Basic", "Intermediate", "Advanced", "Back"], f"{name}: tutorials menu {labels}"
+    page.keyboard.press("Escape")  # back to the main menu, and in again
+    page.locator(".ls-menu .menu-btn", has_text="Tutorials").click()
+    page.locator(".ls-menu .menu-btn", has_text="Basic").click()
     page.wait_for_function("window.__game && window.__game.phase === 'play'", timeout=30_000)
     page.wait_for_selector("#coach:not([hidden])", timeout=10_000)
     page.wait_for_timeout(1200)

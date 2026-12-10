@@ -10,7 +10,7 @@ same on the far side of the island. Wipe them out to claim the world and move on
 
 ## Play
 
-New to god games? Pick **Tutorial** on the main menu. It plays the first world with you, step by
+New to god games? Pick **Tutorials**, then **Basic**, on the main menu. It plays the first world with you, step by
 step: a gold arrow points at the button to press and a marker shows where on the island to use it,
 starting with where your people are.
 
@@ -39,7 +39,8 @@ the shore so walkers can cross), and every rival god has a character of its own.
 worlds, **fog** hides the land your people haven't explored. The » button speeds the game up. A power's reach lights up before you cast it, the map
 flashes where trouble starts (with a list of recent events under it: pick one to look there), coloured borders mark
 each tribe's land, and you're warned when the rival gathers its warriors. When a world ends, a chart shows how both
-tribes grew. Once you know the basics, the **Advanced tutorial** walks through all of this.
+tribes grew. Once you know the basics, the **Intermediate** tutorial has you found a Wonder and strike with the
+miracles of wrath, and the **Advanced** one walks through the rest.
 
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a
