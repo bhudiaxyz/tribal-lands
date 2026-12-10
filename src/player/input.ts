@@ -49,6 +49,8 @@ export interface Handlers {
     tilt(da: number): void;
     zoom(k: number): void;
     resetView(): void;
+    /** Follow the next of your walkers with the camera (champions first). */
+    follow(): void;
     power(i: number | "next" | "prev"): void;
     /** Cycle the planning overlay. */
     overlay(): void;
@@ -76,6 +78,7 @@ const KEY_HELP = [
     ["Right-drag · Q E", "Turn the view (right-drag up / down tilts)"],
     ["R V · PgUp PgDn", "Tilt the view"],
     ["0 · Home", "Reset the view"],
+    ["C", "Follow your walkers in turn (champions first)"],
     ["Wheel · Z X", "Zoom"],
     ["1 - 9 · J K L", "Pick a power"],
     ["Drag (Flatten)", "Sculpt: flatten the land along the drag"],
@@ -94,7 +97,7 @@ const TOUCH_HELP = [
     ["Drag · stick", "Look around the land"],
     ["Pinch · twist", "Zoom · turn the view"],
     ["Two-finger slide", "Tilt the view (up: from above)"],
-    ["View buttons", "Turn, tilt, zoom · ⌂ resets"],
+    ["View buttons", "Turn, tilt, zoom · follow a walker · ⌂ resets"],
     ["Toolbar", "Powers and behaviours"],
     ["❚❚", "Pause"],
 ];
@@ -150,6 +153,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
         if (pi >= 0) h.power(pi);
         if (e.code === "KeyO") h.overlay();
         if (e.code === "KeyT") h.speed();
+        if (e.code === "KeyC") h.follow();
         if (e.code === "Space") (e.preventDefault(), h.castCentre(e.shiftKey));
         if (e.code === "KeyF") h.behaviour("settle");
         if (e.code === "KeyG") h.behaviour("gather");
@@ -253,7 +257,7 @@ function setupViewButtons() {
     for (const b of document.querySelectorAll<HTMLButtonElement>("#view-ctl [data-view]")) {
         const v = b.dataset.view!;
         const release = () => (viewHeld.delete(v), b.classList.remove("on"));
-        const toggle = v === "reset" || v === "overlay" || v === "speed";
+        const toggle = v === "reset" || v === "overlay" || v === "speed" || v === "follow";
         b.addEventListener("pointerdown", (e) => {
             e.preventDefault();
             if (toggle) return;
@@ -268,6 +272,7 @@ function setupViewButtons() {
             if (v === "reset") return h.resetView();
             if (v === "overlay") return h.overlay();
             if (v === "speed") return h.speed();
+            if (v === "follow") return h.follow();
             if (e.detail !== 0) return; // pointer clicks were handled as holds
             if (v === "left" || v === "right") h.turn(v === "left" ? 0.4 : -0.4);
             else if (v === "up" || v === "down") h.tilt(v === "up" ? 0.15 : -0.15);

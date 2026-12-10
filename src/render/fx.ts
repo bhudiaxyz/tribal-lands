@@ -19,6 +19,8 @@
  *     stone chips for boulders, bubbles in new swamp, harvest chips where crops were cleared,
  *     spray along the new shore when the sea rises. So digging needs no event of its own.
  *   - ambient(game, dt): farming: food patches beside settlements give off pollen now and then.
+ *   - motes(dt, night, cx, cy): round the camera's centre (tier extras): fireflies over meadow
+ *     land after dusk, embers rising on ember worlds.
  *
  * Highlights
  *   - Counts are written for the reference budget; fx/effects.ts scales them to the tier's.
@@ -188,6 +190,14 @@ const HARVEST: Spray = {
     life: 0.8,
 };
 
+/** Night motes: a firefly drifts and blinks out; an ember rises from the lava's heat. */
+const FIREFLY: Spray = { n: 1, speed: 0.3, up: 0.3, gravity: 0, drag: 0.8, spread: 0.1, size: 0.45, life: 2.2 };
+const EMBERS: Spray = { n: 1, speed: 0.4, up: 1, gravity: -0.6, drag: 1, spread: 0.2, size: 0.45, life: 2 };
+/** Motes a second at full night (fireflies) or always (embers), within MOTE_R cells of the camera's centre. */
+const FIREFLY_RATE = 6,
+    EMBER_RATE = 4,
+    MOTE_R = 10;
+
 /** Crops' colours (render/food.ts): berries, carrots, herbs, mushrooms, turnips. */
 const CROPS = [0xc8283a, 0xf08a1a, 0x5aa83a, 0xd8c8a8, 0xb06ad0];
 /** Seconds between pollen puffs from food patches beside settlements. */
@@ -204,6 +214,9 @@ export class WorldFx {
     private pal!: BiomePalette;
     private v = new THREE.Vector3();
     private pollenT = 0;
+    private moteT = 0;
+    private flies = cols([0xd8ff70, 0xf0ff9a], 1.6);
+    private embers = cols([0xff7a2a, 0xffb040], 1.5);
     private foodCells: number[] = [];
     private pollen = cols([0xe8f080, 0xfff4b0], 1.2);
     private smoke = cols([0x8a847e, 0xa8a29a, 0x6a6460]);
@@ -368,6 +381,25 @@ export class WorldFx {
                     this.effects.burst(this.at(x + 0.5, y + 0.5, 0.25), this.pollen, POLLEN);
                     return;
                 }
+    }
+
+    /** Fireflies over meadow land after dusk, embers rising on ember worlds, round cell (cx, cy). */
+    motes(dt: number, night: number, cx: number, cy: number) {
+        const w = this.world;
+        if (!w || (w.biome !== "meadow" && w.biome !== "ember")) return;
+        const ember = w.biome === "ember";
+        this.moteT += dt * (ember ? EMBER_RATE : FIREFLY_RATE * clamp(night * 2 - 1, 0, 1));
+        for (; this.moteT >= 1; this.moteT--) {
+            const x = cx + (Math.random() - 0.5) * 2 * MOTE_R,
+                y = cy + (Math.random() - 0.5) * 2 * MOTE_R;
+            if (!inside(Math.floor(x), Math.floor(y)) || (!ember && w.h[idx(Math.floor(x), Math.floor(y))] <= w.sea))
+                continue;
+            this.effects.burst(
+                this.at(x, y, 0.3 + Math.random() * 0.8),
+                ember ? this.embers : this.flies,
+                ember ? EMBERS : FIREFLY
+            );
+        }
     }
 
     private indexFood() {

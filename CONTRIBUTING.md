@@ -52,7 +52,7 @@ src/core/      pure rules, no DOM or three.js
   difficulty.ts  the difficulty curve: bands of ten worlds
   colors.ts      every shared colour, named (pure, no imports)
   math.ts        shared numeric helpers (clamp, lerp) and the seeded rng (after trench-run)
-  palette.ts, noise.ts (value noise, fbm)
+  palette.ts (biome and tribe colours, cssHex), noise.ts (value noise, fbm)
 src/render/    reads game state, never writes it
   voxel.ts       shared: the macro / micro mesher (with surface relief), materials, Geo builder,
                  roof and wall shapes, the tier's voxel detail
@@ -63,9 +63,17 @@ src/render/    reads game state, never writes it
   food.ts        food patches per biome: fruit, herbs, fungi, root crops (kept apart from scenery)
   terrain.ts     the chunked island mesh
   fx.ts          particle presets: digging, rubble, dust, eruptions, quakes, spray, farming
-  view.ts        the scene: instancing, walkers, camera, picking, post-processing
-  surfaces.ts    the view's stand-alone parts: water, shore, sky, fog / ice / overlay / preview
-                 tiles, cursor, contact-shadow blob, the diorama pass
+  view.ts        the scene: world build, decor, wildlife, hand, picking, post-processing, Governor
+  camera.ts      the god's-eye camera: orbit, tilt, zoom, glide, follow, reset, shake
+  settlements.ts the view's buildings (instanced per model / tribe / era), torches, smoke,
+                 banners, Wonders, holy sites, totems, scaffolding, the idle warm-up
+  walkers.ts     the view's walker models: pop-in, poses, falls, contact shadows
+  tiles.ts       the view's tile layers: planning overlay, cast preview, impact rings, ice, fog
+  surfaces.ts    the view's stand-alone parts: water (shore, sun glints, rain rings), sky, fog /
+                 ice / overlay / preview tiles, cursor, contact-shadow blob, the diorama pass
+  territory.ts   the marks tribes leave: borders round each tribe's land, worn paths
+  daylight.ts    the day and night cycle: lights, sky, fog and cloud tints, lightning, lava
+                 light, seasons, torches' and windows' glow
   preview.ts     How to play turntables
   tier.ts        GPU tiers and the Governor
 src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
@@ -240,7 +248,10 @@ difficulty (§13). It uses the same `Game.cast` rules and costs as the player. E
 **Personas** (`PERSONAS`, `personaFor(n, seed)`): each world's rival has a character that
 leans on the same weights, no rule exceptions: Oshra the Mason (builds and goes for Wonders, slow
 to war), Karrok the Wolf (marches early), Vesh of the Mire (more miracles, swamps first). The
-intro card names it, and it taunts the player (`taunt` events) as it acts.
+intro card names it, and it taunts the player (`taunt` events) as it acts, and once each when it
+first takes a settlement, when it falls behind (under `BEHIND` of the player's people, once the
+player has `BEHIND_MIN`) and on every new era (`lines.conquer`, `behind`, `era`). The remarks
+spend no randomness, so games replay the same.
 
 In attract mode both tribes are AI.
 
@@ -267,7 +278,7 @@ In attract mode both tribes are AI.
   shortest way round; any real input takes over. A slow sway in yaw and pitch keeps the land
   reading in 3D (off under reduced motion). The camera never sinks below the ground beneath it.
   Attract mode turns slowly and returns to the default tilt. Quakes and volcanoes shake it.
-- **Day and night** (`daylight` in `render/view.ts`): a day lasts `DAY_S` (240 game seconds) and a
+- **Day and night** (`Daylight` in `render/daylight.ts`): a day lasts `DAY_S` (240 game seconds) and a
   world starts mid-morning. Daylight fades as the sun's height falls from `DUSK_FROM` to `DUSK_TO`,
   so nights are short. The sun follows its arc (never grazing the land, so shadows stay short),
   warms at dusk (`DUSK_TINT`) and fades to `NIGHT_SUN`. A second, shadowless moon light rises on
@@ -275,14 +286,18 @@ In attract mode both tribes are AI.
   (`NIGHT_TINT`). The sky (`backgroundIntensity`), fog and clouds dim with the hour, and unlit things
   (particles, drops, falls) dim to `NIGHT_LIT`. Windows and torches glow on: every building has a
   torch at its front corner (`torchGeo`, `TORCH_AT` in `render/buildings.ts`), lit with a flicker as
-  night falls. Settlements with a smoke hole, chimney or forge (`SMOKE_AT`) send up wisps of smoke
+  night falls, and every glowing part (windows, the totem's sun, champions) brightens by up to
+  `WINDOW_NIGHT` after dark. Settlements with a smoke hole, chimney or forge (`SMOKE_AT`) send up wisps of smoke
   (`fx.chimney`).
 - **Weather** (`fx/weather.ts`, `WEATHER` in `render/view.ts`): rain in meadows, blowing sand in
   dunes, snow in frost worlds, ash with glowing embers in ember worlds. It comes and goes on a slow
   wave (`WEATHER_S`, 170 s; each biome sets how often) and dims the sun a little. Every drop is a
   loose micro-voxel cube moved entirely in the vertex shader from a per-drop seed, in a box
   (`BOX`) around the camera's target that wraps anchored to the world, so the CPU only sets
-  uniforms. The tier sets the number of drops (`weather`, 0 = none).
+  uniforms. The tier sets the number of drops (`weather`, 0 = none). In strong rain or ash (past
+  `STORM`, tier `extras`, not under reduced motion) lightning strikes now and then (`BOLT_RATE`):
+  the sky light and sky flash (`FLASH_HEMI`, `FLASH_SKY`) and fade, and main.ts plays the thunder
+  (`view.daylight.onThunder`, `sfx.thunder` a moment later).
 - **Waterfalls:** wherever the sea reaches the island's edge, water (lava in ember worlds, glowing)
   pours off it as falling micro-voxel drops (`createFalls`, `falls` drops per edge cell), thrown
   outward and shrinking as they fall. Rebuilt only when the edge cells change.
@@ -303,8 +318,20 @@ In attract mode both tribes are AI.
   (`TERRAIN_HOT`, bloom). Reduced motion keeps the glow and drops the ripple.
 - **Shore:** `layShore` bakes a texture at one texel per micro voxel: depth by distance from land
   (deeper water darker) and foam along the shore, read by the water shader (`shoreWater`, cache key
-  "water-shore").
-- **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`).
+  "water-shore-" + the tier's `extras`). With extras, single micro texels of the sea glint in
+  the sun (`WATER_FX.glint`, `GLINT_SHARE`), and at extras 2 rings spread from rain drops
+  (`WATER_FX.rain`); both are emissive, so they bloom.
+- **Territory** (`render/territory.ts`): every `BORDER_S` a strip of micro voxels in the tribe's
+  colour along each edge of its ground (`Game.territoryMap`), following the day's light. With tier
+  extras, paths wear into the grass: wear per cell under walkers that moved (`PATH_ADD` every
+  `PATH_S`, fading over `PATH_FADE_S`), a byte texture (`TERRAIN_WEAR`) that turns that share of a
+  cell's top micro tiles to the land's dirt (`terrainMaterial(true)`, cache key
+  "terrain-rise-paths").
+- **Night motes** (tier extras, `fx.motes`): fireflies over meadow land after dusk and embers
+  rising on ember worlds, round the camera's centre.
+- **Follow cam** (`view.cam.follow(id)`, `render/camera.ts`): the camera eases after one walker until it is gone or the
+  player pans; main.ts cycles the player's walkers, champions first then by strength.
+- **Ice:** frozen sea cells (`Game.ice`) are instanced micro-voxel tiles (`syncIce`, `render/tiles.ts`).
 - **Holy sites:** a ring of standing stones round a glowing altar (`siteGeo(owner)`), tinted by
   holder.
 - **Cast preview:** with a power selected, a translucent tile on every cell it reaches round the
@@ -316,7 +343,8 @@ In attract mode both tribes are AI.
 - **Cloud shadows:** soft shade drifting downwind over the land (the terrain shader, sampled once
   per micro tile so its edges keep the grid; `TERRAIN_CLOUD`, `CLOUD_SHADE` × daylight).
 - **Scaffolding:** a settlement that grows a level stands in scaffolding for `SCAFFOLD_S`
-  (`scaffoldGeo` in `render/buildings.ts`, one InstancedMesh; `view.scaffold` on "grow" events).
+  (`scaffoldGeo` in `render/buildings.ts`, one InstancedMesh; `view.scaffold` on "grow" events);
+  one of yours also sends out a gold impact ring.
 - **Wildlife:** `WILD_N` animals per world (`WILDLIFE` / `wildlifeGeo` in `render/nature.ts`: red
   deer, sand hares, snow hares, ember beetles) graze and trot between nearby land cells. Scenery
   only: the rules never see them.
@@ -327,12 +355,12 @@ In attract mode both tribes are AI.
   winter.
 - **Underside:** a column of rock under every cell (`undersideGeometry`), hanging up to `UNDER_D`
   levels and ragged, deep almost to the rim so it shows below the edges at a low tilt.
-- **Fog of war:** a cell-wide column of cloud voxels over each unexplored cell (`syncFog`, on
+- **Fog of war:** a cell-wide column of cloud voxels over each unexplored cell (`syncFog` in `render/tiles.ts`, on
   `fogVersion`), low and faint beside explored land and thickening to opaque `FOG_FADE` cells out
   (per-instance opacity, `FOG_MATERIAL`, cache key "fog-fade"; blended, not hashed, which read as
   grain). The overview map paints unexplored cells `CLOUD` and hides the rival's there.
 - **Contact shadows:** while there is no shadow map (the tier has none, or the Governor turned it
-  off), a dark micro-voxel blob under each walker (`blobs`, one InstancedMesh).
+  off), a dark micro-voxel blob under each walker (`blobs` in `render/walkers.ts`, one InstancedMesh).
 - **Post:** RenderPass → UnrealBloomPass (bloom tiers) → the diorama pass (tilt-shift blur at
   the top and bottom of the screen and a per-biome colour grade, `GRADE`; tier knob `diorama`,
   the first thing the governor drops; also a soft `VIGNETTE`) → OutputPass on a HalfFloat MSAA target.
@@ -341,6 +369,10 @@ In attract mode both tribes are AI.
   shadows off; frames are skipped, not stalled, until the programs are ready, and a lost context
   settles it. Production builds skip three.js's shader-log checks (`checkShaderErrors`, dev only),
   which block on the driver after every compile.
+- **Building warm-up:** each world build meshes every settlement model (both tribes, every era)
+  in idle time, `WARM_MS` at a time (`Settlements.warm`, `render/settlements.ts`, `requestIdleCallback` where there is one),
+  so a settlement growing or a new era never stalls a frame meshing it. A newer world stops an
+  older warm-up. `pick` and `screenOf` read the canvas box cached on resize, not every frame.
 - **Tiers:** five, down to 2016-18 phones (§14).
 
 ## 9. Look and feel
@@ -462,7 +494,7 @@ so crowds never move in step.
 | dance | the shaman |
 | die | a backward topple with flung arms |
 
-The view adds the rest (`syncWalkers`):
+The view adds the rest (`Walkers.sync`, `render/walkers.ts`):
 
 - new walkers pop in at their doorway
 - walkers face their foe in a fight
@@ -497,8 +529,9 @@ The view controls work on every device:
 | Tilt | R / V, PgUp / PgDn, right-drag up / down | two-finger slide up / down | right stick up / down |
 | Zoom | wheel, Z / X, + / − | pinch | triggers |
 | Reset | 0 / Home | ⌂ button | R3 |
+| Follow a walker | C | walker button | none |
 
-The `#view-ctl` buttons (turn, tilt, zoom; hold to repeat; ⌂ resets) are shown on desktop and
+The `#view-ctl` buttons (turn, tilt, zoom; hold to repeat; overlay, speed, follow; ⌂ resets) are shown on desktop and
 touch alike: a column on the right edge on desktop, a 2-column grid under the pause button in
 touch portrait, a row along the bottom centre in touch landscape. Menus are plain buttons (`ui/menu.ts`) driven by mouse,
 touch, arrows and gamepad.
@@ -510,6 +543,14 @@ walk, fight, idle and cheer).
 
 Touch layout: joystick bottom-left. The toolbar sits bottom-right in portrait and top-right in
 landscape.
+
+**Event log** (`#h-log`, `mapAlert` in `ui/hud.ts`): under the overview map, the last few events
+that also ping the map (the rival's area miracles, battles, a settlement lost, the rival
+marching or gathering; `LOG_N`, 3 on touch screens, each for `LOG_MS`). Choosing one moves the
+camera there. A new world clears it.
+
+**End screen:** won or lost, the pause dialog draws both tribes' population over the world
+(`drawChart` from `Game.history`, sampled every `HISTORY_S`), and names the peaks for screen readers.
 
 Main menu: Continue, New game, Tutorial, Advanced tutorial, Daily world, Book of Worlds, High scores, Hall of fame, How to play,
 Difficulty (the mode as its hint, its description as the tooltip), Options. Every item is the same size
@@ -664,14 +705,18 @@ is relaxed on the 30 fps tier). Only the last step recompiles, in the background
 how many steps a device needed per tier (`QUALITY_KEY`, its own localStorage key, not `tl-save`)
 and starts the next visit one step short, so an old device doesn't stutter down the whole ladder
 each time yet can recover. Phones and `mid` redraw shadows every other frame (`shadowEvery`).
+`extras` gates the quick wins that cost GPU or particle time: at 1 (`mid` and up) sun glints on the
+sea, worn paths, lightning in storms and night motes (fireflies on meadows, embers on ember
+worlds); at 2 (`high`, `mobile-high`) rain rings on the sea as well. `low` and `very-low` have
+none; territory borders, night-lit windows and the rest show on every tier.
 
-| Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | Weather drops, falls per cell | fps |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 2, 6 | 100%, 30, 9 | 7000, 28 | display |
-| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 2, 4 | 100%, 20, 7 | 3500, 18 | 60 |
-| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, 1024 hard | 2, 4 | 100%, 16, 6 | 3000, 16 | 60 |
-| low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 1500, 10 | 60 |
-| very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | none, 6 | 30 |
+| Tier | Typical devices | DPR / pixels | MSAA, bloom, shadows | Micro voxels (`sub`, `micro`) | Undergrowth, clouds, birds | Weather drops, falls per cell | Extras | fps |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| high | desktop discrete GPU, Apple Silicon | 2 / 8.3 MP | 4×, on, 2048 soft | 2, 6 | 100%, 30, 9 | 7000, 28 | 2 | display |
+| mobile-high | 2021+ flagships, any WebGL2 iPhone / iPad | 2 / 3.7 MP | 2×, on, 1024 soft | 2, 4 | 100%, 20, 7 | 3500, 18 | 2 | 60 |
+| mid | modern integrated, Adreno 630-690, Mali G76-78 / G610+ | 1.5 / 2.1 MP | 2×, on, 1024 hard | 2, 4 | 100%, 16, 6 | 3000, 16 | 1 | 60 |
+| low | old Intel UHD/HD, Adreno 610-620, Mali G52 / G57 / G72 | 1 / 1.3 MP | off | 2, 2 | 80%, 10, 5 | 1500, 10 | 0 | 60 |
+| very-low | 2016-18 phones: Adreno 5xx, Mali G71 / T-series, PowerVR, ≤ 4 cores or ≤ 2 GB | 1 / 0.9 MP | off | 1, 2 | 50%, 6, none | none, 6 | 0 | 30 |
 
 Voxel detail is set once at boot, before anything is meshed (`setVoxelDetail`, `setTerrainDetail`),
 because every model's geometry is cached. `scripts/check.ts` asserts reference devices, including
@@ -694,3 +739,7 @@ created on the first press rather than inside the click that builds a world. A w
 Screen Wake Lock (`keepAwake`, `player/device.ts`; taken again when the tab returns, released at
 the main menu), so a phone left watching the island doesn't dim, and touch devices go full screen
 on starting one. Both frame loops step by `frameStep` (`render/tier.ts`, at most `MAX_FRAME_S`).
+When a world ends the loop runs on while `view.settling` (particles, impact rings, falling models,
+a lightning flash) so they land instead of freezing on screen; nothing new starts once the world
+is over (no smoke, pollen, motes or lightning). A new world clears the pool, rings, shake, quake
+and crater uniforms, the flash and the follow cam (`View.build`).

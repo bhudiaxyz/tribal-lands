@@ -37,6 +37,7 @@
  *     it, strength against the people inside. Fighters path over land by breadth-first search
  *     (pathTo); with no route they report `stuck` and the rival god raises causeways.
  *   - Overlays (for the view): flatMap(), influenceMap(t), territoryMap().
+ *   - history: both tribes' population every HISTORY_S (the end screen's chart).
  *   - onEvent(e): build, grow, spawn, clash, die, drown, sink, conquer, ruin, cast, behave, era, donate,
  *     wonder, defect, won, lost.
  *
@@ -97,6 +98,7 @@ import {
     TEMPLE_HOMES,
     TEMPLE_PER_HOME,
     TICK,
+    HISTORY_S,
     TOWER_HILL_REACH,
     TOWER_REACH,
     type Tribe,
@@ -148,6 +150,8 @@ import {
 
 export class Game {
     readonly world: World;
+    /** People of [player, rival] every HISTORY_S game seconds, from the start. */
+    readonly history: [number, number][] = [];
     readonly n: number;
     /** This world's difficulty knobs (core/difficulty.ts), its band shift and its challenge. */
     readonly diff: Difficulty;
@@ -244,6 +248,7 @@ export class Game {
         if (!this.diff.fog) this.explored.fill(1);
         this.explore();
         this.count();
+        this.sampleHistory();
     }
 
     /**
@@ -615,10 +620,16 @@ export class Game {
 
     // ---- Tick ----------------------------------------------------------------------------------
 
+    /** Both tribes' people now, for the end-of-world chart (every HISTORY_S). */
+    private sampleHistory() {
+        this.history.push([Math.round(this.tribes[PLAYER].pop), Math.round(this.tribes[RIVAL].pop)]);
+    }
+
     private tick() {
         this.time += TICK;
         if (this.phase !== "play") return;
         this.ticks++;
+        if (this.ticks % Math.round(HISTORY_S / TICK) === 0) this.sampleHistory();
         this.stepWeather();
         for (const rv of this.rivals) rv.tick();
         if (this.ticks % 20 === 0) {

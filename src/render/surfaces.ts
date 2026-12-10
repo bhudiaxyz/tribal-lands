@@ -5,8 +5,9 @@
  * Operations
  *   - instanced(geo, cap, solid?, glow?), propGroup(geo): instanced and single models (lit + glow).
  *   - DIORAMA, GRADE: the miniature-look pass (tilt-shift, saturation, each land's grade, vignette).
- *   - layShore(world, shore), shoreWater(material, shore): the shallows and foam texture, and the
- *     water material that reads it (cache key "water-shore").
+ *   - layShore(world, shore), shoreWater(material, shore, extras): the shallows and foam texture,
+ *     and the water material that reads it (cache key "water-shore-" + extras): with tier extras,
+ *     sun glints, and at 2 rain rings, driven by WATER_FX (the view sets them each frame).
  *   - waterTexture(lava), WATER_CELLS, skyTexture(colours): the sea / lava surface and the sky.
  *   - FOG_MATERIAL, fogTile() (and FOG_H / FOG_LOW / FOG_VARY / FOG_FADE / FOG_NEAR), iceTile(),
  *     overlayMesh(), previewMesh() (PREVIEW_R, PREVIEW_A), cursorGeometry(), blobGeometry(), EMPTY.
@@ -20,6 +21,7 @@
  */
 import * as THREE from "three";
 import { idx, N, type World } from "../core/world";
+import { cssHex } from "../core/palette";
 import { BV, faceGeometry, GLOW, MICRO, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
 import { H0, TERRAIN_NOW } from "./terrain";
 import { CLOUD, ICE, WHITE } from "../core/colors";
@@ -150,9 +152,23 @@ const DIRS4 = [
     [0, -1],
 ];
 
-/** The water's material, lighter in the shallows, darker in the deep, with foam on the shore. */
-export function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTexture }) {
+/** The sea's top above its level (levels): the water box, the falls off the edge and sea ice. */
+export const SEA_TOP = 0.62;
+
+/**
+ * The water's extras, set by the view every frame: glint is the sun's sparkle on single micro
+ * texels (daylight, 0..1), rain how hard rain is falling (0..1) for rings spreading on the sea.
+ */
+export const WATER_FX = { glint: { value: 0 }, rain: { value: 0 } };
+
+/**
+ * The water's material, lighter in the shallows, darker in the deep, with foam on the shore.
+ * extras (render/tier.ts): 1 adds sun glints, 2 rain rings too; both are emissive, so they bloom.
+ */
+export function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.DataTexture }, extras = 0) {
     m.onBeforeCompile = (sh) => {
+        sh.uniforms.uGlint = WATER_FX.glint;
+        sh.uniforms.uRain = WATER_FX.rain;
         sh.uniforms.uShore = {
             get value() {
                 return shore.tex;
@@ -173,7 +189,7 @@ export function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.Da
         sh.fragmentShader = sh.fragmentShader
             .replace(
                 "#include <common>",
-                "#include <common>\nvarying vec2 vWorldXZ;\nuniform sampler2D uShore;\nuniform float uHalf;\nuniform float uTime;"
+                "#include <common>\nvarying vec2 vWorldXZ;\nuniform sampler2D uShore;\nuniform float uHalf;\nuniform float uTime;\nuniform float uGlint;\nuniform float uRain;"
             )
             .replace(
                 "#include <map_fragment>",
@@ -183,9 +199,10 @@ export function shoreWater(m: THREE.MeshStandardMaterial, shore: { tex: THREE.Da
                 float foam = sd.g > 0.0 ? 0.55 + 0.45 * sin(uTime * 1.8 + sd.g * 40.0) : 0.0;
                 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), foam * 0.75);
                 diffuseColor.a = mix(diffuseColor.a, 1.0, foam * 0.6);`
-            );
+            )
+            .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${waterExtras(extras)}`);
     };
-    m.customProgramCacheKey = () => "water-shore";
+    m.customProgramCacheKey = () => `water-shore-${extras}`;
     return m;
 }
 
@@ -301,10 +318,9 @@ export function skyTexture([top, horizon]: [number, number]) {
     c.height = 256;
     const x = c.getContext("2d")!;
     const gr = x.createLinearGradient(0, 0, 0, 256);
-    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
-    gr.addColorStop(0, hex(top));
-    gr.addColorStop(0.7, hex(horizon));
-    gr.addColorStop(1, hex(horizon));
+    gr.addColorStop(0, cssHex(top));
+    gr.addColorStop(0.7, cssHex(horizon));
+    gr.addColorStop(1, cssHex(horizon));
     x.fillStyle = gr;
     x.fillRect(0, 0, 2, 256);
     const t = new THREE.CanvasTexture(c);
@@ -345,4 +361,29 @@ export function waterTexture(lava: boolean) {
     t.repeat.set(N / WATER_CELLS, N / WATER_CELLS);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
+}
+
+/** Share of the sea's micro texels that glint; rain rings: their pace (per second) and width (cells). */
+const GLINT_SHARE = "0.008",
+    RING_RATE = "0.7",
+    RING_W = "0.07";
+
+/** The glint and rain-ring shader (shoreWater), on the micro texel grid so they keep the voxel look. */
+function waterExtras(extras: number) {
+    if (extras < 1) return "";
+    const m = MICRO.toFixed(1);
+    const glint = /* glsl */ `
+    vec2 tx = floor(vWorldXZ * ${m});
+    float th = fract(sin(dot(tx, vec2(12.9898, 78.233))) * 43758.5453);
+    float tw = fract(th * 17.0 + uTime * 0.5);
+    totalEmissiveRadiance += vec3(1.1, 1.05, 0.95) * uGlint * step(1.0 - ${GLINT_SHARE}, th)
+        * smoothstep(0.0, 0.15, tw) * smoothstep(0.6, 0.3, tw);`;
+    if (extras < 2) return glint;
+    return /* glsl */ `${glint}
+    vec2 cell = floor(vWorldXZ);
+    vec2 f = (tx + 0.5) / ${m} - cell - 0.5;
+    float ch = fract(sin(dot(cell, vec2(39.35, 11.73))) * 9631.17);
+    float ph = fract(uTime * ${RING_RATE} + ch);
+    float ring = step(abs(length(f) - ph * 0.5), ${RING_W}) * (1.0 - ph) * step(0.45, ch);
+    totalEmissiveRadiance += vec3(0.35, 0.4, 0.45) * uRain * ring;`;
 }

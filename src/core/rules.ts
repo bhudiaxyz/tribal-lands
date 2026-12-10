@@ -29,6 +29,8 @@ import { hash2 } from "./noise";
 import { N, type Biome } from "./world";
 
 export const TICK = 1 / 20;
+/** Game seconds between samples of both tribes' people (Game.history, the end-of-world chart). */
+export const HISTORY_S = 5;
 export type Tribe = 0 | 1;
 /** The player's tribe (Dawn) and the rival god's (Dusk); demo / attract mode gives both to the AI. */
 export const PLAYER: Tribe = 0,

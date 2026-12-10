@@ -10,7 +10,7 @@
  * Operations
  *   - new Effects(scene, max): allocates the pool: one InstancedMesh of unit cubes. max is the
  *     tier's particle budget; every spray's count scales with it (render/tier.ts particles).
- *   - light: daylight on the unlit chips (render/view.ts day cycle).
+ *   - light: daylight on the unlit chips (render/daylight.ts).
  *   - burst(p, colours, spray, n?): chips at a world point, each a colour picked from `colours`.
  *     A Spray describes the motion (speed, upward share, gravity, drag, spawn radius, life, size)
  *     and the look: glowing sparks dim and bloom as they die, dust / rubble / water keep their
@@ -19,7 +19,7 @@
  *     a quake's dust, a blessing's motes); at most MAX_STREAMS at once, the oldest replaced.
  *   - update(dt): runs the streams, integrates, compacts live chips to the front so the instance
  *     count is exactly the live set.
- *   - clear(): drops every chip and stream (world change).
+ *   - busy: chips or streams still alive; clear(): drops every chip and stream (world change).
  *
  * Highlights
  *   - No allocation per frame (streams and sprays allocate only when an event starts them).
@@ -210,6 +210,11 @@ export class Effects {
         this.mesh.count = w;
         this.mesh.instanceMatrix.needsUpdate = true;
         this.mesh.instanceColor!.needsUpdate = true;
+    }
+
+    /** Chips or streams are still alive (the frame loop keeps running until they finish). */
+    get busy() {
+        return this.n > 0 || this.streams.length > 0;
     }
 
     clear() {

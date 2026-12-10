@@ -11,6 +11,7 @@
  *   - TRIBES[t]: name, primary (clothes, roofs, flags) and accent (trims, totem sun) colours.
  *   - SKINS / HAIRS: walker variety, picked per walker id.
  *   - topColor(p, h, sea): the colour of a column's top by height above the sea.
+ *   - shadeHex(c, k): a 0xRRGGBB colour scaled by k; cssHex(c): it as a CSS "#rrggbb" string.
  *
  * Highlights
  *   - The UI theme (parchment, gold, sky) lives in styles.css as CSS variables; nothing here
@@ -138,6 +139,8 @@ export function topColor(p: BiomePalette, h: number, sea: number) {
     if (h === MAX_H - 1) return p.rock;
     return mix(p.low, p.high, (h - sea - 2) / Math.max(1, MAX_H - sea - 4));
 }
+
+export const cssHex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
 export function shadeHex(c: number, k: number) {
     const ch = (s: number) => Math.min(255, Math.round(((c >> s) & 255) * k)) << s;

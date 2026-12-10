@@ -95,6 +95,7 @@ import {
     castRadius,
     cellInfo,
     mapAlert,
+    drawChart,
     drawHud,
     drawMap,
     message,
@@ -222,6 +223,7 @@ async function startup() {
         localStorage.setItem(key, String(++shed));
         return true;
     }, settings.maxFps);
+    view.daylight.onThunder = () => sfx.thunder();
     view.onContextLost = () => {
         if (game && !paused && game.phase === "play") showPause("pause");
     };
@@ -383,7 +385,7 @@ function startRun(n: number, opts: { daily?: boolean; ease?: boolean; tutorial?:
             game,
             {
                 onFinish: markHelpSeen,
-                focus: (c) => view.glideTo(c % N, (c / N) | 0),
+                focus: (c) => view.cam.glideTo(c % N, (c / N) | 0),
                 showReach(on) {
                     overlayMode = on ? OVERLAY_REACH : 0;
                     refreshOverlay();
@@ -436,11 +438,24 @@ const handlers = {
         hoverX = x;
         hoverY = y;
     },
-    pan: (dx: number, dy: number) => view.pan(dx, dy),
-    turn: (da: number) => view.rotate(da),
-    tilt: (da: number) => view.tilt(da),
-    zoom: (k: number) => view.zoom(k),
-    resetView: () => view.resetView(),
+    pan: (dx: number, dy: number) => view.cam.pan(dx, dy),
+    turn: (da: number) => view.cam.rotate(da),
+    tilt: (da: number) => view.cam.tilt(da),
+    zoom: (k: number) => view.cam.zoom(k),
+    resetView: () => view.cam.resetView(),
+    follow() {
+        if (!game) return;
+        const hero = (k: { kind: number }) => (k.kind === HERO ? 1 : 0);
+        const mine = game.walkers.filter((k) => k.tribe === PLAYER).sort((a, b) => hero(b) - hero(a) || b.str - a.str);
+        const next = mine[(mine.findIndex((k) => k.id === view.cam.followed) + 1) % Math.max(1, mine.length)];
+        if (!next || !view.cam.follow(next.id)) return message("No walkers to follow yet", 1200);
+        sfx.uiMove();
+        message(
+            next.kind === HERO ? "Following your champion" : `Following a walker · strength ${Math.round(next.str)}`,
+            1400
+        );
+        noteTutorial("follow");
+    },
     speed() {
         speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
         const b = document.querySelector<HTMLElement>('#view-ctl [data-view="speed"]')!;
@@ -532,15 +547,16 @@ function onEvent(e: GameEvent) {
         // Miracles show the area they hit; the rival's also ring the map.
         if (!terraform && e.power !== "hero" && e.power !== "wonder") {
             view.impact(e.x, e.y, castRadius(e.power!), TRIBES[e.tribe].primary);
-            if (!mine && castRadius(e.power!) > 0) mapAlert(e.x + 0.5, e.y + 0.5);
+            if (!mine && castRadius(e.power!) > 0)
+                mapAlert(e.x + 0.5, e.y + 0.5, `Dusk ${powerInfo(e.power!).name.toLowerCase()}`);
         }
         if (e.power === "hero") {
             // The rival casts it anywhere: the column rises from the new champion.
             const k = g.walkers.filter((w) => w.tribe === e.tribe && w.kind === HERO).sort((a, b) => b.str - a.str)[0];
             if (k) view.fx.play("hero", k.x, k.y);
         }
-        if (e.power === "quake") view.shake(0.8);
-        if (e.power === "volcano") view.shake(1.2);
+        if (e.power === "quake") view.cam.shake(0.8);
+        if (e.power === "volcano") view.cam.shake(1.2);
         if (!mine && !terraform)
             message(
                 `The Dusk god sends ${e.power === "hero" ? "forth a champion" : `a ${powerInfo(e.power!).name.toLowerCase()}`}!`
@@ -560,12 +576,12 @@ function onEvent(e: GameEvent) {
     const col = TRIBES[e.tribe].primary;
     if (e.type === "build" || e.type === "grow") {
         view.burst(e.x, e.y, mine ? GLOW_GOLD : col, e.type === "grow" ? 18 : 10, 2);
-        if (e.type === "grow") view.scaffold(e.x, e.y);
+        if (e.type === "grow") (view.scaffold(e.x, e.y), mine && view.impact(e.x, e.y, 1, GLOW_GOLD));
         view.fx.play("build", e.x, e.y);
     }
     // Farming: people leaving a settlement fed by food patches carry the harvest out.
     if (e.type === "spawn" && g.at[Math.floor(e.x) + Math.floor(e.y) * N]?.food) view.fx.play("harvest", e.x, e.y);
-    if (e.type === "clash") (view.burst(e.x, e.y, WHITE, 8, 2), clashes++, mapAlert(e.x, e.y));
+    if (e.type === "clash") (view.burst(e.x, e.y, WHITE, 8, 2), clashes++, mapAlert(e.x, e.y, "Battle"));
     if (e.type === "die" || e.type === "drown" || e.type === "sink") {
         view.burst(e.x, e.y, col, 12, 2);
         if (e.type !== "die") view.fx.play(e.type, e.x, e.y);
@@ -575,7 +591,7 @@ function onEvent(e: GameEvent) {
         view.burst(e.x, e.y, col, 30, 3);
         view.fx.play("rubble", e.x, e.y, col);
         message(mine ? "A settlement taken!" : "The Dusk tribe takes a settlement!");
-        if (!mine) mapAlert(e.x, e.y);
+        if (!mine) mapAlert(e.x, e.y, "Settlement lost");
     }
     // The rival's intent: a warning (and a ring on the map) when it gathers or marches.
     if (e.type === "behave" && !mine && g.tribes[e.tribe].behaviour !== "settle") {
@@ -584,7 +600,7 @@ function onEvent(e: GameEvent) {
             fight ? `${g.persona.name} sends the Dusk tribe to war!` : `${g.persona.name} gathers the Dusk warriors…`,
             2600
         );
-        mapAlert(e.x, e.y);
+        mapAlert(e.x, e.y, fight ? "The Dusk tribe marches" : "The Dusk tribe gathers");
     }
     if (e.type === "ruin") view.fx.play("rubble", e.x, e.y, col);
     if (e.type === "weather") message(WEATHER_NOTE[WEATHER[g.world.biome].kind], 3200);
@@ -718,6 +734,7 @@ function showPause(kind: "pause" | "won" | "lost") {
         { label: "Main menu", kbd: "Q", action: showMenu },
     ]);
     $("#pause .bindings").innerHTML = bindings();
+    if (kind !== "pause") drawChart(document.querySelector<SVGSVGElement>("#pause .p-chart")!, g.history);
     el.dataset.state = kind;
     el.classList.add("open");
     el.querySelector<HTMLElement>("nav button")?.focus({ preventScroll: true });
@@ -771,7 +788,8 @@ function frame(now: number) {
     // covers it, motion is reduced, or (touch devices) nobody has touched the screen for a while.
     const quiet = (now - inputAt) / 1000;
     const touring = !game && !sheetOpen() && !REDUCED_MOTION && !(isTouch && quiet > MENU_SLEEP);
-    const active = (!!game && !paused) || touring;
+    // A world just ended: run on until its last particles land.
+    const active = (!!game && !paused) || touring || (!!game && game.phase !== "play" && view.settling);
     idleFor = active ? 0 : idleFor + Math.min(0.1, (now - last) / 1000);
     if (idleFor > SETTLE) {
         running = false;
@@ -795,10 +813,10 @@ function frame(now: number) {
     last = now;
     if (game && !paused) {
         const c = readCamera();
-        view.pan(c.pan[0] * dt * PAN_SPEED * 0.6, c.pan[1] * dt * PAN_SPEED * 0.6);
-        view.rotate(c.turn * dt * TURN_SPEED);
-        view.tilt(c.tilt * dt * TILT_SPEED);
-        view.zoom(Math.exp(c.zoom * dt * ZOOM_SPEED));
+        view.cam.pan(c.pan[0] * dt * PAN_SPEED * 0.6, c.pan[1] * dt * PAN_SPEED * 0.6);
+        view.cam.rotate(c.turn * dt * TURN_SPEED);
+        view.cam.tilt(c.tilt * dt * TILT_SPEED);
+        view.cam.zoom(Math.exp(c.zoom * dt * ZOOM_SPEED));
         game.update(dt * speed);
         if (useCentre || isTouch) {
             if (useCentre) cursor = centreCell();
@@ -812,7 +830,7 @@ function frame(now: number) {
         mapT -= dt;
         if (mapT <= 0) {
             mapT = 0.25;
-            const [cx, cy] = view.centre();
+            const [cx, cy] = view.cam.centre();
             drawMap(game, cx, cy);
         }
         setWar(Math.min(1, clashes / 6) + (game.tribes[PLAYER].behaviour === "fight" ? 0.3 : 0));
@@ -821,7 +839,7 @@ function frame(now: number) {
         view.sync(game, dt, cursor, ok, false);
     } else if (game) {
         pollPads();
-        view.sync(game, 0, cursor, false, false);
+        view.sync(game, game.phase === "play" ? 0 : dt, cursor, false, false);
     } else {
         pollPads();
         attract.update(dt * 2);
@@ -839,7 +857,7 @@ function wireEvents() {
         (i) => handlers.power(i),
         (b) => handlers.behaviour(b)
     );
-    setupMap((x, y) => view.focus(x, y));
+    setupMap((x, y) => view.cam.focus(x, y));
     addEventListener("keydown", (e) => {
         // Typing a name for the high-score board: only Esc is a shortcut.
         if (e.repeat || (e.target instanceof HTMLInputElement && e.code !== "Escape")) return;

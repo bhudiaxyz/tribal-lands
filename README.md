@@ -16,13 +16,13 @@ starting with where your people are.
 
 - **Desktop:** click to use the selected power (right click lowers or raises instead). Drag or use
   WASD / arrows to look around, Q / E to turn, R / V to tilt (or right-drag: sideways turns, up /
-  down tilts), wheel or Z / X to zoom, and 0 or Home to reset the view. Keys 1-8 pick a power,
+  down tilts), wheel or Z / X to zoom, and 0 or Home to reset the view, C to follow your walkers in turn. Keys 1-8 pick a power,
   F / G / H set Settle / Gather / Fight. T changes the game speed, Esc pauses, M toggles sound. Options (main menu or pause) has Sound, Graphics quality and, on touch screens, a left-handed layout.
 - **Phone and tablet:** tap to use a power, long-press for the opposite. Drag or use the joystick
   to look around, pinch to zoom, twist with two fingers to turn, and slide two fingers up or down
   to tilt. Powers and behaviours are on the toolbar.
-- **View buttons** (every device): hold to turn, tilt or zoom; the house button returns to the
-  normal view.
+- **View buttons** (every device): hold to turn, tilt or zoom; the walker button follows your
+  walkers in turn (champions first); the house button returns to the normal view.
 - **Gamepad:** left stick looks around, right stick turns and tilts, triggers zoom, R3 resets the
   view, A / B cast, LB / RB pick a power, X / Y change behaviour, Start pauses.
 
@@ -37,7 +37,9 @@ them for mana and reach, and on some worlds holding them all, or a great raid, w
 **weather** matters (rain speeds growth, ash slows it, sand slows walkers, and heavy snow freezes
 the shore so walkers can cross), and every rival god has a character of its own. From the second band of
 worlds, **fog** hides the land your people haven't explored. The » button speeds the game up. A power's reach lights up before you cast it, the map
-flashes where trouble starts, and you're warned when the rival gathers its warriors. Once you know the basics, the **Advanced tutorial** walks through all of this.
+flashes where trouble starts (with a list of recent events under it: pick one to look there), coloured borders mark
+each tribe's land, and you're warned when the rival gathers its warriors. When a world ends, a chart shows how both
+tribes grew. Once you know the basics, the **Advanced tutorial** walks through all of this.
 
 Grown settlements may take a calling: a **temple** (more mana), an **armoury** (stronger
 walkers), a **house of healing** (faster growth), a **granary** (more people) or a
@@ -55,7 +57,8 @@ Worlds cycle through four lands (green meadows, sun-baked dunes, frozen steppe a
 wastes with their lava seas), each with six kinds of tree, six plants, six food crops and six
 shapes of stone. The land answers every miracle: clods fly when you dig, settlements crumble into
 rubble, volcanoes spit lava and smoke, quakes raise dust and fields give off pollen. Days turn to moonlit nights, when torches
-light up the settlements and chimneys smoke; rain, snow, ash or blowing sand come and go with
+and windows light up the settlements, chimneys smoke and fireflies come out; paths wear into the grass where people walk,
+the sea glints in the sun, storms bring lightning and thunder; rain, snow, ash or blowing sand come and go with
 each land, trees sway in the wind and turn with the seasons, deer and hares graze, lava lights the ember
 lands from below, settlements stand in scaffolding as they grow, and the sea pours off the
 island's edge. Worlds come in bands

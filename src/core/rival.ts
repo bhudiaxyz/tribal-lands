@@ -5,7 +5,9 @@
  * Operations
  *   - PERSONAS / personaFor(n, seed?): the rival god's character, fixed per world: a name, and
  *     how it leans on the same plan below (more flattening and Wonders, an earlier war, more
- *     miracles, favourite miracles), with a few lines it says (Game.taunt) as it acts.
+ *     miracles, favourite miracles), with a few lines it says (Game.taunt) as it acts, and
+ *     once each on its first conquest and on falling behind (BEHIND, BEHIND_MIN), and on each
+ *     new era. The remarks use no randomness, so games replay the same.
  *   - new Rival(game, tribe, skill, persona): skill 0..1 (core/difficulty.ts difficulty().skill) sets how often it thinks,
  *     how much it does and how bold it is.
  *   - tick(): every 2.4 − 1.4 × skill seconds:
@@ -41,7 +43,8 @@ export interface Persona {
     war: number;
     /** Miracles it picks more often. */
     favour: Power[];
-    lines: { war: string; wonder: string; curse: string };
+    /** What it says: going to war, founding a Wonder, cursing; its first conquest, falling well behind, a new era. */
+    lines: { war: string; wonder: string; curse: string; conquer: string; behind: string; era: string };
 }
 export const PERSONAS: Persona[] = [
     {
@@ -57,6 +60,9 @@ export const PERSONAS: Persona[] = [
             war: "My towns are full. Now my people come for yours.",
             wonder: "Watch my Wonder rise. Yours will never stand.",
             curse: "Your little huts offend my eye.",
+            conquer: "That town is mine now. I will build it better.",
+            behind: "Smile while you can. Stone outlasts luck.",
+            era: "A new age, and grander walls to match.",
         },
     },
     {
@@ -72,6 +78,9 @@ export const PERSONAS: Persona[] = [
             war: "Enough waiting. Wolves, to me!",
             wonder: "Stone for a Wonder, then war.",
             curse: "Feel the ground break, little god.",
+            conquer: "First blood to the Wolf!",
+            behind: "A wounded wolf bites hardest.",
+            era: "Sharper blades for my wolves.",
         },
     },
     {
@@ -87,14 +96,24 @@ export const PERSONAS: Persona[] = [
             war: "My tricks have softened you. Now we march.",
             wonder: "A Wonder, while you were looking elsewhere.",
             curse: "Mind your step. The mud is hungry.",
+            conquer: "One more for the Mire.",
+            behind: "You think you are winning? How sweet.",
+            era: "New tricks for a new age.",
         },
     },
 ];
 /** The rival god of world n (or of a seeded world: the daily world). */
 export const personaFor = (n: number, seed?: number) => PERSONAS[(seed ?? n) % PERSONAS.length];
 
+/** It complains of falling behind once the player has BEHIND_MIN people and it has under BEHIND of theirs. */
+const BEHIND_MIN = 20,
+    BEHIND = 0.5;
+
 export class Rival {
     private next = 2;
+    /** Once-a-world lines already said, and the last era it remarked on. */
+    private said = new Set<"conquer" | "behind">();
+    private era = 0;
     /** Earliest time the behaviour may change again. */
     private until = 0;
     private g: Game;
@@ -122,6 +141,11 @@ export class Rival {
         const me = g.tribes[this.t],
             foe = g.tribes[1 - this.t];
         const mine = g.buildings.filter((b) => b.tribe === this.t);
+        // Moments worth a word: its first conquest and falling well behind (once a world), each new era.
+        const once = (k: "conquer" | "behind") => !this.said.has(k) && !!this.said.add(k);
+        if (me.stats.conquered > 0 && once("conquer")) this.say(this.p.lines.conquer);
+        if (foe.pop >= BEHIND_MIN && me.pop < foe.pop * BEHIND && once("behind")) this.say(this.p.lines.behind);
+        if (me.era > this.era) ((this.era = me.era), this.say(this.p.lines.era));
         const theirs = g.buildings.filter((b) => b.tribe !== this.t);
         // Far ahead (3 × the enemy's people): stop building up and spend every think on miracles,
         // so the war ends instead of grinding on against the last scattered settlements.
@@ -143,7 +167,13 @@ export class Rival {
         }
 
         // 3. A Wonder, on the first level site found next to one of its settlements.
-        if (rivalUses(g.n, "wonder", g.shift) && !me.wonder && me.mana >= 230 && mine.length && r() < 0.3 * this.p.wonder)
+        if (
+            rivalUses(g.n, "wonder", g.shift) &&
+            !me.wonder &&
+            me.mana >= 230 &&
+            mine.length &&
+            r() < 0.3 * this.p.wonder
+        )
             for (let k = 0; k < 12; k++) {
                 const b = mine[Math.floor(r() * mine.length)];
                 const x = b.x + Math.round((r() - 0.5) * 8),
@@ -165,7 +195,11 @@ export class Rival {
             // On the drowning isle (a band challenge) the rival floods from the first band.
             if ((rivalUses(g.n, "flood", g.shift) || g.challenge === "flood") && g.world.sea < 2) options.push("flood");
             const p = options[Math.floor(r() * options.length)];
-            if (me.mana >= g.costOf(this.t, p) + (dominant ? 0 : 30) && g.cast(this.t, p, target.x, target.y) && r() < 0.2)
+            if (
+                me.mana >= g.costOf(this.t, p) + (dominant ? 0 : 30) &&
+                g.cast(this.t, p, target.x, target.y) &&
+                r() < 0.2
+            )
                 this.say(this.p.lines.curse);
         }
 

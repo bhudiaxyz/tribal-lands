@@ -9,7 +9,7 @@
  * Operations
  *   - buildToolbar(onPower, onBehaviour): the twelve power buttons (pixel-art icons from ICONS,
  *     cost, key), the three behaviour buttons, and the view buttons' icons (#view-ctl:
- *     turn, tilt, zoom, reset; player/input.ts wires them).
+ *     turn, tilt, zoom, overlay, speed, follow, reset; player/input.ts wires them).
  *   - drawHud(game, selected, info): writes each field only when its text changed (identical DOM
  *     writes still cost a style recalculation every frame on phones): the world, the balance of
  *     the tribes, mana, the era, the alignment marker, both wonders' progress. Unaffordable
@@ -18,7 +18,10 @@
  *   - cellInfo(game, cell): the hover line (a settlement, Wonder, walker or the land; "Fog" when unexplored).
  *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
  *     and walkers as dots; clicking it calls onMapPick(x, y).
+ *   - mapAlert(x, y, text?): a pulsing ring on the map; with text, a line in the event log
+ *     (#h-log, LOG_N lines on screen) that moves the camera there when chosen (onMapPick).
  *   - message(text, ms): a fading status line.
+ *   - drawChart(svg, history): the end screen's chart of both tribes' population (Game.history).
  *   - pixelIcon(rows, colour): an 8 × 8 pixel-art SVG from a string grid ('#' = filled, '+' = accent).
  *
  * See also: main.ts, index.html (#hud), styles.css.
@@ -44,7 +47,7 @@ import {
     type Building,
     type Power,
 } from "../core/rules";
-import { BIOME_PALETTES, TRIBES, topColor } from "../core/palette";
+import { BIOME_PALETTES, cssHex, TRIBES, topColor } from "../core/palette";
 import {
     DECO_FLORA,
     DECO_FOOD,
@@ -58,6 +61,7 @@ import {
 } from "../core/world";
 import { KINDS } from "../render/characters";
 import { CLOUD, REFUSE } from "../core/colors";
+import { isTouch } from "../player/device";
 
 const $ = (id: string) => document.getElementById(id)!;
 const last = new Map<string, string>();
@@ -101,6 +105,7 @@ export const ICONS: Record<string, string[]> = {
     down: ["...++...", "...++...", "...++...", "##.++.##", ".##++##.", "..####..", "...##...", "........"],
     in: ["..###...", ".#...#..", "#..+..#.", "#.+++.#.", "#..+..#.", ".#...#..", "..###.#.", "......##"],
     out: ["..###...", ".#...#..", "#.....#.", "#.+++.#.", "#.....#.", ".#...#..", "..###.#.", "......##"],
+    follow: ["..##....", "..##....", ".####.+.", "#.##.+++", "..##..+.", ".#..#...", ".#..#...", "#...#..."],
     reset: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.++.#.", ".#.++.#.", ".######."],
     settle: ["...##...", "..####..", ".######.", "########", ".#....#.", ".#.##.#.", ".#.##.#.", ".######."],
     gather: ["#......#", ".#....#.", "..#++#..", "...++...", "...++...", "..#++#..", ".#....#.", "#......#"],
@@ -208,19 +213,55 @@ let mapGame: Game | null = null;
 const alerts: { x: number; y: number; until: number }[] = [];
 const ALERT_MS = 4000,
     ALERT_APART = 6;
+/** The event log (#h-log): the latest LOG_N alerts with text, each kept LOG_MS; tap one to look there. */
+const log: { text: string; x: number; y: number; until: number }[] = [];
+const LOG_N = isTouch ? 3 : 5,
+    LOG_MS = 20000;
+let logDirty = false;
+let onMapPick = (_x: number, _y: number) => {};
 /**
- * Point the player at trouble on the overview map: a ring pulses there for ALERT_MS. Alerts closer
- * than ALERT_APART cells to a live one only renew it, so a long battle is one ring, not dozens.
+ * Point the player at trouble on the overview map: a ring pulses there for ALERT_MS, and with
+ * `text` a line in the event log. Alerts closer than ALERT_APART cells to a live one only renew
+ * it, so a long battle is one ring and one line, not dozens.
  */
-export function mapAlert(x: number, y: number) {
+export function mapAlert(x: number, y: number, text?: string) {
     const now = performance.now();
     const near = alerts.find((a) => a.until > now && Math.hypot(a.x - x, a.y - y) < ALERT_APART);
     if (near) near.until = now + ALERT_MS;
     else alerts.push({ x, y, until: now + ALERT_MS });
+    if (!text) return;
+    const same = log.find((l) => l.text === text && l.until > now && Math.hypot(l.x - x, l.y - y) < ALERT_APART);
+    if (same) same.until = now + LOG_MS;
+    else {
+        log.unshift({ text, x, y, until: now + LOG_MS });
+        log.length = Math.min(log.length, LOG_N);
+    }
+    logDirty = true;
+}
+
+/** Redraw the event log when it changed or a line ran out (from drawMap, a few times a second). */
+function drawLog(now: number) {
+    const live = log.filter((l) => l.until > now);
+    if (live.length !== log.length) ((log.length = 0), log.push(...live), (logDirty = true));
+    if (!logDirty) return;
+    logDirty = false;
+    $("h-log").replaceChildren(
+        ...log.map((l) => {
+            const li = document.createElement("li");
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = l.text;
+            b.title = "Look there";
+            b.addEventListener("click", () => onMapPick(Math.floor(l.x), Math.floor(l.y)));
+            li.append(b);
+            return li;
+        })
+    );
 }
 const terrainImg = document.createElement("canvas");
 
 export function setupMap(onPick: (x: number, y: number) => void) {
+    onMapPick = onPick;
     const cv = $("h-map") as HTMLCanvasElement;
     cv.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
@@ -234,6 +275,8 @@ export function drawMap(g: Game, camX: number, camY: number) {
     const x = cv.getContext("2d")!;
     const w = g.world;
     if (g !== mapGame || w.version !== mapVersion || g.fogVersion !== mapFog) {
+        // A new world starts with no alerts or log lines from the last one.
+        if (g !== mapGame) ((alerts.length = log.length = 0), (logDirty = true));
         mapGame = g;
         mapVersion = w.version;
         mapFog = g.fogVersion;
@@ -264,19 +307,18 @@ export function drawMap(g: Game, camX: number, camY: number) {
         tx.putImageData(img, 0, 0);
     }
     x.drawImage(terrainImg, 0, 0);
-    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
     // Under the fog only the player's own are drawn.
     const shown = (cx: number, cy: number) => g.explored[Math.floor(cx) + Math.floor(cy) * N] === 1;
     for (const b of g.buildings) {
         if (b.tribe !== PLAYER && !shown(b.x, b.y)) continue;
-        x.fillStyle = hex(TRIBES[b.tribe].primary);
+        x.fillStyle = cssHex(TRIBES[b.tribe].primary);
         x.fillRect(b.x * MAP_PX - 1, b.y * MAP_PX - 1, MAP_PX + 2, MAP_PX + 2);
     }
     // Holy sites: a ring in the holder's colour (pale when unheld).
     g.world.sites.forEach((s, k) => {
         const o = g.siteOwner[k];
         if (!shown(s % N, (s / N) | 0)) return;
-        x.strokeStyle = o < 0 ? "#f0e6c8" : hex(TRIBES[o].primary);
+        x.strokeStyle = o < 0 ? "#f0e6c8" : cssHex(TRIBES[o].primary);
         x.strokeRect((s % N) * MAP_PX - 2.5, ((s / N) | 0) * MAP_PX - 2.5, MAP_PX + 5, MAP_PX + 5);
     });
     for (const k of g.walkers) {
@@ -286,6 +328,7 @@ export function drawMap(g: Game, camX: number, camY: number) {
     }
     // Alerts: a red ring that pulses outward.
     const now = performance.now();
+    drawLog(now);
     for (let k = alerts.length - 1; k >= 0; k--) {
         const a = alerts[k];
         if (a.until <= now) {
@@ -293,7 +336,7 @@ export function drawMap(g: Game, camX: number, camY: number) {
             continue;
         }
         const r = MAP_PX * (2 + ((now / 500) % 1) * 3);
-        x.strokeStyle = hex(REFUSE);
+        x.strokeStyle = cssHex(REFUSE);
         x.lineWidth = 2;
         x.beginPath();
         x.arc(a.x * MAP_PX, a.y * MAP_PX, r, 0, Math.PI * 2);
@@ -405,4 +448,28 @@ export function cellInfo(g: Game, cell: number) {
                     ? `Food: settlements within ${ADJ} grow faster`
                     : `Land · level ${w.h[cell]}`;
     return g.canBuild(cell) ? `${what} · room to build (${g.flatAround(cell)} flat)` : what;
+}
+
+/** Chart size (SVG units) on the end screen. */
+const CHART_W = 200,
+    CHART_H = 56;
+
+/** Both tribes' population over the world (Game.history samples), in their colours; peaks in the label. */
+export function drawChart(svg: SVGSVGElement, history: [number, number][]) {
+    // A world over within one sample has no line to draw.
+    svg.classList.toggle("empty", history.length < 2);
+    const top = Math.max(1, ...history.flat());
+    const x = (k: number) => ((k / Math.max(1, history.length - 1)) * CHART_W).toFixed(1);
+    const y = (v: number) => (CHART_H - 2 - (v / top) * (CHART_H - 4)).toFixed(1);
+    svg.innerHTML = [0, 1]
+        .map(
+            (t) =>
+                `<polyline fill="none" stroke="${cssHex(TRIBES[t].primary)}" stroke-width="2" points="${history.map((p, k) => `${x(k)},${y(p[t])}`).join(" ")}"/>`
+        )
+        .join("");
+    const peak = (t: number) => Math.max(0, ...history.map((p) => p[t]));
+    svg.setAttribute(
+        "aria-label",
+        `Population over the world: yours peaked at ${peak(PLAYER)}, the ${TRIBES[1 - PLAYER].name}'s at ${peak(1 - PLAYER)}`
+    );
 }

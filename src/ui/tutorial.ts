@@ -215,7 +215,7 @@ const ADVANCED: Step[] = [
     {
         title: "Know your rival",
         text: (g) =>
-            `Each rival god has a character, named on the world's card: this one is ${g.persona.name}, who ${g.persona.blurb}. They taunt you as they act; play to their weakness.`,
+            `Each rival god has a character, named on the world's card: this one is ${g.persona.name}, who ${g.persona.blurb}. They taunt you as they act; play to their weakness. Their miracles, battles and any settlement you lose are listed under the map: ${isTouch ? "tap" : "click"} one to look there. The ${isTouch ? "walker button" : "C key"} follows your walkers, champions first.`,
         mark: enemy,
         label: "The Dusk tribe",
     },

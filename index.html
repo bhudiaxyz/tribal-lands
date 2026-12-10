@@ -79,6 +79,7 @@
             </div>
             <div id="h-info" role="status"></div>
             <div id="h-msg" role="status" aria-live="polite"></div>
+            <ol id="h-log" aria-label="Recent events: choose one to look there"></ol>
             <aside id="coach" hidden aria-live="polite" aria-labelledby="coach-title">
                 <p id="coach-step"></p>
                 <h3 id="coach-title"></h3>
@@ -99,6 +100,7 @@
                 <button type="button" data-view="out" aria-label="Zoom out" title="Zoom out (X)"></button>
                 <button type="button" data-view="overlay" aria-label="Planning overlay: flat land, reach, territory" title="Overlay (O)"></button>
                 <button type="button" data-view="speed" aria-label="Game speed: 1×" title="Game speed (T)"></button>
+                <button type="button" data-view="follow" aria-label="Follow your walkers in turn" title="Follow (C)"></button>
                 <button type="button" data-view="reset" aria-label="Reset to the normal view" title="Reset view (0)"></button>
             </div>
             <div id="toolbar">
@@ -133,6 +135,7 @@
             <div class="panel" role="dialog" aria-modal="true" aria-labelledby="pause-title">
                 <h2 id="pause-title">Paused</h2>
                 <p class="p-score"></p>
+                <svg class="p-chart" viewBox="0 0 200 56" preserveAspectRatio="none" role="img"></svg>
                 <nav></nav>
                 <div class="controls">
                     <h3>Controls</h3>

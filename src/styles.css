@@ -259,6 +259,38 @@ kbd {
 #h-msg.show {
     opacity: 1;
 }
+/* The event log: recent alerts under the HUD's top row, each a button that looks there. */
+#h-log {
+    position: absolute;
+    top: calc(max(8px, env(safe-area-inset-top)) + 112px);
+    left: max(8px, env(safe-area-inset-left));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    max-width: min(260px, 44vw);
+}
+#h-log button {
+    max-width: 100%;
+    padding: 2px 8px;
+    border: 1px solid #8a643080;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--sky) 70%, transparent);
+    color: #ffeccc;
+    font: 12px var(--text);
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 0 #000;
+}
+#h-log button:hover,
+#h-log button:focus-visible {
+    border-color: var(--gold);
+}
 
 /* ---- Toolbar -------------------------------------------------------------------------------- */
 #toolbar {
@@ -414,10 +446,6 @@ kbd {
         transform: none;
         grid-template-columns: repeat(2, 40px);
     }
-    #view-ctl [data-view="reset"] {
-        grid-column: span 2;
-        width: auto;
-    }
 }
 /* Left-handed (Options): the joystick on the right, the powers on the left. */
 @media (pointer: coarse) {
@@ -439,10 +467,6 @@ kbd {
         transform: translateX(-50%);
         grid-template-columns: none;
         grid-auto-flow: column;
-    }
-    #view-ctl [data-view="reset"] {
-        grid-column: auto;
-        width: 40px;
     }
     #tb-powers {
         grid-template-columns: repeat(3, 1fr);
@@ -933,8 +957,24 @@ body.playing #boot {
 .panel nav button.primary {
     background: linear-gradient(#ffe8a0, #e8c060);
 }
-#pause[data-kind="over"] .controls {
+#pause[data-kind="over"] .controls,
+#pause[data-kind="pause"] .p-chart,
+.p-chart.empty {
     display: none;
+}
+/* The end screen's population chart (ui/hud.ts drawChart): your line blue, the rival's red. */
+.p-chart {
+    display: block;
+    width: 100%;
+    height: 56px;
+    margin: 8px 0 0;
+    border-bottom: 2px solid #8a6430;
+    border-left: 2px solid #8a6430;
+}
+@media (max-height: 560px) {
+    .p-chart {
+        height: 36px;
+    }
 }
 @media (max-height: 560px) {
     .panel {

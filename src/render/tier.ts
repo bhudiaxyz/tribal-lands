@@ -75,6 +75,11 @@ export interface TierSettings {
     falls: number;
     /** The miniature look: a tilt-shift blur away from the centre band and a colour grade per land. */
     diorama: boolean;
+    /**
+     * Quick-win extras: 1 = sun glints on the sea, worn paths, lightning, night motes;
+     * 2 = rain rings on the sea too. 0 = none (older phones keep their frame time).
+     */
+    extras: number;
 }
 
 const MP = 1e6;
@@ -97,6 +102,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         weather: 7000,
         falls: 28,
         diorama: true,
+        extras: 2,
     },
     "mobile-high": {
         dprCap: 2,
@@ -116,6 +122,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         weather: 3500,
         falls: 18,
         diorama: true,
+        extras: 2,
     },
     mid: {
         dprCap: 1.5,
@@ -135,6 +142,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         weather: 3000,
         falls: 16,
         diorama: false,
+        extras: 1,
     },
     low: {
         dprCap: 1,
@@ -154,6 +162,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         weather: 1500,
         falls: 10,
         diorama: false,
+        extras: 0,
     },
     "very-low": {
         dprCap: 1,
@@ -173,6 +182,7 @@ export const TIER_SETTINGS: Record<Tier, TierSettings> = {
         weather: 0,
         falls: 6,
         diorama: false,
+        extras: 0,
     },
 };
 

@@ -154,18 +154,21 @@ export function terrainChunk(w: World, p: BiomePalette, cx: number, cy: number, 
 const RISE_S = 0.22;
 /** The view's clock (seconds), for the columns easing into place. */
 export const TERRAIN_NOW = { value: 0 };
-/** Cloud shadows' strength on the land (0 = none; render/view.ts scales it by daylight). */
+/** Cloud shadows' strength on the land (0 = none; render/daylight.ts scales it by the light). */
 export const TERRAIN_CLOUD = { value: 0 };
 /** Recent quakes the land judders round: (x, z, start time, radius) each, in world units (view.quakeAt). */
 export const QUAKES = 4;
-export const TERRAIN_QUAKES = { value: Array.from({ length: QUAKES }, () => new THREE.Vector4(0, 0, -99, 1)) };
+/** A start time long past: a quake or crater slot that shows nothing (on a new world too). */
+export const NO_EVENT = -99;
+export const TERRAIN_QUAKES = { value: Array.from({ length: QUAKES }, () => new THREE.Vector4(0, 0, NO_EVENT, 1)) };
 /** The last volcano's crater, glowing as it cools: (x, z, start time, radius) (view.hotAt). */
-export const TERRAIN_HOT = { value: new THREE.Vector4(0, 0, -99, 1) };
+export const TERRAIN_HOT = { value: new THREE.Vector4(0, 0, NO_EVENT, 1) };
 /** Seconds a quake's judder and a crater's glow last; the most a column waits before rising. */
 export const QUAKE_S = 1.2,
     HOT_S = 4;
 const STAGGER_S = 0.14;
-/** The terrain's material: lit vertex colours, moved columns easing from their old height. */
+/** The most of a cell's top tiles a path wears through, so even the busiest way keeps some grass. */
+const PATH_MAX = "0.8";
 /** Quake judder (world units at the epicentre) and the crater's glow (linear RGB, bright enough to bloom). */
 const QUAKE_AMP = "0.12";
 const HOT_RGB = new THREE.Color(EMBER)
@@ -176,9 +179,27 @@ const HOT_RGB = new THREE.Color(EMBER)
 /** Cloud shadows: noise cells per world unit, and their drift (units a second, downwind). */
 const CLOUD_SCALE = "0.1",
     CLOUD_DRIFT = "0.012";
-export function terrainMaterial() {
+/**
+ * Worn paths (tier extras): wear per cell, 0..1 in a texture's red (render/view.ts lays it from
+ * where walkers go), turning that share of a cell's top micro tiles to TERRAIN_PATH.
+ */
+export const TERRAIN_WEAR: { value: THREE.Texture | null } = { value: null };
+export const TERRAIN_PATH = { value: new THREE.Color() };
+
+/**
+ * The terrain's material: lit vertex colours, moved columns easing from their old height.
+ * paths (tier extras): draw the worn paths too (TERRAIN_WEAR must be set before the first frame).
+ */
+export function terrainMaterial(paths = false) {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     m.onBeforeCompile = (sh) => {
+        sh.uniforms.uWear = TERRAIN_WEAR;
+        sh.uniforms.uPath = TERRAIN_PATH;
+        sh.uniforms.uHalf = {
+            get value() {
+                return H0;
+            },
+        };
         sh.uniforms.uNow = TERRAIN_NOW;
         sh.uniforms.uCloud = TERRAIN_CLOUD;
         sh.uniforms.uWind = SWAY_UNIFORMS.uWind;
@@ -196,7 +217,8 @@ export function terrainMaterial() {
                 varying vec2 vCloudXZ;
                 varying float vHot;
                 varying float vShake;
-                varying float vTile;`
+                varying float vTile;
+                varying float vUp;`
             )
             .replace(
                 "#include <begin_vertex>",
@@ -219,6 +241,7 @@ export function terrainMaterial() {
                     vShake = max(vShake, s);
                 }
                 vTile = tile;
+                vUp = normal.y;
                 vCloudXZ = wxz;
                 float hAge = uNow - uHot.z;
                 vHot = hAge >= 0.0 && hAge < ${HOT_S.toFixed(1)}
@@ -238,6 +261,10 @@ export function terrainMaterial() {
                 varying float vHot;
                 varying float vShake;
                 varying float vTile;
+                varying float vUp;
+                uniform sampler2D uWear;
+                uniform vec3 uPath;
+                uniform float uHalf;
                 float cloudHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
                 float cloudNoise(vec2 p) {
                     vec2 i = floor(p), f = fract(p);
@@ -249,6 +276,13 @@ export function terrainMaterial() {
             .replace(
                 "#include <color_fragment>",
                 `#include <color_fragment>
+                ${
+                    paths
+                        ? `// Worn paths: that share of a cell's top micro tiles trodden to dirt.
+                float wear = texture2D(uWear, (vCloudXZ + uHalf) / (2.0 * uHalf)).r * step(0.5, vUp);
+                diffuseColor.rgb = mix(diffuseColor.rgb, uPath * (0.9 + 0.2 * vTile), float(vTile < wear * ${PATH_MAX}));`
+                        : ""
+                }
                 vec2 cq = floor(vCloudXZ * ${MICRO.toFixed(1)}) / ${MICRO.toFixed(1)};
                 vec2 cp = cq * ${CLOUD_SCALE} - uWind * uNow * ${CLOUD_DRIFT};
                 float cn = cloudNoise(cp) * 0.65 + cloudNoise(cp * 2.1 + 7.3) * 0.35;
@@ -262,7 +296,7 @@ export function terrainMaterial() {
                 totalEmissiveRadiance += vec3(${HOT_RGB}) * vHot;`
             );
     };
-    m.customProgramCacheKey = () => "terrain-rise";
+    m.customProgramCacheKey = () => (paths ? "terrain-rise-paths" : "terrain-rise");
     return m;
 }
 

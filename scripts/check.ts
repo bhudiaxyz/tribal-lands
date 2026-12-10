@@ -34,6 +34,7 @@ import {
     RIVAL,
     ROLES,
     TICK,
+    HISTORY_S,
     WEATHER,
     WEATHER_S,
 } from "../src/core/rules.ts";
@@ -737,6 +738,27 @@ for (const n of [0, 1, 2, 3, 5, 8]) {
     );
     save.scores = [];
 }
+// ---- Population history and the rival's remarks ----
+{
+    const g = new Game(3);
+    for (let i = 0; i < 20 * 60; i++) g.update(TICK);
+    ok(g.history.length === 1 + Math.floor(60 / HISTORY_S), "history: a sample at the start and every HISTORY_S");
+    ok(
+        g.history.every((h) => h.length === 2 && h.every((v) => v >= 0)),
+        "history: both tribes' people"
+    );
+    // Falling behind is said once a world, not every think.
+    const lines: string[] = [];
+    const h = new Game(3);
+    h.onEvent = (e) => e.type === "taunt" && lines.push(e.text!);
+    h.tribes[PLAYER].pop = 200;
+    for (let i = 0; i < 20 * 30; i++) {
+        h.tribes[PLAYER].pop = Math.max(h.tribes[PLAYER].pop, 200);
+        h.update(TICK);
+    }
+    const behind = h.persona.lines.behind;
+    ok(lines.filter((l) => l === behind).length === 1, "rival: falling behind is remarked on once");
+}
 // Options came later: a save without them loads with the defaults.
 ok(save.quality === "auto" && save.lefty === false, "Options default to Auto graphics, right-handed touch");
 
@@ -773,6 +795,15 @@ ok(
     Object.values(TIER_SETTINGS).every((t) => t.shadowEvery >= 1 && (t.shadowMap > 0 || t.shadowEvery === 1)),
     "tiers: shadow cadence set, and only where there are shadows"
 );
+{
+    const order = ["high", "mobile-high", "mid", "low", "very-low"] as const;
+    ok(
+        order.every((t, i) => i === 0 || TIER_SETTINGS[t].extras <= TIER_SETTINGS[order[i - 1]].extras) &&
+            TIER_SETTINGS["very-low"].extras === 0 &&
+            TIER_SETTINGS.low.extras === 0,
+        "tiers: extras never rise down the tiers, and the oldest devices have none"
+    );
+}
 
 if (failed) {
     console.error(`${failed} check(s) failed`);

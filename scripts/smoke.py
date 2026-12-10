@@ -94,15 +94,15 @@ def run(p, name, viewport, touch):
         assert box["x"] + box["width"] <= viewport["width"] and box["y"] + box["height"] <= viewport["height"], f"{name}: view button off screen"
         overlap = not (box["x"] + box["width"] <= tb["x"] or tb["x"] + tb["width"] <= box["x"] or box["y"] + box["height"] <= tb["y"] or tb["y"] + tb["height"] <= box["y"])
         assert not overlap, f"{name}: view button overlaps the toolbar"
-    p0 = page.evaluate("window.__view.pitch")
+    p0 = page.evaluate("window.__view.cam.pitch")
     up = page.locator('#view-ctl [data-view="up"]').bounding_box()
     page.mouse.move(up["x"] + up["width"] / 2, up["y"] + up["height"] / 2)
     page.mouse.down()
-    page.wait_for_function(f"window.__view.pitch > {p0} + 0.1", timeout=30_000)
+    page.wait_for_function(f"window.__view.cam.pitch > {p0} + 0.1", timeout=30_000)
     page.mouse.up()
     page.screenshot(path=OUT / f"{name}-tilted.png")
     page.click('#view-ctl [data-view="reset"]')
-    page.wait_for_function(f"Math.abs(window.__view.pitch - {p0}) < 0.01", timeout=30_000)
+    page.wait_for_function(f"Math.abs(window.__view.cam.pitch - {p0}) < 0.01", timeout=30_000)
 
     page.click("#t-pause")
     page.wait_for_selector("#pause.open", timeout=10_000)

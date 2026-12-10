@@ -10,7 +10,7 @@
  *
  * See also: main.ts (boot), styles.css (.ls-emblem animations).
  */
-import { BIOME_PALETTES, shadeHex } from "../core/palette";
+import { BIOME_PALETTES, cssHex, shadeHex } from "../core/palette";
 
 /** The cubes' side faces as shares of the top's colour: the lit left, the shaded right. */
 const SIDE_LIT = 0.76,
@@ -38,18 +38,17 @@ export function drawEmblem(host: HTMLElement) {
         RIGHT = TOP.map((c) => shadeHex(c, SIDE_SHADE));
     /** Micro voxels per cube edge: each face is TILES × TILES micro tiles, each its own shade, as in the game. */
     const TILES = 3;
-    const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
     // One face: its base colour, then the micro tiles over it, spanned by edges e1, e2 from corner o.
     const face = (c: number, o: [number, number], e1: [number, number], e2: [number, number], seed: number) => {
         const [ax, ay] = [e1[0] / TILES, e1[1] / TILES],
             [bx, by] = [e2[0] / TILES, e2[1] / TILES];
-        let f = `<path fill="${hex(c)}" d="M${o[0]} ${o[1]}l${e1[0]} ${e1[1]}l${e2[0]} ${e2[1]}l${-e1[0]} ${-e1[1]}z"/>`;
+        let f = `<path fill="${cssHex(c)}" d="M${o[0]} ${o[1]}l${e1[0]} ${e1[1]}l${e2[0]} ${e2[1]}l${-e1[0]} ${-e1[1]}z"/>`;
         for (let i = 0; i < TILES; i++)
             for (let j = 0; j < TILES; j++) {
                 const k = 0.9 + 0.18 * voxelHash(seed, i, j);
                 const x = +(o[0] + i * ax + j * bx).toFixed(2),
                     y = +(o[1] + i * ay + j * by).toFixed(2);
-                f += `<path fill="${hex(shadeHex(c, k))}" d="M${x} ${y}l${+ax.toFixed(2)} ${+ay.toFixed(2)}l${+bx.toFixed(2)} ${+by.toFixed(2)}l${+(-ax).toFixed(2)} ${+(-ay).toFixed(2)}z"/>`;
+                f += `<path fill="${cssHex(shadeHex(c, k))}" d="M${x} ${y}l${+ax.toFixed(2)} ${+ay.toFixed(2)}l${+bx.toFixed(2)} ${+by.toFixed(2)}l${+(-ax).toFixed(2)} ${+(-ay).toFixed(2)}z"/>`;
             }
         return f;
     };

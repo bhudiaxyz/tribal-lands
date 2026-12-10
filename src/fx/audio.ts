@@ -22,6 +22,8 @@
  */
 import { clamp } from "../core/math";
 const now = () => ctx?.currentTime ?? 0;
+/** Seconds from a lightning flash to its thunder. */
+const THUNDER_S = 0.7;
 
 export const sfx: Record<string, () => void> = {
     build: () => [523, 784].forEach((f, i) => tone(f, 0.12, "triangle", 0.07, f, now() + i * 0.07)),
@@ -40,6 +42,8 @@ export const sfx: Record<string, () => void> = {
     swamp: () => [0, 1, 2, 3].forEach((i) => tone(140 + i * 30, 0.2, "sine", 0.05, 90, now() + i * 0.09)),
     volcano: () => (noise(1.8, 0.25, 700), drum(40, 1.5, 0.3), tone(120, 1.2, "sawtooth", 0.05, 40)),
     flood: () => noise(2.2, 0.18, 2400),
+    // Thunder rolls in a moment after the flash.
+    thunder: () => (noise(1.8, 0.14, 260, now() + THUNDER_S), drum(42, 1.4, 0.16, now() + THUNDER_S)),
     hero: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.22, "square", 0.05, f, now() + i * 0.08)),
     won: () =>
         [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => tone(f, 0.25, "triangle", 0.1, f, now() + i * 0.14)),

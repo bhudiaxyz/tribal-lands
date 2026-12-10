@@ -8,6 +8,7 @@
  * Operations
  *   - clamp(v, lo, hi): v limited to [lo, hi].
  *   - lerp(a, b, t): a .. b by t (not clamped).
+ *   - angleDiff(a, b): the signed shortest turn from b to a (radians, -π .. π).
  *   - rng(seed): the seeded generator every procedural system and the simulation use: mulberry32
  *     (from mayhem-miner), () => number in [0, 1). The same seed always gives the same world,
  *     names and AI choices, so scripts/check.ts can replay games. Cosmetic randomness (sparks)
@@ -18,6 +19,8 @@
 export const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 export const smooth = (a: number, b: number, x: number) => {
     const t = clamp((x - a) / (b - a), 0, 1);
