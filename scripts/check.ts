@@ -57,6 +57,7 @@ import {
     inside,
     xOf,
     yOf,
+    cellAt,
     type World,
 } from "../src/core/world.ts";
 import { rng } from "../src/core/math.ts";
@@ -146,18 +147,34 @@ ok(makeWorld(7).h.join() === makeWorld(7).h.join(), "worlds are deterministic");
     makeWorld(3);
     const at = idx(17, 23);
     ok(xOf(at) === 17 && yOf(at) === 23, "xOf / yOf invert idx");
+    ok(cellAt(17.99, 23.01) === at && cellAt(17, 23) === at, "cellAt floors a position to its cell");
     const cheb = (a: number, b: number) => Math.max(Math.abs(xOf(a) - xOf(b)), Math.abs(yOf(a) - yOf(b)));
     const all = () => true;
     const from = idx(2, 2),
         goal = idx(6, 2);
     const s1 = firstStep(from, all, (c) => c === goal);
     ok(cheb(s1, from) === 1 && cheb(s1, goal) === 3, "a first step lies on a shortest route");
-    ok(firstStep(from, (c) => xOf(c) !== 4, (c) => c === goal) === -1, "a wall with no gap: no route");
-    const gap = firstStep(from, (c) => xOf(c) !== 4 || yOf(c) === 9, (c) => c === goal);
+    ok(
+        firstStep(
+            from,
+            (c) => xOf(c) !== 4,
+            (c) => c === goal
+        ) === -1,
+        "a wall with no gap: no route"
+    );
+    const gap = firstStep(
+        from,
+        (c) => xOf(c) !== 4 || yOf(c) === 9,
+        (c) => c === goal
+    );
     ok(gap >= 0 && yOf(gap) >= 2, "a wall with a gap: the route heads for it");
     // Two blocked side cells: the diagonal between them is not taken.
     const sides = new Set([idx(3, 2), idx(2, 3)]);
-    const s2 = firstStep(from, (c) => !sides.has(c), (c) => c === idx(3, 3));
+    const s2 = firstStep(
+        from,
+        (c) => !sides.has(c),
+        (c) => c === idx(3, 3)
+    );
     ok(s2 >= 0 && s2 !== idx(3, 3), "no cutting a corner between two blocked cells");
 }
 

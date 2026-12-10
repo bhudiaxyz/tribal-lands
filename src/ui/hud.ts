@@ -60,6 +60,7 @@ import {
     VOLCANO_RISE,
     xOf,
     yOf,
+    cellAt,
 } from "../core/world";
 import { KINDS } from "../render/characters";
 import { CLOUD, REFUSE } from "../core/colors";
@@ -310,7 +311,7 @@ export function drawMap(g: Game, camX: number, camY: number) {
     }
     x.drawImage(terrainImg, 0, 0);
     // Under the fog only the player's own are drawn.
-    const shown = (cx: number, cy: number) => g.explored[Math.floor(cx) + Math.floor(cy) * N] === 1;
+    const shown = (cx: number, cy: number) => g.explored[cellAt(cx, cy)] === 1;
     for (const b of g.buildings) {
         if (b.tribe !== PLAYER && !shown(b.x, b.y)) continue;
         x.fillStyle = cssHex(TRIBES[b.tribe].primary);
@@ -432,7 +433,7 @@ export function cellInfo(g: Game, cell: number) {
     const wt = g.wonderAt(cell);
     if (wt >= 0)
         return `${TRIBES[wt].name} Wonder · ${Math.floor((g.tribes[wt].wonder!.progress / WONDER_GOAL) * 100)}% built`;
-    const k = g.walkers.find((k) => Math.floor(k.x) + Math.floor(k.y) * N === cell);
+    const k = g.walkers.find((k) => cellAt(k.x, k.y) === cell);
     if (k)
         return `${TRIBES[k.tribe].name} ${KINDS[k.kind].name.toLowerCase()} · strength ${Math.ceil(k.str)}${k.kind === HERO ? " · champion" : ""}`;
     if (w.h[cell] <= w.sea) return "Water";

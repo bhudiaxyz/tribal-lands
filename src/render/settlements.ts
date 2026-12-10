@@ -29,7 +29,7 @@
 import * as THREE from "three";
 import type { Game } from "../core/game";
 import { ALIGN_ON, ERAS, WONDER_GOAL } from "../core/rules";
-import { N, type World, xOf, yOf } from "../core/world";
+import { cellAt, type World, xOf, yOf } from "../core/world";
 import { SHAMAN, walkerModel, type Character } from "./characters";
 import {
     bannerGeo,
@@ -154,7 +154,7 @@ export class Settlements {
 
     /** A settlement grew a level: scaffolding goes up round it for a moment. */
     scaffold(x: number, y: number) {
-        const i = Math.floor(x) + Math.floor(y) * N;
+        const i = cellAt(x, y);
         const s = this.building.find((b) => b.i === i);
         if (s) s.t = SCAFFOLD_S;
         else if (this.building.length < SCAFFOLD_CAP) this.building.push({ i, t: SCAFFOLD_S });

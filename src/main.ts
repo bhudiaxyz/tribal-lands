@@ -60,7 +60,7 @@ import { Game } from "./core/game";
 import { TRIBES } from "./core/palette";
 import { BOONS, boonsFor, CHALLENGES, GOAL_HOLD, GOALS, dailyN, difficulty, MODES, todaySeed } from "./core/difficulty";
 import { markHelpSeen, recordDaily, recordLoss, recordWin, save, setMode, totalStars } from "./store/local_scores";
-import { N, xOf, yOf } from "./core/world";
+import { cellAt, xOf, yOf } from "./core/world";
 import { resumeAudio, setWar, sfx, suspendAudio, toggleMute, unlock } from "./fx/audio";
 import { enterFullscreen, isTouch, keepAwake, REDUCED_MOTION } from "./player/device";
 import { clearInput, HELP, pollPads, readCamera, setPadHandler, setupInput } from "./player/input";
@@ -575,7 +575,7 @@ function onEvent(e: GameEvent) {
         view.fx.play("build", e.x, e.y);
     }
     // Farming: people leaving a settlement fed by food patches carry the harvest out.
-    if (e.type === "spawn" && g.at[Math.floor(e.x) + Math.floor(e.y) * N]?.food) view.fx.play("harvest", e.x, e.y);
+    if (e.type === "spawn" && g.at[cellAt(e.x, e.y)]?.food) view.fx.play("harvest", e.x, e.y);
     if (e.type === "clash") (view.burst(e.x, e.y, WHITE, 8, 2), clashes++, mapAlert(e.x, e.y, "Battle"));
     if (e.type === "die" || e.type === "drown" || e.type === "sink") {
         view.burst(e.x, e.y, col, 12, 2);
@@ -691,8 +691,6 @@ function togglePause() {
     if (paused) resume();
     else showPause("pause");
 }
-
-// ---- Frame ---------------------------------------------------------------------------------------
 
 // ---- Frame loop and idle (after thrust-force) -----------------------------------------------------
 

@@ -29,7 +29,7 @@
 import * as THREE from "three";
 import type { Game } from "../core/game";
 import { TRIBES, type BiomePalette } from "../core/palette";
-import { idx, MAX_N, N, xOf, yOf } from "../core/world";
+import { idx, MAX_N, N, xOf, yOf, cellAt } from "../core/world";
 import { WHITE } from "../core/colors";
 import { BV, faceGeometry, voxelFaces } from "./voxel";
 import { cellX, cellZ, STEP, TERRAIN_PATH, TERRAIN_WEAR } from "./terrain";
@@ -143,7 +143,7 @@ export class Territory {
         for (let i = 0; i < wear.length; i++) wear[i] *= fade;
         for (const k of g.walkers)
             if (k.x !== k.px || k.y !== k.py) {
-                const i = idx(Math.floor(k.x), Math.floor(k.y));
+                const i = cellAt(k.x, k.y);
                 wear[i] = Math.min(1, wear[i] + PATH_ADD);
             }
         for (let i = 0; i < wear.length; i++) data[i] = wear[i] * 255;

@@ -280,8 +280,36 @@ export const ALIGN_ON = 0.35;
 export const KIND_GROW = 1.15,
     WRATH_DISCOUNT = 0.85,
     WRATH_HIT = 1.25;
+/** Alignment fades towards neutral by ALIGN_FADE a tick, and gains ALIGN_GROW each time a settlement grows a level. */
+export const ALIGN_FADE = 0.004,
+    ALIGN_GROW = 0.004;
+/**
+ * A benevolent tribe's pull: a small enemy settlement (level 1 or less) within CONVERT_R cells
+ * (Chebyshev) of one of its settlements of CONVERT_LEVEL or more may defect, each second with
+ * chance CONVERT_RATE × alignment.
+ */
+export const CONVERT_LEVEL = 4,
+    CONVERT_R = 5,
+    CONVERT_RATE = 0.02;
+/** Mana a second: 1 + MANA_PER_POP per person (and prayer), at most MANA_RATE_MAX, plus held sites. */
+export const MANA_PER_POP = 0.01,
+    MANA_RATE_MAX = 8;
 /** Strength a walker gains when it becomes a champion (the Champion power, the champion challenge). */
 export const HERO_STR = 30;
+/** A champion storming a settlement counts this many times its strength. */
+export const HERO_STORM = 2;
+/** Walkers fight an enemy within MEET_R cells (each axis); gather at the totem within MUSTER_R, at a wonder within WONDER_R. */
+export const MEET_R = 0.6,
+    MUSTER_R = 0.7,
+    WONDER_R = 1.6;
+/** Cells (Chebyshev) round a cell whose flat land a settlement counts (FLAT_FOR), and kept free of other settlements. */
+export const FLAT_R = 2,
+    BUILD_GAP = 2;
+/** The rival's mana on a war chest challenge world (core/difficulty.ts CHALLENGES). */
+export const WARCHEST_MANA = 400;
+/** Slow rules (levels, alignment, holy sites, fog, the end) run once a second; fighters rethink every RETHINK_TICKS. */
+export const SLOW_TICKS = Math.round(1 / TICK),
+    RETHINK_TICKS = 2 * SLOW_TICKS;
 /** Flatten is refused this close (cells, Chebyshev) to any wonder: its spread could topple it. */
 export const WONDER_GUARD = 3;
 

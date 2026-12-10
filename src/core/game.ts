@@ -124,6 +124,22 @@ import {
     WRATH_HIT,
     PLAYER,
     RIVAL,
+    ALIGN_FADE,
+    ALIGN_GROW,
+    BUILD_GAP,
+    CONVERT_LEVEL,
+    CONVERT_R,
+    CONVERT_RATE,
+    FLAT_R,
+    HERO_STORM,
+    MANA_PER_POP,
+    MANA_RATE_MAX,
+    MEET_R,
+    MUSTER_R,
+    RETHINK_TICKS,
+    SLOW_TICKS,
+    WARCHEST_MANA,
+    WONDER_R,
 } from "./rules";
 import {
     DECO_FOOD,
@@ -149,6 +165,7 @@ import {
     type World,
     xOf,
     yOf,
+    cellAt,
 } from "./world";
 
 export class Game {
@@ -278,7 +295,7 @@ export class Game {
     /** The band challenge's head start for the rival (core/difficulty.ts CHALLENGES). */
     private applyChallenge() {
         const rv = this.tribes[RIVAL];
-        if (this.challenge === "warchest") rv.mana = 400;
+        if (this.challenge === "warchest") rv.mana = WARCHEST_MANA;
         if (this.challenge === "champion") {
             const k = this.walkers.find((w) => w.tribe === RIVAL);
             if (k) ((k.kind = HERO), (k.str += HERO_STR));
@@ -386,8 +403,8 @@ export class Game {
             y = yOf(i),
             h = this.world.h[i];
         let c = 0;
-        for (let dy = -2; dy <= 2; dy++)
-            for (let dx = -2; dx <= 2; dx++)
+        for (let dy = -FLAT_R; dy <= FLAT_R; dy++)
+            for (let dx = -FLAT_R; dx <= FLAT_R; dx++)
                 if ((dx || dy) && inside(x + dx, y + dy) && this.flatFree(idx(x + dx, y + dy), h)) c++;
         return c;
     }
@@ -398,8 +415,9 @@ export class Game {
         if (!isLand(w, i) || !openDeco(w.deco[i]) || this.wonderAt(i) >= 0 || w.sites.includes(i)) return false;
         const x = xOf(i),
             y = yOf(i);
-        for (let dy = -2; dy <= 2; dy++)
-            for (let dx = -2; dx <= 2; dx++) if (inside(x + dx, y + dy) && this.at[idx(x + dx, y + dy)]) return false;
+        for (let dy = -BUILD_GAP; dy <= BUILD_GAP; dy++)
+            for (let dx = -BUILD_GAP; dx <= BUILD_GAP; dx++)
+                if (inside(x + dx, y + dy) && this.at[idx(x + dx, y + dy)]) return false;
         return true;
     }
 
@@ -631,7 +649,7 @@ export class Game {
         if (this.ticks % Math.round(HISTORY_S / TICK) === 0) this.sampleHistory();
         this.stepWeather();
         for (const rv of this.rivals) rv.tick();
-        if (this.ticks % 20 === 0) {
+        if (this.ticks % SLOW_TICKS === 0) {
             for (const b of this.buildings) this.relevel(b);
             this.neighbours();
             this.drift();
@@ -648,7 +666,7 @@ export class Game {
         for (const w of this.walkers) if (!w.dead) this.stepWalker(w);
         if (this.walkers.some((w) => w.dead)) this.walkers = this.walkers.filter((w) => !w.dead);
         this.count();
-        if (this.ticks % 20 === 0) this.checkEnd();
+        if (this.ticks % SLOW_TICKS === 0) this.checkEnd();
     }
 
     /**
@@ -688,14 +706,17 @@ export class Game {
      */
     private drift() {
         for (const [t, tr] of this.tribes.entries()) {
-            tr.align -= Math.sign(tr.align) * Math.min(Math.abs(tr.align), 0.004);
+            tr.align -= Math.sign(tr.align) * Math.min(Math.abs(tr.align), ALIGN_FADE);
             if (tr.align <= ALIGN_ON) continue;
             for (const b of this.buildings) {
                 if (b.tribe === t || b.level > 1) continue;
                 const near = this.buildings.some(
-                    (o) => o.tribe === t && o.level >= 4 && Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) <= 5
+                    (o) =>
+                        o.tribe === t &&
+                        o.level >= CONVERT_LEVEL &&
+                        Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) <= CONVERT_R
                 );
-                if (near && this.r() < 0.02 * tr.align) {
+                if (near && this.r() < CONVERT_RATE * tr.align) {
                     b.tribe = t as Tribe;
                     this.tribes[t].stats.conquered++;
                     this.emit("defect", t as Tribe, b.x + 0.5, b.y + 0.5);
@@ -718,7 +739,7 @@ export class Game {
             const held = this.siteOwner.filter((o) => o === i).length;
             t.mana = Math.min(
                 MAX_MANA,
-                t.mana + TICK * (Math.min(8, 1 + (t.pop + prayer[i]) * 0.01) + SITE_MANA * held)
+                t.mana + TICK * (Math.min(MANA_RATE_MAX, 1 + (t.pop + prayer[i]) * MANA_PER_POP) + SITE_MANA * held)
             );
             t.peak = Math.max(t.peak, t.pop);
             while (t.era < ERAS.length - 1 && t.peak >= ERAS[t.era + 1].pop) {
@@ -758,7 +779,7 @@ export class Game {
         if (lv > b.level) {
             this.emit("grow", b.tribe, b.x + 0.5, b.y + 0.5);
             const tr = this.tribes[b.tribe];
-            tr.align = Math.min(1, tr.align + 0.004);
+            tr.align = Math.min(1, tr.align + ALIGN_GROW);
         }
         b.level = lv;
         b.pop = Math.min(b.pop, capOf(b));
@@ -839,7 +860,7 @@ export class Game {
         }
         // Fight any enemy within reach.
         for (const o of this.walkers) {
-            if (o.dead || o.tribe === w.tribe || Math.abs(o.x - w.x) > 0.6 || Math.abs(o.y - w.y) > 0.6) continue;
+            if (o.dead || o.tribe === w.tribe || Math.abs(o.x - w.x) > MEET_R || Math.abs(o.y - w.y) > MEET_R) continue;
             if (w.foe !== o.id) {
                 if (o.foe !== w.id) this.emit("clash", w.tribe, (w.x + o.x) / 2, (w.y + o.y) / 2);
                 w.foe = o.id;
@@ -865,7 +886,7 @@ export class Game {
         if (b && b.tribe !== w.tribe) {
             // Storming a settlement is decided at once, strength against the people inside
             // (a champion counts double).
-            const hit = w.str * (w.kind === HERO ? 2 : 1);
+            const hit = w.str * (w.kind === HERO ? HERO_STORM : 1);
             if (hit <= b.pop) {
                 b.pop -= hit;
                 this.tribes[b.tribe].stats.slain++;
@@ -874,7 +895,7 @@ export class Game {
             this.tribes[b.tribe].stats.lost++;
             this.tribes[w.tribe].stats.conquered++;
             // A garrison stays; any strength to spare marches on.
-            const left = w.str - b.pop / (w.kind === HERO ? 2 : 1);
+            const left = w.str - b.pop / (w.kind === HERO ? HERO_STORM : 1);
             b.tribe = w.tribe;
             b.pop = Math.min(capOf(b), left);
             w.str = left - b.pop;
@@ -892,7 +913,7 @@ export class Game {
         const dx = w.tx - w.x,
             dy = w.ty - w.y;
         const d = Math.hypot(dx, dy);
-        if (d < 0.05 || (beh === "fight" && this.ticks % 40 === w.id % 40)) {
+        if (d < 0.05 || (beh === "fight" && this.ticks % RETHINK_TICKS === w.id % RETHINK_TICKS)) {
             this.think(w, beh);
             return;
         }
@@ -900,7 +921,7 @@ export class Game {
         const s = Math.min(d, TICK * WALK_SPEED * sand * (w.kind === HERO ? 1.5 : 1));
         const nx = w.x + (dx / d) * s,
             ny = w.y + (dy / d) * s;
-        const ni = idx(Math.floor(nx), Math.floor(ny));
+        const ni = cellAt(nx, ny);
         if (!inside(Math.floor(nx), Math.floor(ny)) || !this.walkable(ni)) {
             // Walkers see water and swamp ahead and turn aside (they only drown when it rises under them).
             w.tx = w.x;
@@ -923,10 +944,10 @@ export class Game {
             const goal = won ? won.i : tr.totem;
             const tx = xOf(goal) + 0.5,
                 ty = yOf(goal) + 0.5;
-            if (Math.hypot(tx - w.x, ty - w.y) < (won ? 1.6 : 0.7)) {
+            if (Math.hypot(tx - w.x, ty - w.y) < (won ? WONDER_R : MUSTER_R)) {
                 if (won) return this.donate(w, won);
                 for (const o of this.walkers)
-                    if (o !== w && !o.dead && o.tribe === w.tribe && Math.hypot(o.x - w.x, o.y - w.y) < 0.7) {
+                    if (o !== w && !o.dead && o.tribe === w.tribe && Math.hypot(o.x - w.x, o.y - w.y) < MUSTER_R) {
                         w.str += o.str;
                         w.kind = Math.max(w.kind, o.kind);
                         o.dead = true;
@@ -994,7 +1015,7 @@ export class Game {
         this.tribes.forEach((t, k) => {
             if (t.wonder) this.mask[t.wonder.i] |= 1 << k;
         });
-        for (const w of this.walkers) if (!w.dead) this.mask[idx(Math.floor(w.x), Math.floor(w.y))] |= 1 << w.tribe;
+        for (const w of this.walkers) if (!w.dead) this.mask[cellAt(w.x, w.y)] |= 1 << w.tribe;
     }
 
     /** Land without swamp, or thick ice (walkers won't step onto thin ice). */

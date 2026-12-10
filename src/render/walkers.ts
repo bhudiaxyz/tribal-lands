@@ -27,7 +27,7 @@ import * as THREE from "three";
 import type { Game } from "../core/game";
 import { angleDiff } from "../core/math";
 import { HERO, MAX_WALKERS, type Walker } from "../core/rules";
-import { idx, type World } from "../core/world";
+import { cellAt, type World } from "../core/world";
 import { walkerModel, type Character } from "./characters";
 import { blobGeometry } from "./surfaces";
 import { H0, STEP } from "./terrain";
@@ -185,4 +185,4 @@ export class Walkers {
     }
 }
 
-const cellTop = (w: World, k: Walker) => w.h[idx(Math.floor(k.x), Math.floor(k.y))] * STEP;
+const cellTop = (w: World, k: Walker) => w.h[cellAt(k.x, k.y)] * STEP;

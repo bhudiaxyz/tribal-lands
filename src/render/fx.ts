@@ -47,6 +47,7 @@ import {
     type World,
     xOf,
     yOf,
+    cellAt,
 } from "../core/world";
 import type { Effects, Spray } from "../fx/effects";
 import { H0, STEP, type Snapshot } from "./terrain";
@@ -394,8 +395,7 @@ export class WorldFx {
         for (; this.moteT >= 1; this.moteT--) {
             const x = cx + (Math.random() - 0.5) * 2 * MOTE_R,
                 y = cy + (Math.random() - 0.5) * 2 * MOTE_R;
-            if (!inside(Math.floor(x), Math.floor(y)) || (!ember && w.h[idx(Math.floor(x), Math.floor(y))] <= w.sea))
-                continue;
+            if (!inside(Math.floor(x), Math.floor(y)) || (!ember && w.h[cellAt(x, y)] <= w.sea)) continue;
             this.effects.burst(
                 this.at(x, y, 0.3 + Math.random() * 0.8),
                 ember ? this.embers : this.flies,

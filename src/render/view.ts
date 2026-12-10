@@ -69,6 +69,7 @@ import {
     type World,
     xOf,
     yOf,
+    cellAt,
 } from "../core/world";
 import { createBirds } from "../fx/birds";
 import { createClouds } from "../fx/clouds";
@@ -543,7 +544,7 @@ export class View {
         for (let k = 0; k < WILD_N * 8 && this.animals.length < WILD_N; k++) {
             const x = 1 + Math.random() * (N - 2),
                 y = 1 + Math.random() * (N - 2);
-            if (w.h[Math.floor(x) + Math.floor(y) * N] > w.sea)
+            if (w.h[cellAt(x, y)] > w.sea)
                 this.animals.push({ x, y, tx: x, ty: y, wait: Math.random() * 4, yaw: Math.random() * 6.3, hop: 0 });
         }
 
@@ -744,8 +745,7 @@ export class View {
     /** Animals graze, then trot to a nearby land cell; they sit on the ground and hop as they go. */
     private syncWildlife(g: Game, dt: number) {
         const w = g.world;
-        const land = (x: number, y: number) =>
-            x >= 1 && y >= 1 && x < N - 1 && y < N - 1 && w.h[Math.floor(x) + Math.floor(y) * N] > w.sea;
+        const land = (x: number, y: number) => x >= 1 && y >= 1 && x < N - 1 && y < N - 1 && w.h[cellAt(x, y)] > w.sea;
         this.animals.forEach((a, n) => {
             const dx = a.tx - a.x,
                 dy = a.ty - a.y,
@@ -764,7 +764,7 @@ export class View {
                 a.yaw = Math.atan2(-dy, dx);
                 a.hop += dt * 9;
             }
-            const i = Math.floor(a.x) + Math.floor(a.y) * N;
+            const i = cellAt(a.x, a.y);
             const lift = REDUCED_MOTION ? 0 : Math.abs(Math.sin(a.hop)) * 0.08;
             this.q.setFromAxisAngle(UP, a.yaw);
             this.s.setScalar(1);

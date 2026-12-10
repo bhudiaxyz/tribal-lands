@@ -20,7 +20,7 @@
  *     onto `changed` (the game destroys buildings standing on those cells).
  *   - quake / volcano / swamp / flood: the terrain side of the divine powers.
  *   - relax(h): the one-step rule as a fix-point (generation, and tests).
- *   - idx(x, y) / xOf(i) / yOf(i), inside, NEIGH8: the cell grid.
+ *   - idx(x, y) / xOf(i) / yOf(i) / cellAt(x, y), inside, NEIGH8: the cell grid.
  *   - firstStep(from, walkable, goal): the first step of a shortest 8-way route (walkers).
  *
  * Highlights
@@ -85,6 +85,8 @@ export const idx = (x: number, y: number) => y * N + x;
 /** A cell index's column and row (the inverse of idx). */
 export const xOf = (i: number) => i % N;
 export const yOf = (i: number) => (i / N) | 0;
+/** The cell under a position (walkers, events: fractional cells). */
+export const cellAt = (x: number, y: number) => idx(Math.floor(x), Math.floor(y));
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N;
 export const isLand = (w: World, i: number) => w.h[i] > w.sea;
 export const NEIGH8 = [

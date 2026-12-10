@@ -49,7 +49,7 @@ import {
     WEATHER_NOTE,
     type PowerInfo,
 } from "../core/rules";
-import { N, xOf, yOf } from "../core/world";
+import { cellAt, xOf, yOf } from "../core/world";
 import { isTouch } from "../player/device";
 
 type Tally = Record<string, number>;
@@ -76,7 +76,7 @@ function home(g: Game) {
     const b = mine(g)[0];
     if (b) return b.i;
     const w = g.walkers.find((w) => w.tribe === PLAYER);
-    return w ? Math.floor(w.x) + Math.floor(w.y) * N : g.tribes[PLAYER].totem;
+    return w ? cellAt(w.x, w.y) : g.tribes[PLAYER].totem;
 }
 /** The player's smallest settlement: the one flattening helps most. */
 function smallest(g: Game) {
@@ -92,7 +92,7 @@ function enemy(g: Game) {
         bd = Infinity;
     const near = (x: number, y: number) => {
         const d = Math.hypot(x - hx, y - hy);
-        if (d < bd) ((bd = d), (best = Math.floor(x) + Math.floor(y) * N));
+        if (d < bd) ((bd = d), (best = cellAt(x, y)));
     };
     for (const b of g.buildings) if (b.tribe === RIVAL) near(b.x, b.y);
     if (best < 0) for (const w of g.walkers) if (w.tribe === RIVAL) near(w.x, w.y);
