@@ -111,7 +111,9 @@ tribes), terrain radii in `core/world.ts` (`QUAKE_R`, `SWAMP_R`), colours in `co
   halfway through, so it is full size (`MAX_N`) from band 5 on. The mode and the adaptive ease
   don't change it, so a world is the same island on every try. `N` in `core/world.ts` is the
   size of the world made last, read live by every module: one world is in play at a time.
-  Buffers that outlive a world (the game's pathfinding scratch, the decor instance caps) are
+  Cells are indices `y × N + x`: convert with `idx` / `xOf` / `yOf`, and a walker's or event's
+  fractional position with `cellAt`, rather than by hand.
+  Buffers that outlive a world (the pathfinding scratch in `core/world.ts` `firstStep`, the decor instance caps) are
   sized `MAX_N × MAX_N`; the view re-derives its chunk grid and half-width (`fitTerrain`) and the
   overview map resizes on each new world.
 - **Shape:** fbm value noise is shaped into an island by a mixed radial / square falloff.
