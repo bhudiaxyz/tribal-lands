@@ -164,9 +164,10 @@ decor and is reported; the game ruins any building on a changed cell.
   Walkers leave `× 1, 1.15, 1.3` stronger; the view dresses buildings and gear for the era.
 - **Alignment** (`align`, −1 wrathful … +1 benevolent): each power has an `align` shift (Blessing
   +0.12, the Wonder +0.05, quake −0.06, swamp −0.05, volcano −0.1, flood −0.12, champion −0.02);
-  each settlement level-up adds +0.004, and it drifts back toward 0 by 0.004 a second. Past
+  each settlement level-up adds `ALIGN_GROW` (+0.004), and it drifts back toward 0 by `ALIGN_FADE`
+  (0.004) a second. Past
   `ALIGN_ON` (0.35): benevolent tribes grow 15% faster, and each of their keeps and castles may win
-  over an enemy tent or hut within 5 cells (2% × align a second); wrathful tribes' walkers hit 25%
+  over an enemy tent or hut within `CONVERT_R` (5) cells (`CONVERT_RATE`, 2% × align a second); wrathful tribes' walkers hit 25%
   harder and their warlike miracles (`wrath`) cost 15% less (`costOf`).
 - **Wonder:** cast on a level, empty 3 × 3 site within reach (one per tribe). Gathering walkers
   march to it and give it their strength (`donate`); at `WONDER_GOAL` (800) its tribe wins.
@@ -183,7 +184,7 @@ decor and is reported; the game ruins any building on a changed cell.
 - **Combat:**
   - Enemy walkers within 0.6 cells fight. Each loses
     `2 + 0.25 × foe.str + 0.5 × foe.kind (+6 for a champion)` per second.
-  - A walker on an enemy building storms it at once. If its strength (×2 for a champion) beats
+  - A walker on an enemy building storms it at once. If its strength (× `HERO_STORM` for a champion) beats
     the people inside, it takes the building, leaves a garrison and marches on with what's left.
     Otherwise it dies and the defenders lose that much.
 - **Pathfinding:** walkers step along a breadth-first search over walkable land (no water, no
@@ -192,8 +193,8 @@ decor and is reported; the game ruins any building on a changed cell.
   so it is then free to fight), then to the nearest reachable enemy walker, settlement or wonder.
   With no land route they count as `stuck`, and settle meanwhile.
 - **Hazards:** a walker standing on water drowns; on swamp it sinks (the swamp is used up).
-- **Mana:** `+(1 + pop × 0.01)` per second, with temple people counted twice, capped at 8/s and
-  500 total. Costs are in `POWERS`.
+- **Mana:** `+(1 + pop × MANA_PER_POP)` per second, with temple people counted twice, capped at
+  `MANA_RATE_MAX` (8/s) and 500 total. Costs are in `POWERS`.
 - **Influence:** raise, lower, flatten, the totem and the Wonder only work within 5 cells
   (Chebyshev) of the tribe's buildings, walkers or totem (7 for the player on the first difficulty
   band), more round watchtowers (`influenceMap` is the same rule as a map).

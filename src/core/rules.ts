@@ -14,7 +14,9 @@
  *     (TEMPLE_*, ARMOURY_STR, HEALER_GROW, HEALED_GROW, GRANARY_CAP, TOWER_*); their blurbs are
  *     written from the same constants.
  *   - ERAS; HERO, HERO_STR, MAX_WALKERS, WALK_SPEED, INFLUENCE, MAX_MANA, WONDER_GOAL, WONDER_GUARD,
- *     BANNER_NEAR, BLESS_*, FOOD_*, ALIGN_ON, KIND_GROW, WRATH_*; TICK (20 Hz).
+ *     BANNER_NEAR, BLESS_*, FOOD_*, ALIGN_*, CONVERT_*, KIND_GROW, WRATH_*, MANA_*, HERO_STORM,
+ *     MEET_R, MUSTER_R, WONDER_R, FLAT_R, BUILD_GAP, WARCHEST_MANA; TICK (20 Hz), SLOW_TICKS (the
+ *     once-a-second rules), RETHINK_TICKS.
  *   - PLAYER / RIVAL: the two tribes' ids.
  *   - Types: Tribe, Behaviour, Power, Building, Walker, Wonder, TribeState, GameEvent.
  *
@@ -280,7 +282,7 @@ export const ALIGN_ON = 0.35;
 export const KIND_GROW = 1.15,
     WRATH_DISCOUNT = 0.85,
     WRATH_HIT = 1.25;
-/** Alignment fades towards neutral by ALIGN_FADE a tick, and gains ALIGN_GROW each time a settlement grows a level. */
+/** Alignment fades towards neutral by ALIGN_FADE a second, and gains ALIGN_GROW each time a settlement grows a level. */
 export const ALIGN_FADE = 0.004,
     ALIGN_GROW = 0.004;
 /**
