@@ -72,10 +72,14 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s
 export const esc = (s: string) =>
     s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
+/** The item that always comes last in the main menu, at the foot of the grid. */
+const MENU_LAST = "Options";
+
 export function renderMainMenu(items: MenuItem[]) {
     const nav = $(".ls-menu");
+    const ordered = [...items.filter((it) => it.label !== MENU_LAST), ...items.filter((it) => it.label === MENU_LAST)];
     nav.replaceChildren(
-        ...items.map((it) => {
+        ...ordered.map((it) => {
             const b = document.createElement("button");
             b.type = "button";
             b.className = "menu-btn";

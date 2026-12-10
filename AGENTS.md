@@ -28,6 +28,7 @@ Instructions for coding agents working in this repository. Explicit user instruc
 - Rendering quality is tiered (`render/tier.ts`); test with `?tier=high|mobile-high|mid|low`. The touch layout comes from `pointer: coarse` CSS in `src/styles.css`.
 - Keep the `tl-save` localStorage format backward-compatible (`store/local_scores.ts`: reached, won, stars, daily, mode, losses, seenHelp, name, scores, quality, lefty). Add fields with defaults; never rename or repurpose one. Don't invalidate players' progress.
 - Keep the frame loop's idle behaviour (main.ts, CONTRIBUTING.md §15): anything that starts animation from outside the frame loop must call `wake()`.
+- Main menu (`ui/menu.ts` `renderMainMenu`, the splash in `index.html` / `src/styles.css`): never more than two columns; Options is always the last item, at the foot; the best line (`.ls-best`) always sits between the tagline and the menu, with clear space below the tagline. `scripts/smoke.py` asserts all three.
 - All worlds, names, characters, art, sound and music are original. Don't copy layouts, names or assets from existing games.
 
 ## Working

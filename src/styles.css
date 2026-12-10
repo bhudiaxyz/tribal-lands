@@ -864,6 +864,13 @@ body.playing #boot {
 .ls-tip {
     animation: ls-pulse 1.6s ease-in-out infinite;
 }
+/* The best line always sits between the tagline and the menu, with clear space above it. */
+.ls-best {
+    margin: 20px 0 0;
+}
+.ls-best:empty {
+    display: none;
+}
 #boot.ready .ls-load,
 #boot.ready .ls-tip {
     display: none;
@@ -950,7 +957,7 @@ body.playing #boot {
 #boot.ready .ls-controls {
     display: block;
 }
-/* Two columns wherever two buttons and the gap fit. */
+/* Two columns wherever two buttons and the gap fit; never more than two (scripts/smoke.py). */
 @media (min-width: 520px) {
     .ls-menu {
         --menu-cols: 2;

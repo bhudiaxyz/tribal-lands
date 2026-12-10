@@ -569,7 +569,10 @@ The view controls work on every device:
 The `#view-ctl` buttons (turn, tilt, zoom; hold to repeat; overlay, speed, follow; ⌂ resets) are shown on desktop and
 touch alike: a column on the right edge on desktop, a 2-column grid under the pause button in
 touch portrait, a row along the bottom centre in touch landscape. Menus are plain buttons (`ui/menu.ts`) driven by mouse,
-touch, arrows and gamepad.
+touch, arrows and gamepad. The main menu keeps three rules, asserted by `scripts/smoke.py`: at most two
+columns (`--menu-cols`), Options always last (`MENU_LAST`, moved to the end by `renderMainMenu`),
+and the best line (`.ls-best`, hidden while empty) between the tagline and the menu, 20 px below
+the tagline.
 
 **Feedback.** Event sounds come from where they happen (`sfxAt` in `fx/audio.ts`, `hear` in
 main.ts): panned by where they lie across the screen (at most `PAN`) and fading with distance from

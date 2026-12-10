@@ -53,6 +53,15 @@ def run(p, name, viewport, touch):
 
     labels = page.locator(".ls-menu .menu-btn span").all_inner_texts()
     assert "Daily world" in labels and "Difficulty" in labels and "Tutorials" in labels, f"{name}: menu items {labels}"
+    # Main menu rules: Options last, at most two columns, the best line between tagline and menu.
+    assert labels[-1] == "Options", f"{name}: Options is not the last menu item {labels}"
+    cols = page.eval_on_selector(".ls-menu", "m => getComputedStyle(m).gridTemplateColumns.split(' ').length")
+    assert cols <= 2, f"{name}: main menu has {cols} columns"
+    page.eval_on_selector(".ls-best", "e => (e.textContent = 'Worlds won: 3')")
+    sub, best, menu = (page.locator(s).bounding_box() for s in (".ls-sub", ".ls-best", ".ls-menu"))
+    assert best and menu and best["y"] + best["height"] <= menu["y"], f"{name}: best line not above the menu"
+    assert not sub or not page.locator(".ls-sub").is_visible() or best["y"] - (sub["y"] + sub["height"]) >= 12, f"{name}: no space between tagline and best line"
+    page.eval_on_selector(".ls-best", "e => (e.textContent = '')")
     diff = lambda: page.locator(".ls-menu .menu-btn", has_text="Difficulty")
     before = diff().inner_text()
     diff().click()
