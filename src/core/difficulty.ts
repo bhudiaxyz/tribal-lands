@@ -6,37 +6,6 @@
  *   steadily, one band of ten worlds at a time (the same curve as mayhem-miner's caverns and
  *   thrust-force's planets).
  *
- * Operations
- *   - difficulty(n): the knobs for world n (0-based). With band = ⌊n / 10⌋ and
- *     within = (n mod 10) / 9, progress is t = (band + 0.2 · within) / 9.2: inside a band the
- *     curve creeps up only 20% of a band step, each new band is a clear step up, and it
- *     saturates at world 100 (MAX_DIFFICULTY_AT).
- *   - Knobs: the rival's skill (how often it thinks, how much it does, how bold it is), both
- *     tribes' starting mana and walkers, the share of the island under the sea, and the
- *     player's extra reach on the first band, and the island's size (WORLD_SIZE).
- *   - worldSize(n): the island's width in cells, from WORLD_SIZE[0] up to WORLD_SIZE[1]: it
- *     grows SIZE_BAND_STEP cells at the start of every band and SIZE_MID_STEP halfway through,
- *     then holds at full size. Not shifted by the mode, so a world is the same island in every
- *     mode and on a retry.
- *   - The rival's tools arrive a band at a time (RIVAL_UNLOCKS), so each is met on its own:
- *     volcano from band 2, champion from 3, flood from 4, Wonder from 5.
- *   - BAND_NAMES / bandName(n, shift): the label for world n's band.
- *   - MODES: the player's chosen difficulty (Pilgrim / Chieftain / God-king) shifts every world a
- *     band down or up; the adaptive ease after two losses shifts one more (both via `shift`).
- *   - challengeFor(n) / CHALLENGES: the last world of each band has a twist (flood-prone, the
- *     rival's head-start Wonder, scarce land, a rival champion, barren land, a rival war chest).
- *   - goalFor(n) / GOALS: a second way to win on some worlds (the 4th of each band: hold every
- *     holy site for GOAL_HOLD seconds; the 7th: take GOAL_RAID enemy settlements), beside conquest
- *     and a Wonder.
- *     Either tribe can win by it.
- *   - BOONS / boonsFor(stars): lasting help for the player, unlocked by total stars (campaign
- *     worlds only: the daily world and the tutorial stay even): a walker, mana, a cheaper
- *     Blessing, reach.
- *   - todaySeed() / dailyN(seed): the daily world: a fixed seed per date, a band 3-6 difficulty.
- *   - starsFor(result): 0-3 stars for a world (win, within par, by Wonder or with few losses).
- *   - scoreFor(result): points for a won world (the High scores and Hall of Fame tables): the
- *     win, speed against par, few losses, a Wonder and the era reached, times the band.
- *
  * Usage
  *   core/game.ts (starting conditions, the rival), core/world.ts (sea share, size), core/rival.ts
  *   (unlocks), ui/menu.ts (Book of Worlds, intro card).
@@ -184,12 +153,14 @@ export function difficulty(n: number, shift = 0): Difficulty {
     };
 }
 
+/** Returns the configured square world size for a world number. */
 export function worldSize(n: number) {
     const k = Math.max(n, 0);
     const mid = k % BAND >= BAND / 2 ? SIZE_MID_STEP : 0;
     return Math.min(WORLD_SIZE[1], WORLD_SIZE[0] + Math.floor(k / BAND) * (SIZE_BAND_STEP + SIZE_MID_STEP) + mid);
 }
 
+/** Returns the display name for a world's difficulty band. */
 export const bandName = (n: number, shift = 0) => BAND_NAMES[difficulty(n, shift).band - 1];
 
 /** Does the rival use this tool in world n's band (shifted by the player's mode)? */
@@ -245,6 +216,7 @@ export const SCORE_WIN = 1000,
     SCORE_WONDER = 500,
     SCORE_ERA = 250,
     SCORE_BAND = 0.5;
+/** Calculates the final score from the supplied run result. */
 export function scoreFor(r: ScoreResult) {
     if (!r.won) return 0;
     const fast = SCORE_FAST * Math.max(0, 1 - r.time / (2 * r.par));

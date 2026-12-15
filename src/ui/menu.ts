@@ -6,20 +6,6 @@
  *   index.html: .ls-menu (the splash doubles as the main menu), #sheet and #intro. main.ts owns
  *   the flow; this module only renders and reports choices. Follows mayhem-miner's menu module.
  *
- * Operations
- *   - clock(s): seconds as m:ss.
- *   - renderMainMenu(items) / renderButtons(host, actions): plain buttons; first enabled takes focus.
- *   - showSheet / closeSheet / sheetOpen: the modal sheet; Esc / gamepad B = onBack.
- *   - menuNav(dx, dy) / menuSelect() / menuBack(): arrows and pad move focus spatially.
- *   - worldSelectBody(reached, stars, total, shift, onPick): the Book of Worlds (its boons from total stars), worlds 1 .. reached + 1
- *     with names, band, land, rival, best stars and band challenges.
- *   - howToBody(controls) / wireHowTo(root): How to play as six pages with a pager: the rules,
- *     the powers, the controls, then three carousels with live voxel previews (render/preview.ts):
- *     "Settlements" (six levels, the yurt and shed variants, the five specialist buildings, the
- *     totem), "Trees, plants & stones" (every biome's trees, undergrowth and stone) and "The
- *     people" (every walker kind and the shaman). ◀ ▶ step through each.
- *   - showIntro(label, name, facts): the world title card (band, land, rival, challenge, par).
- *
  * Highlights
  *   - Names and labels go in through textContent or esc(); nothing is injected raw.
  *
@@ -69,12 +55,14 @@ let introTimer = 0;
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 /** Seconds as m:ss. */
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+/** Escapes text for safe insertion into the menu's generated markup. */
 export const esc = (s: string) =>
     s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** The item that always comes last in the main menu, at the foot of the grid. */
 const MENU_LAST = "Options";
 
+/** Renders the main-menu choices while preserving the splash layout contract. */
 export function renderMainMenu(items: MenuItem[]) {
     const nav = $(".ls-menu");
     const ordered = [...items.filter((it) => it.label !== MENU_LAST), ...items.filter((it) => it.label === MENU_LAST)];
@@ -96,6 +84,7 @@ export function renderMainMenu(items: MenuItem[]) {
     nav.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus({ preventScroll: true });
 }
 
+/** Replaces a sheet's action area with buttons wired to the supplied actions. */
 export function renderButtons(host: HTMLElement, actions: Action[]) {
     host.replaceChildren(
         ...actions.map((a) => {
@@ -109,8 +98,10 @@ export function renderButtons(host: HTMLElement, actions: Action[]) {
     );
 }
 
+/** Reports whether the shared modal sheet is currently open. */
 export const sheetOpen = () => $("#sheet").classList.contains("open");
 
+/** Opens the shared modal sheet with a title, body, actions and optional back callback. */
 export function showSheet(o: { title: string; body: string | Node; actions: Action[]; onBack?: () => void }) {
     const sheet = $("#sheet");
     $("#sheet-title").textContent = o.title;
@@ -126,6 +117,7 @@ export function showSheet(o: { title: string; body: string | Node; actions: Acti
     )?.focus({ preventScroll: true });
 }
 
+/** Closes the modal sheet and restores focus to its opener. */
 export function closeSheet() {
     $("#sheet").classList.remove("open");
     onSheetBack = null;
@@ -157,11 +149,13 @@ export function menuNav(dx: number, dy: number) {
     (best ?? els[(i + dx + dy + els.length) % els.length]).focus({ preventScroll: true });
 }
 
+/** Activates the currently focused menu or sheet action. */
 export function menuSelect() {
     const el = document.activeElement as HTMLElement | null;
     if (el && focusables().includes(el)) el.click();
 }
 
+/** Handles the menu's back action, closing the active sheet when appropriate. */
 export function menuBack() {
     if (!sheetOpen()) return false;
     (onSheetBack ?? closeSheet)();
@@ -172,6 +166,7 @@ const rivalWord = (n: number, shift = 0) => {
     const s = difficulty(n, shift).skill;
     return s < 0.3 ? "timid" : s < 0.5 ? "wary" : s < 0.7 ? "cunning" : s < 0.9 ? "fierce" : "merciless";
 };
+/** Builds the concise world facts shown in world selection and the intro. */
 export const worldFacts = (n: number, shift = 0, biome = BIOMES[n % 4]) =>
     `${bandName(n, shift)} · ${BIOME_NAMES[biome]} · rival ${rivalWord(n, shift)}`;
 
@@ -386,6 +381,7 @@ const PAGES = [
     "The people",
 ];
 
+/** Builds the How to Play sheet body for the active control scheme. */
 export function howToBody(controls: string) {
     const pages = [
         RULES,
@@ -423,6 +419,7 @@ export function howToBody(controls: string) {
     );
 }
 
+/** Wires carousel and preview controls inside a rendered How to Play sheet. */
 export function wireHowTo(root: HTMLElement) {
     for (const card of root.querySelectorAll<HTMLElement>(".cr-card")) {
         const slides = SETS[card.dataset.set!];
@@ -458,6 +455,7 @@ export function wireHowTo(root: HTMLElement) {
     show();
 }
 
+/** Shows the short introductory overlay for the selected world. */
 export function showIntro(label: string, name: string, facts: string) {
     $("#intro-num").textContent = label;
     $("#intro-name").textContent = name;
@@ -468,6 +466,7 @@ export function showIntro(label: string, name: string, facts: string) {
     introTimer = window.setTimeout(() => el.classList.remove("show"), 3000);
 }
 
+/** Hides the introductory world overlay. */
 export function hideIntro() {
     clearTimeout(introTimer);
     $("#intro").classList.remove("show");

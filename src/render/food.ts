@@ -6,16 +6,6 @@
  *   building, and every patch within ADJ cells of a settlement makes it grow faster (core/game.ts
  *   FOOD_GROWTH, up to FOOD_MAX patches). These are the models the view instances for them.
  *
- * Operations
- *   - foodGeos(biome): the biome's foods, macro-voxel boxes (BV) meshed into micro-voxel
- *     geometry by render/voxel.ts, cached per biome. Fruit, herbs and fungi, and root crops
- *     (leafy tops above the soil, the root showing at the crown):
- *       meadow  field mushrooms, raspberries, a herb patch, strawberries · carrots, potatoes, turnips
- *       dunes   fig shrub, date palm, melon vine, desert sage · onions, sweet potatoes
- *       frost   lingonberries, cloudberries, snowcap mushrooms, juniper berries · beets, swedes
- *       ember   fire peppers, cinder beans, ash truffles, ash millet · ember-root, ash yams (glowing, HDR)
- *   - FOOD_NAMES: display names, in the same order (How to play's Food carousel).
- *
  * Highlights
  *   - Bright fruit and caps, so a patch reads at a glance against the land.
  *
@@ -297,6 +287,7 @@ export const FOOD_NAMES: Record<Biome, string[]> = {
 };
 
 const cache = new Map<Biome, Geo[]>();
+/** Builds the reusable food-patch geometries for a biome. */
 export function foodGeos(biome: Biome): Geo[] {
     let g = cache.get(biome);
     if (!g) cache.set(biome, (g = FOODS[biome].map((f) => geo(food(f)))));

@@ -6,16 +6,6 @@
  *   Shows at a glance whose land is whose (all tiers) and where the people go (tier extras), so
  *   the island reads like a lived-in place rather than a board.
  *
- * Operations
- *   - new Territory(scene, paths): the border strips (one InstancedMesh, kept across worlds);
- *     paths turns the worn paths on (render/tier.ts extras).
- *   - build(palette): a new world: a wear texture of its size (render/terrain.ts TERRAIN_WEAR),
- *     the path colour from the land's dirt, and the borders cleared.
- *   - update(game, dt, lit): every BORDER_S, borders from Game.territoryMap(): a strip of
- *     micro voxels in the tribe's colour along every edge of its ground; every PATH_S, wear under
- *     walkers that moved, fading over PATH_FADE_S. lit is the day cycle's light (unlit strips
- *     follow it).
- *
  * Highlights
  *   - Borders are one macro voxel wide and a cell long, meshed as micro voxels like every other
  *     object; they sit on the cell's own top, so terraces keep them.

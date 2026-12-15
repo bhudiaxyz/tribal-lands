@@ -6,26 +6,6 @@
  *   The game never sees devices. Held inputs (keys, joystick, sticks) become a camera velocity
  *   that main.ts reads each frame; discrete inputs (a tap, a click, a power key) call handlers.
  *
- * Operations
- *   - setupInput(canvas, handlers): listeners.
- *       Mouse: hover moves the cursor; left click casts the selected power, right click casts
- *       its alternative (lower for raise, and back); drag pans; right- (or middle-) drag turns
- *       sideways and tilts up / down; wheel zooms.
- *       Touch: tap casts, long-press casts the alternative; one-finger drag pans (with Flatten
- *       selected it sculpts instead, as does a left-button drag on desktop: dragCasts / drag); two fingers
- *       pinch to zoom, twist to turn, and slide up / down to tilt. The #t-stick joystick pans.
- *       Keys: WASD / arrows pan, Q E turn, R V (or PgUp PgDn) tilt, Z X (or + −) zoom, 0 / Home
- *       resets the view, 1-9 and J K L pick a power (POWERS[].key), O cycles the overlay, Space casts at the screen centre, Shift + Space the
- *       alternative, F G H settle / gather / fight.
- *       Gamepad: left stick pans, right stick turns and tilts, triggers zoom, R3 resets the view,
- *       A casts at the centre, B the alternative, LB / RB cycle powers, X / Y cycle behaviour,
- *       Start pauses.
- *       View buttons (#view-ctl, desktop and touch): hold to turn, tilt or zoom; ⌂ resets.
- *   - readCamera(): this frame's held motion { pan: [x, y], turn, tilt, zoom } (per second).
- *   - pollPads(): edge-detected pad buttons, also used for menus (setPadHandler).
- *   - clearInput(): releases everything (blur, pause).
- *   - HELP: [key, action] rows for this device type.
- *
  * Highlights
  *   - KeyboardEvent.code, so layouts don't matter; mapped keys preventDefault.
  *   - A drag only starts past DRAG_PX, so a slightly shaky tap still casts.
@@ -107,6 +87,7 @@ export type PadButton = "pause" | "up" | "down" | "left" | "right" | "select" | 
 const padPrev = new Map<number, boolean[]>();
 let onPadButton: (b: PadButton) => void = () => {};
 let h: Handlers;
+/** Sets the handler for edge-triggered gamepad navigation buttons. */
 export function setPadHandler(fn: typeof onPadButton) {
     onPadButton = fn;
 }
@@ -138,6 +119,7 @@ const OTHER_KEYS = new Set([
 
 const playing = () => document.body.classList.contains("playing") && !document.body.classList.contains("paused");
 
+/** Attaches keyboard, pointer, touch, joystick and gamepad input to the game. */
 export function setupInput(canvas: HTMLElement, handlers: Handlers) {
     h = handlers;
     addEventListener("keydown", (e) => {
@@ -306,6 +288,7 @@ function setupStick(zone: HTMLElement) {
     }).observe(zone);
 }
 
+/** Clears held input and joystick state when gameplay ends or pauses. */
 export function clearInput() {
     held.clear();
     viewHeld.clear();

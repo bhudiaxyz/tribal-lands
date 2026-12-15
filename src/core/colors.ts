@@ -7,15 +7,6 @@
  *   palettes (core/palette.ts) and the UI all reference the same constant, and the era palettes
  *   (render/materials.ts), which recolour models by matching these exact values, can't miss a copy.
  *
- * Operations
- *   - WOOD, DARKWOOD, STONE, DOOR, WINDOW, GOLD, STEEL: building and gear materials.
- *   - LEAF, LEAF_HI, LEAF_LO, BIRCH, SNOW, CHAR, EMBER: nature's materials.
- *   - Shared colours: WHITE, SOIL, UMBER, BARK, TAN, PALM, STALK, EVERGREEN, SHADE_LEAF, FROND,
- *     SAGE, SPROUT, MOSS, HEATHER, AMBER, SANDSTONE, FLAME; lights GLOW_GOLD, GLOW_AMBER, GLOW_PALE;
- *     roofs and blades the era palettes match (THATCH, THATCH_LO, SLATE, SLATE_LO, BLADE), and
- *     colours the biome palettes share with models (FLINT, GREYSTONE, OCHRE, LOAM, WHITE); CLAY
- *     (dust and earthworks), CLOUD (cloud white, the sky and its clouds).
- *
  * Highlights
  *   - A colour only one file uses stays private to it, named; move it here when a second needs it.
  *   - Biome and tribe palettes are in core/palette.ts.

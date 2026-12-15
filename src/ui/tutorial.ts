@@ -8,19 +8,6 @@
  *   the bigger miracles; the advanced one explains what later worlds add. Each step ends when the
  *   player has done it (or on Next for the ones that just explain), so nobody reads ahead of the game.
  *
- * Operations
- *   - COURSES: the three tutorials (the main menu's Tutorials sub-menu), each on its own world with
- *     a calm rival (core/game.ts opts.calm). Basic: world 1, the whole loop. Intermediate: found
- *     and build a Wonder, strike with wrath, a Champion, ages, weather. Advanced (a standing-stones
- *     world): game speed, holy sites, fog, world goals, the rival's character and its miracles by
- *     band, the score and boons.
- *   - startTutorial(game, hooks, course): opens the card at step 1. hooks: onFinish, focus(cell)
- *     (the camera glides to each step's place), showReach(on) (step 1 paints your people's land).
- *   - noteTutorial(what): main.ts reports the player's casts (by power id) and "overlay".
- *   - tutorialFrame(game, screenOf): once a frame in play: advances when the step is done,
- *     moves the marker over the step's cell (screenOf: render/view.ts), refreshes the highlight.
- *   - stopTutorial(): closes it (menu, a new run, the end of the world).
- *
  * Highlights
  *   - Device-aware wording (tap / click, swipe / drag) from player/device.ts isTouch; the card sits
  *     clear of each layout's toolbar, view buttons and joystick (styles.css #coach).
@@ -324,8 +311,10 @@ const CHECK_EVERY = 8;
 let frames = 0;
 let cell = -1;
 
+/** Returns whether a tutorial step is currently active. */
 export const tutorialActive = () => step >= 0;
 
+/** Starts the selected course and initializes its hooks and step state. */
 export function startTutorial(g: Game, h: TutorialHooks, course: Course) {
     STEPS = COURSES[course].steps;
     hooks = h;
@@ -342,10 +331,12 @@ function end() {
     h?.onFinish();
 }
 
+/** Notifies the active course that a player action or game event occurred. */
 export function noteTutorial(what: string) {
     if (step >= 0) tally[what] = (tally[what] ?? 0) + 1;
 }
 
+/** Stops the active tutorial and clears its transient state. */
 export function stopTutorial() {
     if (step >= 0 && STEPS[step].reach) hooks?.showReach(false);
     hooks = null;
@@ -390,6 +381,7 @@ function light(sel: string | null) {
     lit[0]?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
+/** Updates the active tutorial prompt and its projected world marker. */
 export function tutorialFrame(g: Game, screenOf: (i: number, out: { x: number; y: number }) => boolean) {
     if (step < 0) return;
     const s = STEPS[step];

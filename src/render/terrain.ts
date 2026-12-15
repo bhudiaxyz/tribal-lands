@@ -11,17 +11,6 @@
  *   stone level by level; the island's outer wall falls to a strata-banded underside, so it
  *   floats in the sky like a diorama.
  *
- * Operations
- *   - terrainChunk(w, p, cx, cy, prev?, t0?): geometry for the CHUNK × CHUNK cells of chunk (cx, cy), in
- *     world units: cell (x, y) spans [x - N/2, x - N/2 + 1] × [y - N/2, ...], a level is STEP tall.
- *   - dirtyChunks(prev, w): which chunks changed since the snapshot `prev` (heights, decor, sea),
- *     including neighbours whose side faces depend on a changed cell. snapshot(w) takes one.
- *   - undersideGeometry(p): the island's underside, rock hanging deepest in the middle.
- *   - terrainMaterial(): the land's shader: edits pop in column by column (prev, t0), quakes ripple
- *     and crack the micro tiles (TERRAIN_QUAKES), a volcano's crater glows (TERRAIN_HOT), and
- *     cloud shadows drift over it (TERRAIN_CLOUD).
- *   - cellX / cellZ: world x / z of a cell centre.
- *
  * Highlights
  *   - Only dirty chunks rebuild, so raising land stays smooth even at micro-voxel detail.
  *   - Water columns draw their seabed; the water itself is a separate box (view.ts).
@@ -48,7 +37,9 @@ export function fitTerrain() {
     H0 = N / 2;
 }
 
+/** Converts a world cell's x coordinate to its centered scene coordinate. */
 export const cellX = (x: number) => x - H0 + 0.5;
+/** Converts a world cell's y coordinate to its centered scene z coordinate. */
 export const cellZ = (y: number) => y - H0 + 0.5;
 
 export interface Snapshot {
@@ -58,6 +49,7 @@ export interface Snapshot {
 }
 export const snapshot = (w: World): Snapshot => ({ h: w.h.slice(), deco: w.deco.slice(), sea: w.sea });
 
+/** Finds the terrain chunks whose heights, decor or sea state changed since `prev`. */
 export function dirtyChunks(prev: Snapshot, w: World): Set<number> {
     const out = new Set<number>();
     if (prev.sea !== w.sea) {

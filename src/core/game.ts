@@ -6,41 +6,6 @@
  *   The rules of the god game, deterministic for a world number, so scripts/check.ts can replay
  *   whole games headless and the view only ever reads state.
  *
- * Operations
- *   - new Game(n, { demo, seed, shift, calm }): world n with its difficulty (core/difficulty.ts: starting
- *     mana and walkers per tribe, the rival's skill, the first band's extra reach), shifted by
- *     whole bands for the player's mode and the adaptive ease; seed replaces the layout (the daily
- *     world). A Rival (core/rival.ts) for tribe 1, and for tribe 0 too in demo / attract mode.
- *     A band challenge world gives the rival its head start (applyChallenge). calm (the
- *     tutorial): no rival god, so the Dusk tribe only settles.
- *   - stars(): 0-3 for the world so far (won; within par; by Wonder or losing < 10 settlements).
- *   - update(dt): fixed 20 Hz ticks; alpha is the fraction into the next tick (view interpolation).
- *   - cast(tribe, power, x, y) / castBlock(...) / costOf(tribe, power): miracles. Raise, lower,
- *     flatten, the totem and a wonder only work within reach of the tribe's own people
- *     (influenceMap); the rest reach anywhere. Flatten levels the 3 × 3 around a cell, 1 mana a step.
- *   - setBehaviour(tribe, b): settle (spread out and build), gather (walk to the totem, or to the
- *     tribe's wonder when it has one, and merge / donate), fight (march to the war banner if one
- *     is planted, then the nearest reachable enemy).
- *   - Settlements: level (tent .. castle) from flat free land in the 5 × 5 around (FLAT_FOR);
- *     specialist roles from cottage level (ROLES, roleOf) with adjacency bonuses (see neighbours):
- *     temples pray harder next to homes, rival armouries cancel out, watchtowers reach further on
- *     high ground, houses of healing speed up the homes around them; food patches (mushrooms,
- *     berries, herbs) within ADJ add 5% growth each, up to 25%. Ruined when the ground moves.
- *   - Eras (ERAS): Stone, Bronze, Iron, reached by a tribe's peak population; walkers leave
- *     stronger in later eras (the view dresses buildings and people for the era).
- *   - Wonder: a 3 × 3 flat site; gathering walkers donate their strength. Complete
- *     (WONDER_GOAL) wins the world. Enemy walkers storm it, terraforming under it destroys it.
- *   - Alignment (-1 wrathful .. +1 benevolent): kind acts (Blessing, growth) and cruel ones
- *     (quake, swamp, volcano, flood) move it. Benevolent: faster growth, and small enemy
- *     settlements near your great ones may defect. Wrathful: harder-hitting walkers, cheaper miracles.
- *   - Combat: enemy walkers that meet fight until one falls; a walker on an enemy building storms
- *     it, strength against the people inside. Fighters path over land by breadth-first search
- *     (pathTo, core/world.ts firstStep); with no route they report `stuck` and the rival god raises causeways.
- *   - Overlays (for the view): flatMap(), influenceMap(t), territoryMap().
- *   - history: both tribes' population every HISTORY_S (the end screen's chart).
- *   - onEvent(e): build, grow, spawn, clash, die, drown, sink, conquer, ruin, cast, behave, era, donate,
- *     wonder, defect, won, lost.
- *
  * Highlights
  *   - Mana income grows with population, so a bigger tribe works more miracles.
  *   - The rival plays by the same cast() rules and costs as the player.

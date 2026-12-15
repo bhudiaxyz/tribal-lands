@@ -12,11 +12,41 @@ Instructions for coding agents working in this repository. Explicit user instruc
   - `npm run build`.
   - `python scripts/smoke.py`: Playwright browser smoke test (desktop, tablets and phones in both orientations, including the whole tutorial); needs `npm run preview` running.
   - `npm run format`: Prettier (run it on the files you touch only).
+
+## Architecture
+
+The reference [cellular-life architecture](https://github.com/bhudiaxyz/cellular-life/blob/main/AGENTS.md)
+currently specifies eight layers, including a separate GPU-compute layer. Tribal Lands has no
+separate compute backend, so use these seven project layers and preserve their dependency direction:
+
+| Layer | Area | Responsibility |
+| --- | --- | --- |
+| 1 | `core/` | Pure world generation, rules, simulation, difficulty, palette, and shared math; no DOM, Three.js, storage, network, or timers. |
+| 2 | `player/` | Browser/device capabilities and input; sends actions into the game, never owns game rules. |
+| 3 | `fx/` | Audio synthesis and scheduling. Three.js visual effects belong in `render/`. |
+| 4 | `store/` | Local progress and remote score persistence; validate loaded data before use. |
+| 5 | `render/` | Read-only projection of game state, all Three.js scene objects, geometry, environment and visual effects. |
+| 6 | `ui/` | DOM presentation, menus, HUD, options, scores and tutorials; does not implement simulation rules. |
+| 7 | `main.ts` | Composition root: constructs and connects the areas, owns the game/frame lifecycle. |
+
+`core/` imports only within itself. `player/` and `fx/` may import `core/`; `store/` may import
+`core/` at runtime (its `Quality` type is a deliberate type-only dependency on `render/tier.ts`);
+`render/` may import `core/` and device capabilities from `player/`; `ui/` may import earlier
+areas; and `main.ts` may import all areas. Keep imports one-way and avoid runtime cycles. A
+type-only dependency is not permission for runtime coupling.
+
+Put new code in the earliest area that owns its behavior. Keep Three.js geometry, shaders,
+environmental visuals and particle pools with `render/`, even when they are called effects.
+`core/` remains pure and contains the authoritative simulation data; `render/` only reads it.
+Do not add an empty `compute/` or `app/` layer: introduce one only when a distinct implementation
+needs that boundary. If the audio module grows beyond its current single purpose, consider a
+dedicated `audio/` area; until then keep it in `fx/`. UI display catalogs that currently import
+names from model modules may move to a shared presentation catalog if that dependency expands.
 - `src/core/` is pure (no DOM, no three.js) so it runs headless in `scripts/check.ts`. `src/render/` reads game state and never writes it.
 - Terrain must keep the one-step rule (`core/world.ts`): every edit goes through `raise` / `lower` (or uses `relax`). `npm run check` asserts it.
 - No TypeScript parameter properties in `src/core/` (Node's type stripping in `scripts/check.ts` can't run them).
 - **Macro and micro voxels everywhere.** Every object in the world is built the same way: a chunky silhouette designed in macro voxels, each meshed as finer micro voxels with their own jitter (`render/voxel.ts`, CONTRIBUTING.md §9 has the size table). Design shapes as macro boxes and mesh them through `voxelFaces` / `geo` (or, for surfaces drawn another way, keep the same two-level grid: terrain tiles, water texels, cloud shading, overlay tiles, chips). Never add raw three.js primitives, flat sprites or smooth meshes to the world. Detail scales by tier (`setVoxelDetail` / `setTerrainDetail`, called once at boot before anything is meshed), so never hard-code `SUB` or `MICRO` assumptions.
-- Where things live: people in `render/characters.ts`; settlements, banner, Wonder, totem and the hand in `render/buildings.ts`; trees, undergrowth, stones and wildlife in `render/nature.ts`; food (fruit, herbs, fungi, root crops) in `render/food.ts`, kept separate from scenery; shared shapes and the mesher in `render/voxel.ts`; every shared colour in `core/colors.ts` (pure, no imports) and the era palettes in `render/materials.ts`; particle looks in `render/fx.ts` (the pool is `fx/effects.ts`); weather and waterfalls in `fx/weather.ts`, the day / night cycle, its lights and lightning in `render/daylight.ts`; shared voxel handling (detail levels `SUB` / `MICRO`, corner shading, the quad split, the sway materials) in `render/voxel.ts`; the rules' tables, types and tuning constants in `core/rules.ts` (the simulation is `core/game.ts`); the tutorials (basic, intermediate and advanced: `COURSES`) in `ui/tutorial.ts`; every HUD icon (voxel designs, `icon(id)`) in `ui/icons.ts`; weather, holy-site and goal rules in `core/rules.ts` / `core/difficulty.ts` (`GOALS`, `BOONS`, `scoreFor`); rival personas in `core/rival.ts` (`PERSONAS`); the scene in `render/view.ts`, the camera in `render/camera.ts`, its buildings and settlement props in `render/settlements.ts`, its walkers and contact shadows in `render/walkers.ts`, its tile layers (overlay, cast preview, impact rings, ice, fog of war) in `render/tiles.ts`, its stand-alone parts (water, shore, sky, fog, ice, overlay and preview tiles, the diorama pass) in `render/surfaces.ts`; the High scores table in `store/local_scores.ts` and the online Hall of Fame in `store/remote_scores.ts` (shared as-is with the sibling games; schema `tribal_lands`, `db/high_scores.sql`).
+- Where things live: people in `render/characters.ts`; settlements, banner, Wonder, totem and the hand in `render/buildings.ts`; trees, undergrowth, stones and wildlife in `render/nature.ts`; food (fruit, herbs, fungi, root crops) in `render/food.ts`, kept separate from scenery; shared shapes and the mesher in `render/voxel.ts`; every shared colour in `core/colors.ts` and era palettes in `render/materials.ts`; particle looks in `render/fx.ts` and their pool in `render/effects.ts`; birds, clouds and weather visuals in `render/birds.ts`, `render/clouds.ts` and `render/weather.ts`; the day / night cycle, its lights and lightning in `render/daylight.ts`; the rules' tables, types and tuning constants in `core/rules.ts` (the simulation is `core/game.ts`); tutorials in `ui/tutorial.ts`; every HUD icon in `ui/icons.ts`; weather, holy-site and goal rules in `core/rules.ts` / `core/difficulty.ts`; rival personas in `core/rival.ts`; the scene in `render/view.ts`, the camera in `render/camera.ts`, settlement props in `render/settlements.ts`, walkers and contact shadows in `render/walkers.ts`, tile layers in `render/tiles.ts`, stand-alone surfaces in `render/surfaces.ts`; High scores in `store/local_scores.ts` and the online Hall of Fame in `store/remote_scores.ts` (schema `tribal_lands`, `db/high_scores.sql`).
 - Difficulty comes only from `core/difficulty.ts` (bands of ten worlds, as in the sibling projects); device quality only from `render/tier.ts` (five tiers down to 2016-18 phones). Add a knob to the table there rather than branching on world numbers or GPUs elsewhere.
 - The rival AI (`core/rival.ts`) uses only `Game.cast` and public game state: no rule exceptions.
 - Keep imports one way and free of runtime cycles: UI, input and models import tables from `core/rules.ts`, not the `Game`; type-only links use `import type`.
@@ -45,7 +75,8 @@ Instructions for coding agents working in this repository. Explicit user instruc
 
 ## Comments and docs
 
-- Substantive source files start with a structured header: Purpose, Operations, Usage, Highlights, See also. Keep it accurate when the file changes; don't add one to config or trivial files.
+- Substantive source files start with a structured header: Purpose, Usage, Highlights, See also. Do not add an `Operations` section. Keep the header accurate; don't add one to config or trivial files.
+- Every exported function, including exported arrow functions, has a concise JSDoc immediately above it describing its intent or contract. Document public behavior and meaningful constraints, not implementation steps or obvious code.
 - Inline comments explain non-obvious constraints, invariants and browser or GPU quirks, never what the code plainly does. No diary notes or instructions to agents in source.
 - When a change invalidates documentation, update it in the same change. Technical detail goes in `CONTRIBUTING.md`; tuning numbers live in code, in their owning module (see "Never copy a constant"). `README.md` stays player-facing.
 

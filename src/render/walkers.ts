@@ -6,13 +6,6 @@
  *   Keeps the per-walker bookkeeping (models by id, the ones leaving, who fell) out of the view,
  *   which only asks where a walker is (the follow cam) and whether any are still leaving.
  *
- * Operations
- *   - new Walkers(scene, blobs): blobs shows the contact shadows (the tier has no shadow map).
- *   - sync(game, dt, t): models for every walker, interpolated between ticks (game.alpha).
- *   - fall(id): the walker died (die / drown / sink): its model topples and sinks, not shrinks.
- *   - group(id): a walker's model (the follow cam), or undefined; busy: models still leaving.
- *   - showBlobs(): the Governor turned shadows off; clear(): a new world.
- *
  * Highlights
  *   - Models come from cached templates (render/characters.ts): geometry is shared, so a new
  *     walker only costs a clone of joint transforms. Each pops in at its doorway, faces where it

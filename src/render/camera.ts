@@ -7,19 +7,6 @@
  *   One owner for the camera's state (after voxel-planet's render/fp-camera.ts), so input and
  *   the tutorial drive it directly and the view only places it once a frame.
  *
- * Operations
- *   - new GodCamera(find): find(id) is a walker's model (render/walkers.ts), for the follow cam.
- *   - camera: the PerspectiveCamera; target: the world point it looks at; yaw: its turn.
- *   - pan(dx, dy) in screen-aligned ground units, rotate(da), tilt(da) (PITCH_MIN .. PITCH_MAX,
- *     from low across the land to nearly top-down), zoom(k), focus(x, y), resetView() (eases
- *     turn, tilt and zoom back to the defaults, the shortest way round).
- *   - glideTo(x, y): eases over to a cell (the tutorial); follow(id) / followed: keeps a walker in
- *     view until it is gone. Panning or focusing ends either.
- *   - shake(s) (earthquakes, volcanoes; off under reduced motion); centre(): the cell looked at;
- *     distance: the zoom (main.ts scales how far sounds carry by it).
- *   - setWorld(world): a new world (shake and follow cleared); groundAt(wx, wz): the ground's height.
- *   - update(dt, t, attract): places the camera; attract mode orbits slowly over the whole island.
- *
  * Highlights
  *   - Real input (not the frame loop's zero motion) takes over from an eased reset.
  *   - A subtle sway (off under reduced motion) keeps the terraces reading in 3D.

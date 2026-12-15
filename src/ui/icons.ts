@@ -6,12 +6,6 @@
  *   One home for the toolbar's miracles and behaviours, the view buttons and the How to play
  *   list, so every icon shares a grid, a light and the game's colours.
  *
- * Operations
- *   - icon(id): the SVG for ICONS[id] (cached); sized by CSS (.vicon), sharp at any pixel ratio.
- *   - ICONS: the designs, one letter a colour (PAL), "." empty. Miracles are gold, earth and
- *     their element; the view buttons use slate arrows over a floating island, so camera
- *     controls never look like miracles.
- *
  * Highlights
  *   - Lit from the top left: a macro cell's micro edge facing out of its colour run is lighter
  *     (top, left) or darker (bottom, right), as render/voxel.ts shades the world's corners.

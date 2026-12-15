@@ -33,8 +33,8 @@ The structure, style and much of the code come from the sibling projects:
 
 | From | Reused as |
 | --- | --- |
-| mayhem-miner | `rng` (`core/math.ts`), the voxel mesher (`render/voxel.ts`) and joint rig (`render/characters.ts`), `render/tier.ts`, the composer / Governor / context-loss handling in `render/view.ts`, `render/preview.ts`, `ui/menu.ts` (main menu, sheets, spatial focus, pager, carousels), `fx/audio.ts` (synth and scheduler), the pooled particles in `fx/effects.ts`, the `main.ts` flow, `scripts/ts-resolve.mjs`, `scripts/smoke.py` |
-| voxel-planet | value noise and fbm (`core/noise.ts`), `fx/clouds.ts` (instanced voxel clouds) and `fx/birds.ts` (flocks), ported with a `scale` option and changed to the macro / micro voxel look (§9) |
+| mayhem-miner | `rng` (`core/math.ts`), the voxel mesher (`render/voxel.ts`) and joint rig (`render/characters.ts`), `render/tier.ts`, the composer / Governor / context-loss handling in `render/view.ts`, `render/preview.ts`, `ui/menu.ts` (main menu, sheets, spatial focus, pager, carousels), `fx/audio.ts` (synth and scheduler), the pooled particles in `render/effects.ts`, the `main.ts` flow, `scripts/ts-resolve.mjs`, `scripts/smoke.py` |
+| voxel-planet | value noise and fbm (`core/noise.ts`), `render/clouds.ts` (instanced voxel clouds) and `render/birds.ts` (flocks), ported with a `scale` option and changed to the macro / micro voxel look (§9) |
 | thrust-force | the tier rules (via mayhem-miner), the banded difficulty curve (with mayhem-miner, `core/difficulty.ts`) and the procedural-name approach (`worldName`) |
 | voxel-planet (tiers) | the fifth `very-low` tier, its mobile GPU classification and its world-detail knobs (clouds, birds, ground / foliage detail) in `render/tier.ts` |
 
@@ -53,7 +53,7 @@ src/core/      pure rules, no DOM or three.js
   colors.ts      every shared colour, named (pure, no imports)
   math.ts        shared numeric helpers (clamp, lerp) and the seeded rng (after trench-run)
   palette.ts (biome and tribe colours, cssHex), noise.ts (value noise, fbm)
-src/render/    reads game state, never writes it
+src/render/    reads game state, never writes it; owns all Three.js scene and visual-effect code
   voxel.ts       shared: the macro / micro mesher (with surface relief), materials, Geo builder,
                  roof and wall shapes, the tier's voxel detail
   materials.ts   shared: the era palettes (forEra)
@@ -63,6 +63,10 @@ src/render/    reads game state, never writes it
   food.ts        food patches per biome: fruit, herbs, fungi, root crops (kept apart from scenery)
   terrain.ts     the chunked island mesh
   fx.ts          particle presets: digging, rubble, dust, eruptions, quakes, spray, farming
+  effects.ts     the pooled micro-voxel particles used by those presets
+  birds.ts       voxel bird flocks
+  clouds.ts      drifting voxel clouds
+  weather.ts     weather drops and waterfalls
   view.ts        the scene: world build, decor, wildlife, hand, picking, post-processing, Governor
   camera.ts      the god's-eye camera: orbit, tilt, zoom, glide, follow, reset, shake
   settlements.ts the view's buildings (instanced per model / tribe / era), torches, smoke,
@@ -76,7 +80,7 @@ src/render/    reads game state, never writes it
                  light, seasons, torches' and windows' glow
   preview.ts     How to play turntables
   tier.ts        GPU tiers and the Governor
-src/fx/        effects.ts (the particle pool), clouds.ts, birds.ts, audio.ts
+src/fx/        audio.ts (sound synthesis and scheduling; no scene or geometry code)
 src/ui/        hud.ts (HUD, toolbar, overview map, overlay colours, hover info), menu.ts (menus,
                sheets, How to play), scores.ts (High scores, Hall of Fame, name prompt),
                emblem.ts (the splash art), tutorial.ts (the basic, intermediate and advanced tutorials),
@@ -90,9 +94,12 @@ src/main.ts    composition root
 
 The game ticks at 20 Hz (`TICK`). Rendering interpolates walkers by `game.alpha`.
 
-Imports run one way: `core` imports nothing outside it; `render` and `fx` import `core`; `ui` and
-`player` import `core` (and `render` for display names); `main.ts` imports everything. The UI,
-input and models import the rules' tables from `core/rules.ts`, never the simulation, and
+Imports run one way: `core` imports nothing outside it; `player` and `fx` may import `core`;
+`render` may import `core` and device capabilities from `player`; `store` depends on `core` at
+runtime (its `Quality` type is a type-only import from `render/tier.ts`); `ui` may import
+`core`, `player`, `fx`, `render` and `store`; and `main.ts` is the composition root. Keep
+Three.js scene effects in `render`, not `fx`, so the renderer owns their geometry and lifecycle.
+The UI, input and models import the rules' tables from `core/rules.ts`, never the simulation, and
 `core/rival.ts` imports the Game only as a type, so there are no runtime import cycles.
 
 **Constants live in one place.** A value used in more than one module is declared once, in the
@@ -292,7 +299,7 @@ In attract mode both tribes are AI.
   night falls, and every glowing part (windows, the totem's sun, champions) brightens by up to
   `WINDOW_NIGHT` after dark. Settlements with a smoke hole, chimney or forge (`SMOKE_AT`) send up wisps of smoke
   (`fx.chimney`).
-- **Weather** (`fx/weather.ts`, `WEATHER` in `render/view.ts`): rain in meadows, blowing sand in
+- **Weather** (`render/weather.ts`, `WEATHER` in `render/view.ts`): rain in meadows, blowing sand in
   dunes, snow in frost worlds, ash with glowing embers in ember worlds. It comes and goes on a slow
   wave (`WEATHER_S`, 170 s; each biome sets how often) and dims the sun a little. Every drop is a
   loose micro-voxel cube moved entirely in the vertex shader from a per-drop seed, in a box
@@ -410,9 +417,9 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 | Buildings, banner, Wonder, totem, trees, undergrowth, food, boulders, hand, cursor | 1/12 (`BV`) | 1/24 (`SUB` = 2) | `render/voxel.ts` |
 | Overlay tiles | 11/12 cell | 1/24 (`SUB` = 2) | `render/surfaces.ts` (`overlayMesh`) |
 | Walkers | 1/28 (`VOX`) | 1/112 or 1/84 | `render/characters.ts` |
-| Birds | 0.14 × flock scale | ÷ 3 | `fx/birds.ts` |
-| Clouds | 2 × scale (snapped puffs) | ÷ 3, sampled in the shader | `fx/clouds.ts` |
-| Particles | — | loose cubes, 0.085 at size 1 (dust and smoke up to 1.6×) | `fx/effects.ts`, `render/fx.ts` |
+| Birds | 0.14 × flock scale | ÷ 3 | `render/birds.ts` |
+| Clouds | 2 × scale (snapped puffs) | ÷ 3, sampled in the shader | `render/clouds.ts` |
+| Particles | — | loose cubes, 0.085 at size 1 (dust and smoke up to 1.6×) | `render/effects.ts`, `render/fx.ts` |
 
 - **Biomes** (`core/palette.ts`): meadow, dunes, frost, ember. Each defines sea, sand, a low-to-high
   land gradient, rock, snow, earth, stone, swamp, sky and lights.
@@ -437,7 +444,7 @@ read as fuzz at the game's distance), so models carry the `SUB` 2 relief only (+
 triangles, measured on the attract world); the notches return if a tier raises `sub`. The grid
 uses numeric keys, so meshing every model at boot is quick.
 
-**Particles** (`fx/effects.ts` pool, `render/fx.ts` presets). One InstancedMesh of loose micro
+**Particles** (`render/effects.ts` pool, `render/fx.ts` presets). One InstancedMesh of loose micro
 cubes. A `Spray` gives the motion (speed, upward share, gravity, drag, spawn radius, life, size)
 and the look: glowing sparks dim and bloom as they die, while dust, rubble, smoke and water keep
 their colour (darkened to sit in the lit scene) and shrink away. `stream` keeps an emitter going

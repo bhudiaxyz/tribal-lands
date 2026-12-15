@@ -5,14 +5,6 @@
  *   Keeps colour out of the rendering code, so a biome's whole look (sea, sand, grass bands,
  *   rock, snow caps, strata, sky) is tuned in one place.
  *
- * Operations
- *   - BIOME_PALETTES[biome]: the land, water and sky colours for that biome. Ember worlds have a
- *     lava sea (`glowSea`), drawn bright enough to bloom.
- *   - TRIBES[t]: name, primary (clothes, roofs, flags) and accent (trims, totem sun) colours.
- *   - SKINS / HAIRS: walker variety, picked per walker id.
- *   - topColor(p, h, sea): the colour of a column's top by height above the sea.
- *   - shadeHex(c, k): a 0xRRGGBB colour scaled by k; cssHex(c): it as a CSS "#rrggbb" string.
- *
  * Highlights
  *   - The UI theme (parchment, gold, sky) lives in styles.css as CSS variables; nothing here
  *     needs to reach the DOM.
@@ -132,6 +124,7 @@ const mix = (a: number, b: number, t: number) => {
     return ch(16) | ch(8) | ch(0);
 };
 
+/** Selects the terrain's surface color for a height and sea level. */
 export function topColor(p: BiomePalette, h: number, sea: number) {
     if (h <= sea) return p.seabed;
     if (h === sea + 1) return p.sand;
@@ -140,8 +133,10 @@ export function topColor(p: BiomePalette, h: number, sea: number) {
     return mix(p.low, p.high, (h - sea - 2) / Math.max(1, MAX_H - sea - 4));
 }
 
+/** Formats a numeric RGB color as a six-digit CSS hex color. */
 export const cssHex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
+/** Lightens or darkens an RGB color by scaling its channels. */
 export function shadeHex(c: number, k: number) {
     const ch = (s: number) => Math.min(255, Math.round(((c >> s) & 255) * k)) << s;
     return ch(16) | ch(8) | ch(0);

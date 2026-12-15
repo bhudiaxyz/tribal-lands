@@ -7,17 +7,6 @@
  *   One owner for everything the hour and the weather light, so the view only asks for the light
  *   on unlit things (particles, drops, falls) and the share of night.
  *
- * Operations
- *   - new Daylight(scene, clouds, extras): adds the sky light, lava light, sun and moon to the
- *     scene; extras is the tier's (render/tier.ts), which allows lightning.
- *   - sun: the shadow-casting light (the view sets up and steps down its shadow map).
- *   - torchFlame: the torches' flame material (the view's torch instances), lit at night.
- *   - setWorld(world, palette): a new world's sky, sun and cloud colours; the flash is cleared.
- *   - update(game, dt, t, eye): sets everything for this moment (t: the view's clock, for
- *     flickers; eye: the camera, which the stars surround); returns the light on unlit things,
- *     0..1. night: the share of night after it.
- *   - flashing: lightning's flash is still fading; onThunder: lightning struck (main.ts plays it).
- *
  * Highlights
  *   - Nights are short (the sun's height must fall from DUSK_FROM to DUSK_TO); a shadowless moon
  *     rises opposite as the sun gets low, and the sky's light cools with it.
@@ -27,7 +16,7 @@
  *   - With tier extras: stars after dark (loose micro cubes round the eye, fewer under cloud), and
  *     on rainy worlds a micro-voxel rainbow opposite the sun as the rain dies away by day.
  *
- * See also: render/view.ts (owner), fx/weather.ts, render/surfaces.ts (WATER_FX), render/terrain.ts;
+ * See also: render/view.ts (owner), render/weather.ts, render/surfaces.ts (WATER_FX), render/terrain.ts;
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
@@ -35,7 +24,7 @@ import type { Game } from "../core/game";
 import { WEATHER, type WeatherKind } from "../core/rules";
 import type { BiomePalette } from "../core/palette";
 import type { World } from "../core/world";
-import type { createClouds } from "../fx/clouds";
+import type { createClouds } from "./clouds";
 import { REDUCED_MOTION } from "../player/device";
 import { CLOUD, EMBER, WHITE } from "../core/colors";
 import { faceGeometry, GLOW, SWAY_UNIFORMS, voxelFaces, voxelHash, type Box } from "./voxel";

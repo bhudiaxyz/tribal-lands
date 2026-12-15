@@ -6,26 +6,6 @@
  *   Shows the game state over the canvas as plain DOM (and one small canvas for the map), and
  *   turns toolbar presses into commands.
  *
- * Operations
- *   - buildToolbar(onPower, onBehaviour): the twelve power buttons (voxel icons, ui/icons.ts,
- *     cost, key), the three behaviour buttons, and the view buttons' icons (#view-ctl:
- *     turn, tilt, zoom, overlay, speed, follow, reset; player/input.ts wires them).
- *     Also the mana bar's ticks at each power's cost.
- *   - drawHud(game, selected, info): writes each field only when its text changed (identical DOM
- *     writes still cost a style recalculation every frame on phones): the world, the balance of
- *     the tribes, mana, the era, the alignment marker, both wonders' progress. Unaffordable
- *     powers grey out with a ring filling towards their cost (--p); costs show the wrathful
- *     discount; the balance bar's tug-of-war marker follows the split (--split); at full mana
- *     the bar glows and the keys bob once (.full), so mana isn't left to waste.
- *   - overlayColors(game, mode) / OVERLAYS / OVERLAY_REACH: the planning overlay's tile colours.
- *   - cellInfo(game, cell): the hover line (a settlement, Wonder, walker or the land; "Fog" when unexplored).
- *   - drawMap(game, camX, camY): the overview map, terrain repainted on world.version, settlements
- *     and walkers as dots; clicking it calls onMapPick(x, y).
- *   - mapAlert(x, y, text?): a pulsing ring on the map; with text, a line in the event log
- *     (#h-log, LOG_N lines on screen) that moves the camera there when chosen (onMapPick).
- *   - message(text, ms): a fading status line.
- *   - drawChart(svg, history): the end screen's chart of both tribes' population (Game.history).
- *
  * See also: main.ts, index.html (#hud), styles.css.
  */
 import type { Game } from "../core/game";
@@ -87,6 +67,7 @@ export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: stri
     { id: "fight", name: "Fight", key: "H", blurb: "Seek out the enemy's walkers and settlements." },
 ];
 
+/** Builds the power and behaviour toolbar and wires its action callbacks. */
 export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Behaviour) => void) {
     for (const b of document.querySelectorAll<HTMLElement>("#view-ctl [data-view]"))
         b.innerHTML = icon(b.dataset.view!);
@@ -125,6 +106,7 @@ export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Beha
     );
 }
 
+/** Updates the visible HUD from the current game and selected power. */
 export function drawHud(g: Game, selected: number, info: string) {
     put("h-name", `World ${g.n + 1} · ${g.world.name}`);
     const [a, b] = g.tribes;
@@ -186,6 +168,7 @@ export function drawHud(g: Game, selected: number, info: string) {
     });
 }
 
+/** Shows a transient status message for the requested duration. */
 export function message(text: string, ms = 2000) {
     const el = $("h-msg");
     el.textContent = text;
@@ -251,6 +234,7 @@ function drawLog(now: number) {
 }
 const terrainImg = document.createElement("canvas");
 
+/** Creates the overview map and routes map clicks to world coordinates. */
 export function setupMap(onPick: (x: number, y: number) => void) {
     onMapPick = onPick;
     const cv = $("h-map") as HTMLCanvasElement;
@@ -261,6 +245,7 @@ export function setupMap(onPick: (x: number, y: number) => void) {
     });
 }
 
+/** Draws the overview map using the current game and camera position. */
 export function drawMap(g: Game, camX: number, camY: number) {
     const cv = $("h-map") as HTMLCanvasElement;
     const x = cv.getContext("2d")!;

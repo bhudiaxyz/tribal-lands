@@ -1,11 +1,6 @@
 /**
  * Materials — the era palettes that re-dress every model for its age.
  *
- * Operations
- *   - forEra(boxes, era): a model's boxes in the materials of an era (core/rules.ts ERAS). Stone
- *     age: flint for metal, rough stone; Bronze age: bronze, dressed sandstone, terracotta tiles;
- *     Iron age: steel, blue-grey granite, slate.
- *
  * Highlights
  *   - The maps match exact colour values: models must use the named colours (core/colors.ts).
  *

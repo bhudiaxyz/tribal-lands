@@ -6,11 +6,6 @@
  *   Settings that aren't part of starting a world, out of the main menu so it stays short enough
  *   for a portrait phone. Opened from the main menu and the pause dialog.
  *
- * Operations
- *   - options(then, tier): opens the sheet; every press redraws it with the new state, and Back
- *     (or Esc) runs `then`. `tier` is the tier this boot is running, shown beside Auto.
- *   - applyLefty(): mirrors the touch controls from save.lefty (boot and on change).
- *
  * Highlights
  *   - Graphics is read once at boot (render/tier.ts detectTier), so a change offers Reload now.
  *   - Options live in tl-save (store/local_scores.ts); Sound keeps its own tl-muted key (fx/audio.ts).
@@ -40,10 +35,12 @@ const TIER_NAME: Record<Tier, string> = {
 /** The quality this page booted with: a different choice needs a reload. */
 const BOOT_QUALITY = save.quality;
 
+/** Applies the saved handedness preference to the touch-control layout. */
 export function applyLefty() {
     document.body.classList.toggle("lefty", isTouch && save.lefty);
 }
 
+/** Opens Options and applies changes through the supplied return callback. */
 export function options(then: () => void, tier: Tier) {
     const done = () => (closeSheet(), then());
     const draw = () => {

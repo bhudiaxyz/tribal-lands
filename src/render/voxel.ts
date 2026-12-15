@@ -9,29 +9,12 @@
  *   every micro voxel adds a finer jitter on top, so things read as chunky blocks made of
  *   finely cut stone, wood and cloth.
  *
- * Operations
- *   - voxelFaces(boxes): fills a micro grid from macro boxes (later boxes paint over earlier
- *     ones), emits only faces exposed to air with per-macro and per-micro brightness jitter and
- *     corner shading (AO),
- *     split into a lit set and a glowing set (HDR, blooms). From mayhem-miner's mesher.
- *   - faceGeometry(f, scale): a BufferGeometry at `scale` world units per macro voxel.
- *   - partMesh(boxes, scale, offset): lit + glow meshes in a Group.
- *   - voxelHash(x, y, z): the stable lattice hash all jitter uses.
- *   - SOLID / GLOW: the two shared materials; SWAY / SWAY_GLOW the same, bending in the wind
- *     (SWAY_UNIFORMS: time, strength, direction), for trees and undergrowth.
- *   - setVoxelDetail(sub) / SUB: the tier's micro voxels per macro voxel on models;
- *     setTerrainDetail(micro) / MICRO: micro tiles per terrain cell (render/tier.ts), before meshing.
- *   - AO, quadTriangles(ao), FLAT: corner shading and the quad split, shared with the terrain.
- *   - faceSetGeometry(f): pos / normal / colour arrays as BufferGeometry (the terrain's too).
- *   - Prop builders (buildings.ts, nature.ts, food.ts, the cursor): BV, Geo, geo(boxes), pyramid /
- *     gable / ring shapes. Their colours are in core/colors.ts, era palettes in render/materials.ts.
- *
  * Highlights
  *   - Macro / micro sizes in world units (CONTRIBUTING.md "9. Look and feel" has the table):
  *     terrain 1 cell / 1/4 (terrain.ts MICRO); water and lava 1 cell / 1/4 texels (view.ts);
  *     buildings, trees, rocks, totem and cursor 1/12 / 1/36 (BV, below); walkers 1/28 / 1/84
- *     (characters.ts VOX); birds 0.14 / 0.047 before flock scale (fx/birds.ts); clouds 0.48 /
- *     0.16 (fx/clouds.ts, shader-sampled); sparks are loose 1/8 chips (fx/effects.ts).
+ *     (characters.ts VOX); birds 0.14 / 0.047 before flock scale (birds.ts); clouds 0.48 /
+ *     0.16 (clouds.ts, shader-sampled); sparks are loose 1/8 chips (effects.ts).
  *
  * See also: render/characters.ts (people), render/buildings.ts, render/nature.ts, render/terrain.ts;
  * CONTRIBUTING.md "9. Look and feel".
@@ -44,6 +27,7 @@ import * as THREE from "three";
  * every model's geometry is cached.
  */
 export let SUB = 3;
+/** Selects the macro-to-micro subdivision used by models before meshing begins. */
 export function setVoxelDetail(sub: number) {
     SUB = Math.max(1, Math.round(sub));
 }
@@ -54,6 +38,7 @@ export function setVoxelDetail(sub: number) {
  * (render/tier.ts). Set once at boot, before any terrain is meshed.
  */
 export let MICRO = 4;
+/** Selects the terrain micro-voxel density before terrain geometry is built. */
 export function setTerrainDetail(micro: number) {
     MICRO = Math.max(2, Math.round(micro));
 }
@@ -124,6 +109,7 @@ const key = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) 
 const NOTCH = 0.22,
     BUMP = 0.05;
 
+/** Returns a deterministic integer hash for voxel coordinates. */
 export function voxelHash(x: number, y: number, z: number) {
     const h = Math.imul(x + 101, 73856093) ^ Math.imul(y + 211, 19349663) ^ Math.imul(z + 307, 83492791);
     return ((h >>> 0) % 997) / 997;
@@ -210,6 +196,7 @@ export function faceSetGeometry(f: FaceSet) {
     return g;
 }
 
+/** Converts a voxel face set to scaled BufferGeometry. */
 export function faceGeometry(f: FaceSet, scale: number) {
     return faceSetGeometry(f).scale(scale / SUB, scale / SUB, scale / SUB);
 }

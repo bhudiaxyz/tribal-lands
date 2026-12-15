@@ -17,21 +17,6 @@
  *                  (≤ 0.9 MP), macro voxels only on models, half the undergrowth, few clouds,
  *                  no birds, 30 fps
  *
- * Operations
- *   - TIER_SETTINGS: one row per tier. Add a field to TierSettings and all five rows together.
- *   - classifyGpu(probe): pure mapping from {renderer string, mobile, cores, memGB} to a tier.
- *     Desktop rules as mayhem-miner / thrust-force; mobile rules after voxel-planet (Apple first,
- *     because Safari under-reports cores). scripts/check.ts asserts reference devices.
- *   - detectTier(quality): probes a throwaway WebGL2 context for UNMASKED_RENDERER_WEBGL ('none'
- *     without WebGL2); then `?tier=high|mobile-high|mid|low|very-low`, then Options' Graphics
- *     choice (as clucky-egg), else classifies the renderer.
- *   - frameStep(ms): a frame's elapsed milliseconds as seconds, capped at MAX_FRAME_S, so a stall
- *     (a hidden tab, a GC pause, a world build) never makes the world jump (main.ts and
- *     render/preview.ts loops).
- *   - Governor: steps quality down at runtime if frames stay slow (resolution, then bloom,
- *     then shadows), so a wrong guess on an old phone or tablet still ends up smooth. main.ts
- *     remembers how far it stepped per tier (QUALITY_KEY) and starts the next visit one step short.
- *
  * Usage
  *   main.ts: const tier = detectTier(); setVoxelDetail / setTerrainDetail (before anything is
  *   meshed); new View(el, TIER_SETTINGS[tier]).
@@ -70,7 +55,7 @@ export interface TierSettings {
     /** Drifting voxel clouds, and birds per flock (0 = none). */
     clouds: number;
     birds: number;
-    /** Rain, snow, ash or sand drops (fx/weather.ts; 0 = no weather), and waterfall drops per edge cell. */
+    /** Rain, snow, ash or sand drops (weather.ts; 0 = no weather), and waterfall drops per edge cell. */
     weather: number;
     falls: number;
     /** The miniature look: a tilt-shift blur away from the centre band and a colour grade per land. */
@@ -194,6 +179,7 @@ export interface GpuProbe {
     memGB?: number;
 }
 
+/** Maps browser and GPU characteristics to the closest supported quality tier. */
 export function classifyGpu(p: GpuProbe): Tier {
     const r = p.renderer.toLowerCase();
     const weakMem = p.memGB !== undefined && p.memGB <= 2;
@@ -269,6 +255,7 @@ export function detectTier(quality: Quality = "auto"): Tier | "none" {
 
 /** The longest step a frame loop takes, in seconds. */
 export const MAX_FRAME_S = 0.05;
+/** Converts frame time in milliseconds to a bounded simulation delta in seconds. */
 export const frameStep = (ms: number) => clamp(ms / 1000, 0, MAX_FRAME_S);
 
 /**

@@ -5,15 +5,6 @@
  *   Shows each walker kind, settlement level and land feature as the real in-game model, so
  *   players recognise them on the island.
  *
- * Operations
- *   - animatePreviews(root): animates every canvas[data-preview] under root with ONE small
- *     WebGL renderer. Ids: "w0".."w6" walker kinds, "shaman", "b:<model>" buildings
- *     (render/buildings.ts BUILDING_MODELS), "totem", "wonder", "banner", "site", "a:<biome>" (wildlife),
- *     "n:<biome>:<trees|flora|rocks>:<i>" nature, "f:<biome>:<i>" food.
- *     Each frame reads the canvas's current data-preview (a carousel just changes the attribute), poses / turns the model (walkers cycle walk, fight, idle and cheer every
- *     2.5 s; the shaman dances), renders, and copies the image into the canvas.
- *     Returns stop(), which ends the loop and frees the renderer and its context.
- *
  * Highlights
  *   - Geometry and materials are the game's shared caches, so stop() never disposes them
  *     (that would also evict them from the main renderer); it only drops this renderer.
@@ -64,6 +55,7 @@ function make(id: string): { c: Character; scale: number; mode: Mode } {
     return { c: still(g), scale: group === "flora" ? 3.4 : group === "rocks" ? 2 : 1.6, mode: "idle" };
 }
 
+/** Animates the How to Play model previews and returns a cleanup callback. */
 export function animatePreviews(root: HTMLElement): () => void {
     const canvases = [...root.querySelectorAll<HTMLCanvasElement>("canvas[data-preview]")];
     if (!canvases.length) return () => {};

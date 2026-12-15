@@ -7,19 +7,6 @@
  *   menus, input and models import what they show without pulling in the Game, and every
  *   number the rules and their descriptions share is named once here.
  *
- * Operations
- *   - POWERS / powerInfo(p), NEAR_POWERS: the twelve miracles (cost, key, alignment shift, wrath).
- *   - LEVELS, FLAT_FOR / levelFor(flat): tent .. castle by flat free land around.
- *   - ROLES / roleFor(i, seed) / roleOf(b) / capOf(b), ROLE_LEVEL, ADJ, and the role effects
- *     (TEMPLE_*, ARMOURY_STR, HEALER_GROW, HEALED_GROW, GRANARY_CAP, TOWER_*); their blurbs are
- *     written from the same constants.
- *   - ERAS; HERO, HERO_STR, MAX_WALKERS, WALK_SPEED, INFLUENCE, MAX_MANA, WONDER_GOAL, WONDER_GUARD,
- *     BANNER_NEAR, BLESS_*, FOOD_*, ALIGN_*, CONVERT_*, KIND_GROW, WRATH_*, MANA_*, HERO_STORM,
- *     MEET_R, MUSTER_R, WONDER_R, FLAT_R, BUILD_GAP, WARCHEST_MANA; TICK (20 Hz), SLOW_TICKS (the
- *     once-a-second rules), RETHINK_TICKS.
- *   - PLAYER / RIVAL: the two tribes' ids.
- *   - Types: Tribe, Behaviour, Power, Building, Walker, Wonder, TribeState, GameEvent.
- *
  * Highlights
  *   - Pure data and tiny helpers: no DOM, no three.js, no Game (scripts/check.ts runs it headless).
  *
@@ -120,6 +107,7 @@ export const POWERS: PowerInfo[] = [
         "Found a Wonder on flat 3 × 3 ground. Gather your people to build it; finish it to win."
     ),
 ];
+/** Returns the rule metadata for a power identifier. */
 export const powerInfo = (p: Power) => POWERS.find((x) => x.id === p)!;
 /** Powers that only work within reach of your people. */
 export const NEAR_POWERS = new Set<Power>(["raise", "lower", "flatten", "totem", "wonder"]);
@@ -194,6 +182,7 @@ export function roleFor(i: number, seed: number): Role {
 
 /** Flat free cells (of the 24 around) needed for each level. */
 export const FLAT_FOR = [0, 4, 9, 14, 19, 24];
+/** Maps the number of nearby flat cells to the settlement level. */
 export function levelFor(flat: number) {
     let l = 0;
     while (l < FLAT_FOR.length - 1 && flat >= FLAT_FOR[l + 1]) l++;
@@ -248,6 +237,7 @@ export const WEATHER: Record<Biome, { kind: WeatherKind; often: number }> = {
     frost: { kind: "snow", often: -0.1 },
     ember: { kind: "ash", often: -0.5 },
 };
+/** Returns the weather intensity at a biome and elapsed time. */
 export const weatherAt = (biome: Biome, time: number) => {
     const o = WEATHER[biome].often;
     return clamp(((Math.sin((time / WEATHER_S) * Math.PI * 2) - o) / (1 - o)) * 1.6, 0, 1);

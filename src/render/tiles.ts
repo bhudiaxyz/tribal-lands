@@ -6,15 +6,6 @@
  *   Every one is an InstancedMesh of one tile per cell, sat on the cell's ground (or the sea) and
  *   rebuilt only when what it shows changes, so the view only hands them the game each frame.
  *
- * Operations
- *   - new Tiles(scene): the cast preview and the impact rings (kept across worlds).
- *   - build(land): a new world's overlay, ice and fog meshes (in the view's land group, freed
- *     with it); rings cleared.
- *   - sync(game, dt, cursor, ok, t): the preview round the cursor (cursor −1 hides it; ok picks
- *     gold or REFUSE; t pulses it), rings, overlay, ice and fog (each on its own version).
- *   - setOverlay(colors), castArea(r), impact(x, y, r, colour); terrainChanged(): re-seat the
- *     overlay; busy: rings still sweeping.
- *
  * Highlights
  *   - Tiles are macro voxels meshed as micro voxels (render/surfaces.ts), like the rest of the world.
  *   - The fog thickens with distance from explored land (a breadth-first pass, only when

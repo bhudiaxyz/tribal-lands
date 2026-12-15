@@ -6,23 +6,6 @@
  *   Box lists in macro voxels (BV, twelve per cell), meshed once per (model, tribe) into shared
  *   micro-voxel geometry by render/voxel.ts, so the view draws each as one InstancedMesh.
  *
- * Operations
- *   - BUILDING_MODELS: every model id, in instancing order: L0..L5 (tent, hut, cottage,
- *     longhouse, keep, castle), the variants yurt (for a tent) and shed (for a hut), and the
- *     specialist roles from core/game.ts ROLES: temple, armoury, healer (house of healing),
- *     granary, tower (watchtower).
- *   - buildingModel(b): which model a building shows: its role's once it has one (roleOf), else
- *     its level's, about 40% of tents and huts showing their variant (fixed per cell).
- *   - buildingGeo(model, tribe, era): roofs, banners and flags in the tribe's colours; walls,
- *     roofs and metal in the era's materials. Cached.
- *   - totemGeo(tribe, mood): the carved totem pole; its sun disc shows the tribe's alignment.
- *   - SMOKE_AT: where smoke leaves a model (view.ts). torchGeo(), TORCH_AT: the torch at each
- *     building's front corner, lit at night.
- *   - siteGeo(owner): a holy site's standing-stone circle; its altar stone glows in the holder's
- *     colour (-1: unheld, pale).
- *   - bannerGeo(tribe): the war banner. wonderGeo(tribe, stage): a Wonder in WONDER_STAGES
- *     construction stages. handGeo(fist): the god's hand cursor, open or clenched.
- *
  * Highlights
  *   - Footprints stay inside the cell's 12 × 12 voxels; +x is the front (doors face it).
  *   - The house of healing is marked by an herb garden and a green lamp, not by a cross.
@@ -78,6 +61,7 @@ export const BUILDING_MODELS = [
 export type BuildingModel = (typeof BUILDING_MODELS)[number];
 const LEVEL_MODELS: BuildingModel[] = ["L0", "L1", "L2", "L3", "L4", "L5"];
 
+/** Selects the visual model variant for a settlement from its gameplay state. */
 export function buildingModel(b: Building): BuildingModel {
     const role = roleOf(b);
     if (role !== "home") return role;

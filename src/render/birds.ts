@@ -5,28 +5,16 @@
  *   Occasional life overhead: a flock flies across the player's sky, then disappears until the
  *   next one is scheduled. Cheap enough to run on every tier (tiers set `maxBirds`; 0 disables).
  *
- * Operations
- *   - One instanced draw (`mesh`, hidden between flights). A bird is a voxel model: a body and
- *     two wings hinged at it (birdGeometry); wing flap and a lazy formation bob happen in the
- *     vertex shader, so the CPU only schedules flights and sets uniforms.
- *   - launch(): picks a straight flight line across the sky, left-to-right or right-to-left of
- *     the camera forward, 30-48 units up, 28-55 ahead, span 160-220 at 9-14 units/s, then fills
- *     per-instance offsets (a V formation 55% of the time, otherwise a loose scatter) and flap
- *     seeds. The flock size is 45-100% of `maxBirds`, at least 3.
- *   - update(): first flock after 4-12 s, then one every 20-60 s. Launches are deferred while
- *     night >= 0.6 (birds roost). Alpha fades in and out at the ends of the pass.
- *   - Unlit dark silhouette, fogged toward the sky haze; deterministic LCG seeded by `seed`.
- *
  * Usage
- *   Created by src/main.ts: createBirds(scene, tier.birdFlock, seed). Per frame:
+ *   Created by render/view.ts: createBirds(scene, tier.birdFlock, seed). Per frame:
  *   birds.update(dt, playerPos, viewFwd, night); dispose() on teardown.
  *
- * Ported from voxel-planet (src/fx/birds.ts) with a scale option and voxel birds (birdGeometry).
+ * Ported from voxel-planet with a scale option and voxel birds (birdGeometry).
  *
- * See also: clouds.ts, render/view.ts.
+ * See also: clouds.ts, view.ts.
  */
 import * as THREE from "three";
-import { SUB, voxelFaces, type Box } from "../render/voxel";
+import { SUB, voxelFaces, type Box } from "./voxel";
 import { WHITE } from "../core/colors";
 
 const VERT = /* glsl */ `
@@ -111,6 +99,7 @@ function birdGeometry() {
     return g;
 }
 
+/** Creates the tier-budgeted bird flock and its per-frame update/disposal controls. */
 export function createBirds(scene: THREE.Scene, maxBirds: number, seed = 1, scale = 1) {
     if (maxBirds <= 0) return { update() {}, dispose() {} };
 

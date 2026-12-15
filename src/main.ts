@@ -5,37 +5,6 @@
  *   Wires the pure Game to the View, HUD, menus, input and audio. Owns the flow:
  *   boot → main menu (over a live attract world, two AI gods at war) → run → pause / won / lost → menu.
  *
- * Operations
- *   - drawEmblem (ui/emblem.ts): the splash's animated voxel-island emblem, first thing at load.
- *   - startup(): the boot sequence behind the splash, one STEPS stage at a time (mana gauge):
- *     detect the tier (or explain a missing WebGL2), build the View, the attract world, compile
- *     shaders, wait for fonts (capped at 1.5 s), then the main menu. After mayhem-miner.
- *   - showMenu() / startRun(n, { daily, ease, tutorial }): Continue (furthest world), New game,
- *     Tutorials (a sub-menu of the coach's courses, ui/tutorial.ts COURSES: Basic, Intermediate,
- *     Advanced, each on its own world with a calm rival; Esc goes back), Daily world
- *     (today's seed; best time and par), Book of Worlds (stars), How to play, Difficulty
- *     (Pilgrim / Chieftain / God-king: a band down or up), High scores, Hall of fame, Options (ui/options.ts).
- *   - highScores() / hallOfFame() / offerScore(g) (ui/scores.ts): two top-ten tables of world scores: High scores
- *     on this device (store/local_scores.ts) and the online Hall of Fame (store/remote_scores.ts, schema
- *     tribal_lands). A won world whose score makes either asks for a name once and signs each
- *     it made. Without the Supabase settings the Hall of Fame says so and nothing is sent.
- *   - End of a world: a win records stars (or the day's best time) and shows what earned each
- *     star; a loss counts towards the adaptive ease, offered as "Try again, one band easier"
- *     after two losses in a row (that attempt only, never forced).
- *   - castAt(cell, alt): the selected power at a cell (alt: raise ↔ lower, anything else lowers),
- *     with the game's refusal reason shown as a message; the god's hand strikes on success. With
- *     Flatten selected a drag sculpts: castAt on every new cell the drag crosses.
- *   - Planning overlay (O / the overlay button): off → flat land → reach → territory, coloured
- *     by ui/hud.ts overlayColors and refreshed every OVERLAY_S; the hover line is hud.ts cellInfo.
- *   - onEvent(e): Game events → sfx, chips, camera shake, messages (eras, wonders, defections,
- *     blessings, banners), war music, win / loss (by conquest or by Wonder).
- *   - Idle (after thrust-force): when nothing animates (paused, game over, a sheet over the menu,
- *     reduced motion, or on touch devices 90 s without input behind the menu) the loop runs SETTLE
- *     seconds more, then stops and suspends audio; wake() (any input, resize, gamepad poll, flow
- *     change) restarts it. On touch devices quiet play (15 s without input) renders at 30 fps.
- *   - frame(): rAF loop — camera motion (pan, turn, tilt, zoom) from held inputs and the view buttons, the hover cursor, the game update, the
- *     HUD, the overview map (4 Hz), view.sync().
- *
  * Highlights
  *   - A hidden tab or lost focus pauses a run and releases held keys.
  *   - window.__game and window.__view expose the live Game and View read-only for browser smoke tests.

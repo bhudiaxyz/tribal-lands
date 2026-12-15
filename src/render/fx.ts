@@ -1,34 +1,17 @@
 /**
  * World FX — what the particles show: digging, rubble, dust, eruptions, quakes, floods, swamps,
- * blessings, farming, splashes and sparks, as presets over the micro-voxel pool (fx/effects.ts).
+ * blessings, farming, splashes and sparks, as presets over the micro-voxel pool (effects.ts).
  *
  * Purpose
  *   One place for every particle look, so events (main.ts) and terrain changes ask for an effect
  *   by name and the colours come from the world: soil from the biome's palette, rubble from the
  *   building materials, harvests from the food crops.
  *
- * Operations
- *   - setWorld(world, palette): on a new world (view.ts build).
- *   - spark(x, y, colour, n, speed): the plain glowing burst (cell units, as view.burst).
- *   - play(kind, x, y, tint?): an event's effect: rubble (a settlement ruined or taken), build,
- *     harvest, volcano (blast, lava fountain, smoke), quake (a circle of dust and clods), flood,
- *     swamp, blessing (rising motes), drown, sink, hero, wonder.
- *   - chimney(p): a wisp of smoke at a world point (the view, from settlements' chimneys).
- *   - terrain(prev, world): from the cells that changed since the last terrain snapshot: clods
- *     and dust where ground rose or fell (any power, either god), splinters where trees went,
- *     stone chips for boulders, bubbles in new swamp, harvest chips where crops were cleared,
- *     spray along the new shore when the sea rises. So digging needs no event of its own.
- *   - ambient(game, dt): farming: food patches beside settlements give off pollen now and then.
- *   - motes(dt, night, cx, cy): round the camera's centre (tier extras): fireflies over meadow
- *     land after dusk, embers rising on ember worlds.
- *   - steps(game, dt, cx, cy): round the camera's centre (tier extras): walkers kick up puffs of
- *     sand or snow as they go.
- *
  * Highlights
- *   - Counts are written for the reference budget; fx/effects.ts scales them to the tier's.
+ *   - Counts are written for the reference budget; effects.ts scales them to the tier's.
  *   - Allocates only when an effect starts, never per frame (ambient reuses one vector).
  *
- * See also: fx/effects.ts (the pool), render/view.ts (owner), main.ts (events); CONTRIBUTING.md
+ * See also: render/effects.ts (the pool), render/view.ts (owner), main.ts (events); CONTRIBUTING.md
  * "9. Look and feel".
  */
 import * as THREE from "three";
@@ -51,7 +34,7 @@ import {
     yOf,
     cellAt,
 } from "../core/world";
-import type { Effects, Spray } from "../fx/effects";
+import type { Effects, Spray } from "./effects";
 import { H0, STEP, type Snapshot } from "./terrain";
 import { DARKWOOD, GLOW_AMBER, GLOW_GOLD, GLOW_PALE, GOLD, MOSS, STONE, WHITE, WOOD } from "../core/colors";
 
@@ -69,7 +52,7 @@ export type FxKind =
     | "hero"
     | "wonder";
 
-// ---- Sprays (fx/effects.ts): motion and look, shared by the presets ------------------------------
+// ---- Sprays (render/effects.ts): motion and look, shared by the presets --------------------------
 
 const SPARK: Spray = { n: 10, speed: 3, gravity: 5 };
 const CLODS: Spray = {

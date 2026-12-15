@@ -7,15 +7,6 @@
  *   function of time and a per-drop seed in the vertex shader, so the CPU does nothing per frame
  *   but set a few uniforms.
  *
- * Operations
- *   - createWeather(scene, max): the drops (max: render/tier.ts weather, 0 = none).
- *     weather.set(kind, colour, glow?): rain, snow, ash or sand, in its colours (ash: some embers glow).
- *     weather.update(t, centre, amount, light, wind): drops follow the camera's target (they wrap
- *     around it, anchored to the world, so nothing pops); amount 0..1 shows that share of them;
- *     light dims them at night.
- *   - createFalls(scene, perCell): waterfalls. falls.set(edges, colour, glow): edges are
- *     [x, top, z, nx, nz] per edge cell (the outward normal); falls.update(t, light).
- *
  * Highlights
  *   - Drops are cubes (stretched for rain), never sprites: the world's macro / micro voxel rule.
  *   - Fog applies, so distant drops fade with the land.
@@ -72,6 +63,7 @@ function cubes(count: number, attrs: Record<string, THREE.InstancedBufferAttribu
     return g;
 }
 
+/** Creates the pooled weather-drop system for rain, snow, ash or blowing sand. */
 export function createWeather(scene: THREE.Scene, max: number) {
     const uniforms = {
         uTime: { value: 0 },
@@ -130,6 +122,7 @@ export function createWeather(scene: THREE.Scene, max: number) {
     };
 }
 
+/** Creates the waterfall or lavafall drop system for island edge cells. */
 export function createFalls(scene: THREE.Scene, perCell: number) {
     const uniforms = { uTime: { value: 0 }, uLight: { value: 1 }, uColor: { value: new THREE.Color() } };
     let mesh: THREE.Mesh | null = null;

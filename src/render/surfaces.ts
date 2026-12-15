@@ -2,16 +2,6 @@
  * Surfaces — the view's stand-alone pieces: the materials, textures, tiles and passes View
  * assembles a world from, none of which hold per-game state.
  *
- * Operations
- *   - instanced(geo, cap, solid?, glow?), propGroup(geo): instanced and single models (lit + glow).
- *   - DIORAMA, GRADE: the miniature-look pass (tilt-shift, saturation, each land's grade, vignette).
- *   - layShore(world, shore), shoreWater(material, shore, extras): the shallows and foam texture,
- *     and the water material that reads it (cache key "water-shore-" + extras): with tier extras,
- *     sun glints, and at 2 rain rings, driven by WATER_FX (the view sets them each frame).
- *   - waterTexture(lava), WATER_CELLS, skyTexture(colours): the sea / lava surface and the sky.
- *   - FOG_MATERIAL, fogTile() (and FOG_H / FOG_LOW / FOG_VARY / FOG_FADE / FOG_NEAR), iceTile(),
- *     overlayMesh(), previewMesh() (PREVIEW_R, PREVIEW_A), cursorGeometry(), blobGeometry(), EMPTY.
- *
  * Highlights
  *   - Every tile is macro voxels meshed as micro voxels (render/voxel.ts), like the rest of the world.
  *   - Fog and ice tiles are built once and shared across worlds.
@@ -26,6 +16,7 @@ import { BV, faceGeometry, GLOW, MICRO, SOLID, voxelFaces, voxelHash, type Box, 
 import { H0, TERRAIN_NOW } from "./terrain";
 import { CLOUD, ICE, WHITE } from "../core/colors";
 
+/** Creates solid and glowing instance meshes from one reusable voxel geometry. */
 export function instanced(g: Geo, cap: number, solid: THREE.Material = SOLID, glow: THREE.Material = GLOW) {
     const out: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = [
         new THREE.InstancedMesh(g.solid, solid, cap),
@@ -263,6 +254,7 @@ FOG_MATERIAL.onBeforeCompile = (sh) => {
 };
 FOG_MATERIAL.customProgramCacheKey = () => "fog-fade";
 let fogGeo: THREE.BufferGeometry | null = null;
+/** Creates the translucent fog-of-war tile mesh. */
 export function fogTile() {
     return (fogGeo ??= faceGeometry(voxelFaces([[0, 0, 0, 12, FOG_H, 12, CLOUD]]).solid, BV).translate(
         -6 * BV,
@@ -336,6 +328,7 @@ export function skyTexture([top, horizon]: [number, number]) {
  * and random vents. A tile spans WATER_CELLS cells; nearest filtering keeps every micro-voxel crisp.
  */
 export const WATER_CELLS = 8;
+/** Builds the two-level micro-voxel texture used to shade water or lava. */
 export function waterTexture(lava: boolean) {
     const S = WATER_CELLS * MICRO;
     const c = document.createElement("canvas");

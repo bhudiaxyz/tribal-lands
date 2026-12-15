@@ -5,18 +5,6 @@
  *   Box lists in macro voxels (BV, twelve per cell), meshed once per biome into shared
  *   micro-voxel geometry by render/voxel.ts, so the view draws each variety as one InstancedMesh.
  *
- * Operations
- *   - natureGeos(biome, rock): { trees, flora, rocks }, six varieties each, cached per biome;
- *     NATURE_NAMES has their display names.
- *       meadow  oak, pine, birch, apple, willow, maple · flowers, fern, berry bush, toadstools, clover, reeds
- *       dunes   cactus, palm, acacia, joshua tree, baobab, dragon tree · dry shrub, aloe, desert bloom, pebbles, tumbleweed, succulent
- *       frost   snow pine, fir, snow birch, larch, spruce, frozen tree · heather, snow shrub, ice crystals, frost fern, lichen, snowdrops
- *       ember   dead tree, obsidian spire, burnt pine, ash tree, cinder oak, glass tree · glowcap, fire flower, ash shrub, embers, sulphur vent, ash grass
- *     Boulders in every biome (ROCKS): boulder, slabs, standing stone, scree, cairn, split boulder,
- *     in the biome's rock: snow-capped on frost, lava-veined on ember.
- *   Trees and boulders fill a cell (DECO_TREE / DECO_ROCK block building); undergrowth (DECO_FLORA)
- *   is small, sits off-centre and never blocks building (core/world.ts).
- *
  * Highlights
  *   - Rock colours come from the biome palette, so stones match the terrain's rock bands.
  *   - Glowing voxels (lava veins, glowcaps, embers, ice) are HDR and bloom.
@@ -594,6 +582,7 @@ export interface NatureGeos {
     rocks: Geo[];
 }
 const cache = new Map<Biome, NatureGeos>();
+/** Builds reusable tree, undergrowth and stone geometries for one biome. */
 export function natureGeos(biome: Biome, rockColor: number): NatureGeos {
     let g = cache.get(biome);
     if (!g)

@@ -8,21 +8,6 @@
  *   worldSize), up to MAX_N. Every height difference between neighbours (all 8)
  *   is at most one level, so the land is always walkable terraces, and any edit keeps it so.
  *
- * Operations
- *   - makeWorld(n): fbm value noise shaped into an island, sea level chosen as a quantile so
- *     every world is 45-65% land, relaxed to the one-step rule, then trees, rocks and undergrowth
- *     (DECO_FLORA) and food (DECO_FOOD: mushrooms, berries, herbs), neither of which ever blocks
- *     building, two start
- *     points far apart (player west, rival east), a biome (meadow, dunes, frost, ember in turn)
- *     and a name (worldName: unique across the first 500 worlds).
- *   - raise / lower(w, x, y, changed): one level up / down, then spread outward so no
- *     neighbour differs by more than one. Every changed cell loses its decor and is pushed
- *     onto `changed` (the game destroys buildings standing on those cells).
- *   - quake / volcano / swamp / flood: the terrain side of the divine powers.
- *   - relax(h): the one-step rule as a fix-point (generation, and tests).
- *   - idx(x, y) / xOf(i) / yOf(i) / cellAt(x, y), inside, NEIGH8: the cell grid.
- *   - firstStep(from, walkable, goal): the first step of a shortest 8-way route (walkers).
- *
  * Highlights
  *   - Pure: no DOM, no three.js, so scripts/check.ts runs it headless.
  *   - N is the size of the world made last: makeWorld sets it, and every module reads it live
@@ -81,13 +66,18 @@ export interface World {
     version: number;
 }
 
+/** Converts integer cell coordinates to the current world's flat array index. */
 export const idx = (x: number, y: number) => y * N + x;
 /** A cell index's column and row (the inverse of idx). */
 export const xOf = (i: number) => i % N;
+/** Returns the row coordinate for a flat world index. */
 export const yOf = (i: number) => (i / N) | 0;
 /** The cell under a position (walkers, events: fractional cells). */
 export const cellAt = (x: number, y: number) => idx(Math.floor(x), Math.floor(y));
+/** Tests whether cell coordinates are within the current world bounds. */
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < N && y < N;
+
+/** Tests whether a world cell is above that world's sea level. */
 export const isLand = (w: World, i: number) => w.h[i] > w.sea;
 export const NEIGH8 = [
     [-1, -1],
@@ -113,6 +103,7 @@ let stamp = 0;
  * A diagonal step needs both side cells walkable too, or the straight-line walk between cell
  * centres would clip what's between them.
  */
+/** Finds the first walkable step from `from` toward any cell accepted by `goal`. */
 export function firstStep(from: number, walkable: (i: number) => boolean, goal: (i: number) => boolean): number {
     const s = ++stamp;
     let head = 0,
@@ -334,6 +325,7 @@ function spread(w: World, i: number, up: boolean, changed: number[]) {
     }
 }
 
+/** Raises one cell by one level and propagates changes to preserve the terrain slope rule. */
 export function raise(w: World, x: number, y: number, changed: number[] = []) {
     if (!inside(x, y)) return false;
     const i = idx(x, y);
@@ -346,6 +338,7 @@ export function raise(w: World, x: number, y: number, changed: number[] = []) {
     return true;
 }
 
+/** Lowers one cell by one level and propagates changes to preserve the terrain slope rule. */
 export function lower(w: World, x: number, y: number, changed: number[] = []) {
     if (!inside(x, y)) return false;
     const i = idx(x, y);
@@ -376,6 +369,7 @@ export function quake(w: World, x: number, y: number, r: () => number, changed: 
 /** A cone of rock thrown up at (x, y), strewn with boulders. */
 /** A volcano raises its cell VOLCANO_RISE times (the slopes follow, out to as many cells). */
 export const VOLCANO_RISE = 5;
+/** Builds a volcanic cone by raising its centre and recording every changed cell. */
 export function volcano(w: World, x: number, y: number, r: () => number, changed: number[]) {
     for (let k = 0; k < VOLCANO_RISE; k++) raise(w, x, y, changed);
     for (const i of changed) if (r() < 0.35) w.deco[i] = DECO_ROCK;

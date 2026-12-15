@@ -6,14 +6,6 @@
  *   Keeps the wording and choices of the pause and end screens out of main.ts, which owns the
  *   flow (pausing, starting runs) and hands it in as hooks.
  *
- * Operations
- *   - fillPause(kind, game, run, hooks): writes #pause for "pause", "won" or "lost": the title
- *     by how the world was won (Game.victory), where you are (pause) or the result and tally
- *     (won / lost: stars and what earned each, the daily world's time, the tutorial), the chart
- *     (ui/hud.ts drawChart), and the buttons: resume / restart, try again (and one band easier
- *     after two losses in a row, core/difficulty.ts), on to the next world, Options, Main menu.
- *   - Run: the run being played (main.ts keeps it).
- *
  * See also: main.ts (showPause, startRun), ui/menu.ts (renderButtons), ui/hud.ts (drawChart).
  */
 import type { Game } from "../core/game";
@@ -54,6 +46,7 @@ const TITLES: Record<Exclude<Game["victory"], "">, [string, string]> = {
 
 const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 
+/** Populates the pause or end-of-run sheet for the current game state. */
 export function fillPause(kind: PauseKind, g: Game, run: Run, hooks: PauseHooks) {
     const [winTitle, loseTitle] = TITLES[g.victory || "conquest"];
     $("#pause-title").textContent = kind === "won" ? winTitle : kind === "lost" ? loseTitle : "Paused";

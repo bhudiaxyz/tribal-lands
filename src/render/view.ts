@@ -7,34 +7,13 @@
  *   a drifting cloud sea (voxel-planet's clouds), seen by an orbiting camera that sways gently
  *   so the land always feels three-dimensional.
  *
- * Operations
- *   - new View(host, tier): renderer (ACES, sRGB), composer (RenderPass → UnrealBloomPass →
- *     diorama → OutputPass on a HalfFloat multisampled target, after mayhem-miner), shadows on
- *     capable tiers, micro-voxel chips (fx/effects.ts), clouds and birds (fx/, from voxel-planet).
- *   - sync(game, dt, cursor, cursorOk, attract): builds the world on a new Game; rebuilds only
- *     dirty terrain chunks and the decor instances when World.version changes; syncs every part;
- *     places the cursor (a glowing voxel rim) and the hand above it; moves the camera; renders.
- *   - cam: the god's-eye camera (render/camera.ts); input, the tutorial and main.ts drive it.
- *   - daylight: the day and night cycle (render/daylight.ts; its onThunder for main.ts).
- *   - pick(clientX, clientY): the cell under a screen point (raycast on the terrain), or -1;
- *     screenOf(i, out): a cell's ground on screen (the tutorial's marker).
- *   - burst(x, y, color, n) and fx (render/fx.ts): particles on game events; terrain changes make
- *     their own digging, rubble and splash particles, and farms their pollen.
- *   - strike() / setFist(on): the hand-of-god cursor slams down on a cast, clenches while sculpting.
- *   - setOverlay(colors), castArea(r), impact(x, y, r, colour): render/tiles.ts; scaffold(x, y):
- *     render/settlements.ts; fall(id): render/walkers.ts; quakeAt / hotAt: the terrain shader.
- *   - settling: particles, rings, falling models or a flash still playing (main.ts runs the loop
- *     on after a world ends until they finish).
- *   - warmup(), degrade() (Governor: resolution, diorama, bloom, lighter then no shadows), resize();
- *     programs compile in the background (compile(): frames skip, never stall).
- *
  * Highlights
  *   - Its parts: render/camera.ts, render/daylight.ts (lights, sky, lightning), render/settlements.ts
  *     (buildings, torches, smoke, banners, Wonders, sites, totems, scaffolding), render/walkers.ts
  *     (models, falls, contact shadows), render/tiles.ts (overlay, cast preview, impact rings, ice,
  *     fog of war), render/territory.ts (borders, worn paths), render/surfaces.ts (materials,
  *     textures, tiles, passes).
- *   - Weather drops per biome (WEATHER, fx/weather.ts) and waterfalls off the island's edge
+ *   - Weather drops per biome (WEATHER, render/weather.ts) and waterfalls off the island's edge
  *     (layFalls); trees and undergrowth sway (render/voxel.ts SWAY); with tier extras, night motes
  *     and footfall puffs.
  *   - Shadows fit to the view (fitShadow): zoomed in, the sun's shadow box shrinks to the ground
@@ -48,7 +27,7 @@
  *     per cell) and drift in whole micro-voxel steps.
  *
  * See also: the parts above, render/voxel.ts, render/terrain.ts, render/buildings.ts,
- * render/nature.ts, render/characters.ts, fx/; CONTRIBUTING.md "8. Rendering".
+ *     render/nature.ts, render/characters.ts; CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -74,10 +53,10 @@ import {
     yOf,
     cellAt,
 } from "../core/world";
-import { createBirds } from "../fx/birds";
-import { createClouds } from "../fx/clouds";
-import { createFalls, createWeather } from "../fx/weather";
-import { Effects } from "../fx/effects";
+import { createBirds } from "./birds";
+import { createClouds } from "./clouds";
+import { createFalls, createWeather } from "./weather";
+import { Effects } from "./effects";
 import { GLOW, MICRO, SOLID, SWAY, SWAY_GLOW, SWAY_UNIFORMS, voxelHash } from "./voxel";
 import { handGeo } from "./buildings";
 import { foodGeos } from "./food";

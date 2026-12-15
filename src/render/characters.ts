@@ -6,21 +6,6 @@
  *   named joints, so a pose only rotates joints. One humanoid rig wears many outfits: the kind
  *   of walker grows with the settlement it came from, like the eras of a civilisation.
  *
- * Operations
- *   - KINDS: forager, farmer, hunter, spearman, knight, lord, champion (+ the totem's shaman).
- *   - walkerModel(kind, tribe, variant, era): clones a cached template (gear in the era's
- *     materials: flint, bronze or steel) (geometry and materials are
- *     shared; only the joint transforms are per walker) and returns { group, pose }.
- *   - pose(s): eased by dt (frozen when dt is 0), every walker offset in time so crowds never
- *     move in lockstep:
- *       idle   breathing, weight shift, looking about, a periodic scratch, wave or stretch;
- *       walk   legs and arms from distance walked, shoulder counter-twist, head bob, a forward
- *              lean (heavier for champions), shields half raised;
- *       fight  a braced stance, shield up, and the kind's style: chop (wind-up then strike),
- *              jab (alternating fists), thrust (spear driven forward), wave (sceptre);
- *       cheer  arms up and jumping (gathered at the totem);
- *       dance  the shaman's spin; die: a backward topple with flung arms (u = 0..1).
- *
  * Highlights
  *   - Models stand on the origin and face +x; z runs across the body.
  *   - One macro-voxel is VOX world units: a walker is ~16 macro-voxels (about half a cell) tall,

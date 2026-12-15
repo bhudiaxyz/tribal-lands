@@ -5,9 +5,6 @@
  *   The title art: a 5 × 5 island built cube by cube, each face split into micro tiles with their
  *   own shade, under a turning sun (styles.css animates the cubes dropping in).
  *
- * Operations
- *   - drawEmblem(host): fills host (main.ts: .ls-emblem) with the SVG.
- *
  * See also: main.ts (boot), styles.css (.ls-emblem animations).
  */
 import { BIOME_PALETTES, cssHex, shadeHex } from "../core/palette";

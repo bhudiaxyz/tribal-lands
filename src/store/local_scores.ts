@@ -2,21 +2,6 @@
  * Local store — localStorage progress: worlds reached and won, stars, the daily world, the player's
  * difficulty mode and recent losses.
  *
- * Operations
- *   - save: the loaded state, merged over defaults so new fields never break an old save:
- *     { reached, won, seenHelp, stars (best per world), daily (fastest win, s, per date key),
- *       mode (Pilgrim / Chieftain / God-king), losses (losses in a row per world),
- *       name (the last name signed on a high-score table), scores (this device's High scores),
- *       quality (Options' Graphics, read at boot), lefty (Options' joystick side) }.
- *   - recordWin(n, stars): unlocks world n + 1, keeps the best stars, clears that world's losses.
- *   - recordLoss(n): one more loss in a row on world n; returns the count (the adaptive ease
- *     offers itself from the second, ui flow in main.ts).
- *   - recordDaily(key, seconds): keeps the day's fastest win; returns whether it was a new best.
- *   - localQualifies(score) / addLocalScore(name, score, level): the local High scores table
- *     (top LOCAL_MAX; the online Hall of Fame is store/remote_scores.ts).
- *   - totalStars(): the stars of every world won (boons).
- *   - setMode(mode), markHelpSeen(), setName(name), setOption(key, value) (ui/options.ts).
- *
  * Highlights
  *   - Every read and write is try / caught (private mode, quota): progress never crashes play.
  *   - Keep the 'tl-save' format backward-compatible: add fields with defaults, never rename.
@@ -85,6 +70,7 @@ function write() {
     }
 }
 
+/** Records a world win, unlocking the next world and preserving the best star count. */
 export function recordWin(n: number, stars: number) {
     save.won++;
     save.reached = Math.max(save.reached, n + 1);
@@ -93,12 +79,14 @@ export function recordWin(n: number, stars: number) {
     write();
 }
 
+/** Records a loss on world `n` and returns that world's consecutive loss count. */
 export function recordLoss(n: number) {
     save.losses[n] = (save.losses[n] ?? 0) + 1;
     write();
     return save.losses[n];
 }
 
+/** Stores a daily completion time when it beats the saved time for `key`. */
 export function recordDaily(key: string, seconds: number) {
     const best = save.daily[key];
     if (best !== undefined && best <= seconds) return false;
@@ -107,6 +95,7 @@ export function recordDaily(key: string, seconds: number) {
     return true;
 }
 
+/** Persists the selected difficulty mode. */
 export function setMode(mode: Mode) {
     save.mode = mode;
     write();
@@ -115,6 +104,7 @@ export function setMode(mode: Mode) {
 /** The stars of every world won (they unlock boons, core/difficulty.ts BOONS). */
 export const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
 
+/** Persists the player's name for future score submissions. */
 export function setName(name: string) {
     save.name = name;
     write();
@@ -145,6 +135,7 @@ export function setOption<K extends "quality" | "lefty">(key: K, value: Save[K])
     write();
 }
 
+/** Marks the introductory help as seen in the local save. */
 export function markHelpSeen() {
     save.seenHelp = true;
     write();

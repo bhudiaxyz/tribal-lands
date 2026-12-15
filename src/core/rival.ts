@@ -2,27 +2,6 @@
  * Rival — the rival god's AI. It plays by exactly the player's rules: every action is a
  * Game.cast() with the same costs, reach and refusals.
  *
- * Operations
- *   - PERSONAS / personaFor(n, seed?): the rival god's character, fixed per world: a name, and
- *     how it leans on the same plan below (more flattening and Wonders, an earlier war, more
- *     miracles, favourite miracles), with a few lines it says (Game.taunt) as it acts, and
- *     once each on its first conquest and on falling behind (BEHIND, BEHIND_MIN), and on each
- *     new era. The remarks use no randomness, so games replay the same.
- *   - new Rival(game, tribe, skill, persona): skill 0..1 (core/difficulty.ts difficulty().skill) sets how often it thinks,
- *     how much it does and how bold it is.
- *   - tick(): every 2.4 − 1.4 × skill seconds:
- *       1. Flatten around one of its settlements (skipped when dominant: 3 × the enemy's people).
- *       2. Bless its biggest settlement when rich and not at war.
- *       3. Found a Wonder (230+ mana) on the first level site near its settlements.
- *       4. Miracles against the enemy's best settlement (every think when dominant).
- *       5. A champion (200+ mana).
- *     Volcano, champion, flood and Wonder each arrive with a difficulty band (RIVAL_UNLOCKS).
- *       6. Causeways: fighters that can't reach the enemy over land → raise the first water cell
- *          between its nearest settlement and the nearest enemy.
- *       7. Behaviour: settle until strong, then (skill > 0.45) gather at the front — or at its
- *          Wonder, building it — before fighting under a war banner planted on the enemy's
- *          Wonder (or its nearest settlement).
- *
  * See also: core/game.ts; CONTRIBUTING.md "7. Rival AI".
  */
 import type { Game } from "./game";

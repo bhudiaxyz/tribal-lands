@@ -5,11 +5,6 @@
  *   Shows both top-ten tables and, after a won world, signs every table its score qualifies for
  *   from one prompt (after bedrock-dash).
  *
- * Operations
- *   - highScores(then?, mine?): this device's table (store/local_scores.ts scores).
- *   - hallOfFame(then?, mine?): the online table (store/remote_scores.ts, schema tribal_lands).
- *   - offerScore(game, current, refocus): the name prompt after a win, when the score qualifies.
- *
  * See also: store/local_scores.ts, store/remote_scores.ts, ui/menu.ts (sheets), CONTRIBUTING.md "11. Input and UI".
  */
 import type { Game } from "../core/game";

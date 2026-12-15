@@ -7,16 +7,6 @@
  *   tiers and the frame loop agree on them; after trench-run's device.ts (the media queries) and
  *   thrust-force's (wake lock and full screen). No imports, so any layer can use it.
  *
- * Operations
- *   - isTouch: a touch-first device (pointer: coarse; the touch layout in styles.css).
- *   - REDUCED_MOTION: the player asked for less motion (no shake, sway, pop-in or attract tour).
- *   - isMobileBrowser(): a phone or tablet browser, iPads included (they report a Mac; render/tier.ts).
- *   - keepAwake(on): takes (or releases) a Screen Wake Lock; browsers drop it when the tab is
- *     hidden, so main.ts takes it again when a world becomes visible.
- *   - enterFullscreen(): touch devices only, inside a user gesture (main.ts startRun).
- *   - buzz(ms): a short vibration on touch devices (Android; iOS has none), off under reduced
- *     motion; main.ts on quakes, volcanoes, a settlement lost and a refused cast.
- *
  * Highlights
  *   - Media queries are guarded, so modules importing this still load headless (scripts/check.ts).
  *   - Wake lock and full screen are best-effort: unsupported browsers (iPhone Safari has no element
@@ -29,6 +19,7 @@ const query = (q: string) => typeof matchMedia === "function" && matchMedia(q).m
 export const isTouch = query("(pointer: coarse)");
 export const REDUCED_MOTION = query("(prefers-reduced-motion: reduce)");
 
+/** Detects common phone and tablet browsers, including touch-capable iPads. */
 export function isMobileBrowser() {
     const ua = navigator.userAgent;
     return /Mobi|Android|iPad|iPhone/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -36,6 +27,7 @@ export function isMobileBrowser() {
 
 let lock: WakeLockSentinel | null = null;
 
+/** Requests or releases a screen wake lock when the browser supports it. */
 export async function keepAwake(on: boolean) {
     try {
         if (on && !lock && "wakeLock" in navigator) {
@@ -50,11 +42,13 @@ export async function keepAwake(on: boolean) {
     }
 }
 
+/** Requests fullscreen on touch devices when the browser exposes the API. */
 export function enterFullscreen() {
     if (!isTouch || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
     document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
 }
 
+/** Vibrates for `ms` when touch input is available and motion is not reduced. */
 export function buzz(ms: number) {
     // Chrome ignores (and warns about) vibration before the page's first tap.
     if (isTouch && !REDUCED_MOTION && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms);

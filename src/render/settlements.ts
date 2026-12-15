@@ -8,14 +8,6 @@
  *   Keeps the per-building instancing and the props that follow the tribes out of the view, which
  *   only hands over the game each frame.
  *
- * Operations
- *   - new Settlements(scene, torchFlame, fx): the torches (kept across worlds; their flame is the
- *     day cycle's, render/daylight.ts) and the scaffolding mesh.
- *   - build(world, land): a new world's banners, Wonders, sites and totems (in the view's land
- *     group, freed with it); then every building model is meshed in idle time (warm()).
- *   - sync(game, dt, live): poses all of it; live (the world is in play) lets chimneys smoke.
- *   - scaffold(x, y): a settlement grew a level; torchesLit(on): the day cycle's dusk.
- *
  * Highlights
  *   - Building meshes are created the first time a model / tribe / era appears and never frustum
  *     culled (they change every frame, so bounds would need recomputing).

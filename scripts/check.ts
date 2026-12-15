@@ -5,18 +5,6 @@
  *   The test suite (there is no framework): every check here is deterministic and runs the pure
  *   core (world.ts, game.ts) and the GPU tier rules without a browser.
  *
- * Operations
- *   - Worlds 0..39: land share, the one-step rule, two separate land starts.
- *   - Terraforming: raise / lower / quake / volcano keep the one-step rule; raise then lower restores.
- *   - Rules: settlement levels from flat land, ruin on height change, combat, influence and mana,
- *     undergrowth (never blocks building), specialist roles, fighters' pathfinding round water.
- *   - Games: replays are deterministic; AI vs AI games grow both tribes; a strong rival beats an
- *     idle player on at least 6 of 8 worlds within 30 minutes.
- *   - The daily world, difficulty modes, stars and band challenges.
- *   - New systems: flatten, the war banner, adjacency, eras, wonders, alignment, blessing, food,
- *     overlays (they match the rules), the difficulty curve.
- *   - Tiers: classifyGpu against real renderer strings, including 2016-18 phones (very-low).
- *
  * See also: CONTRIBUTING.md "12. Checks and tooling".
  */
 import { Game } from "../src/core/game.ts";

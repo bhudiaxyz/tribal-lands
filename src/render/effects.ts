@@ -7,20 +7,6 @@
  *   one loose micro voxel (CHIP), tumbling as it flies, so even the dust keeps to the world's
  *   macro / micro voxel look. The pool follows mayhem-miner's spark pool.
  *
- * Operations
- *   - new Effects(scene, max): allocates the pool: one InstancedMesh of unit cubes. max is the
- *     tier's particle budget; every spray's count scales with it (render/tier.ts particles).
- *   - light: daylight on the unlit chips (render/daylight.ts).
- *   - burst(p, colours, spray, n?): chips at a world point, each a colour picked from `colours`.
- *     A Spray describes the motion (speed, upward share, gravity, drag, spawn radius, life, size)
- *     and the look: glowing sparks dim and bloom as they die, dust / rubble / water keep their
- *     colour and shrink away. A full pool overwrites random slots.
- *   - stream(p, colours, spray, perSecond, seconds): an emitter that keeps bursting (an eruption,
- *     a quake's dust, a blessing's motes); at most MAX_STREAMS at once, the oldest replaced.
- *   - update(dt): runs the streams, integrates, compacts live chips to the front so the instance
- *     count is exactly the live set.
- *   - busy: chips or streams still alive; clear(): drops every chip and stream (world change).
- *
  * Highlights
  *   - No allocation per frame (streams and sprays allocate only when an event starts them).
  *   - Spark colours are HDR (above 1), so they cross the bloom threshold; dust is not.

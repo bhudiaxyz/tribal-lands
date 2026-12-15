@@ -2,20 +2,6 @@
  * Audio — tiny WebAudio synth: effects for every game event and a procedural tribal soundtrack.
  * No audio files. Follows mayhem-miner's synth (same voices, buses and look-ahead scheduler).
  *
- * Operations
- *   - unlock(): creates the AudioContext (master → sfx and music buses) and the noise buffer,
- *     and starts the music scheduler; or resumes a suspended context. Call from a user gesture.
- *   - tone() / noise() / drum(): an oscillator with glide and decay; a filtered noise slice;
- *     a pitch-dropping sine "tom".
- *   - sfx: one entry per game event and power (build, clash, quake, flatten, banner, blessing,
- *     wonder, era, donate, defect, …) plus UI ticks. sfxAt(name, pan, vol): one of them from a
- *     place (main.ts: panned by where it is on screen, quieter the further off).
- *   - Music: an original 8-bar loop in D minor pentatonic: a triangle "flute" lead from MELODY
- *     (scale degrees, 0 = rest), a pulse bass on each bar's root, toms and shaker. setWar(0..1)
- *     raises the tempo (96 → 132 BPM) and the drums as battles rage.
- *   - toggleMute() / isMuted(): master on / off, persisted in localStorage 'tl-muted'.
- *   - suspendAudio() / resumeAudio(): the idle loop (main.ts) stops the audio clock while asleep.
- *
  * Highlights
  *   - Before unlock() every call is a silent no-op. Timing uses the audio clock.
  *
@@ -86,6 +72,7 @@ let war = 0;
 let nextNote = 0;
 let step = 0;
 
+/** Creates the audio graph on the first user gesture, or resumes it if it already exists. */
 export function unlock() {
     if (ctx) return void ctx.resume();
     ctx = new AudioContext();
@@ -105,18 +92,21 @@ export function unlock() {
     setInterval(schedule, 25);
 }
 
+/** Toggles persisted sound muting and returns the resulting muted state. */
 export function toggleMute() {
     muted = !muted;
     localStorage.setItem("tl-muted", muted ? "1" : "0");
     if (ctx) master.gain.value = muted ? 0 : 0.6;
     return muted;
 }
+/** Returns whether sound effects are currently muted. */
 export const isMuted = () => muted;
 
 /** Suspend the audio clock while the game idles (main.ts), and resume it on wake. */
 export function suspendAudio() {
     if (ctx?.state === "running") void ctx.suspend();
 }
+/** Resumes the audio clock after the game wakes from an idle pause. */
 export function resumeAudio() {
     if (ctx?.state === "suspended") void ctx.resume();
 }

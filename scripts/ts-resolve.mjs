@@ -6,11 +6,6 @@
  *   in the browser; Node's native TypeScript loading does not. This hook lets
  *   `node scripts/*.ts` load them unchanged.
  *
- * Operations
- *   registerHooks adds a resolve step: it tries normal resolution first and, only when that
- *   throws ERR_MODULE_NOT_FOUND for a relative specifier with no extension, retries with `.ts`
- *   appended. Everything else (bare packages, specifiers with extensions) is untouched.
- *
  * Usage
  *   Preload it: `node --import ./scripts/ts-resolve.mjs scripts/check.ts`. The package.json
  *   `check` script does exactly this.
