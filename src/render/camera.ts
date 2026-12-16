@@ -11,12 +11,12 @@
  *   - Real input (not the frame loop's zero motion) takes over from an eased reset.
  *   - A subtle sway (off under reduced motion) keeps the terraces reading in 3D.
  *
- * See also: render/view.ts (owner), player/input.ts, main.ts; CONTRIBUTING.md "8. Rendering".
+ * See also: render/view.ts (owner), app/input.ts, main.ts; CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import { angleDiff, clamp } from "../core/math";
-import { idx, N, type World } from "../core/world";
-import { REDUCED_MOTION } from "../player/device";
+import { angleDiff, clamp } from "../lib/math";
+import { idx, N, type World } from "../sim/world";
+import { REDUCED_MOTION } from "../components/device";
 import { cellX, cellZ, H0, STEP } from "./terrain";
 
 const FOV = 38;

@@ -8,15 +8,15 @@
  *
  * Highlights
  *   - Graphics is read once at boot (render/tier.ts detectTier), so a change offers Reload now.
- *   - Options live in tl-save (store/local_scores.ts); Sound keeps its own tl-muted key (fx/audio.ts).
+ *   - Options live in tl-save (store/local_scores.ts); Sound keeps its own tl-muted key (components/audio.ts).
  *
  * See also: main.ts (menu, pause), store/local_scores.ts, render/tier.ts; CONTRIBUTING.md "11. Input and UI".
  */
-import { isMuted, toggleMute } from "../fx/audio";
-import { isTouch } from "../player/device";
-import { QUALITIES, type Quality, type Tier } from "../render/tier";
+import { isMuted, toggleMute } from "../components/audio";
+import { isTouch } from "../components/device";
+import { QUALITIES, type Quality, type Tier } from "../components/device";
 import { save, setOption } from "../store/local_scores";
-import { closeSheet, showSheet } from "./menu";
+import { closeSheet, showSheet } from "../components/menu";
 
 const QUALITY_NAME: Record<Quality, string> = {
     auto: "Auto",

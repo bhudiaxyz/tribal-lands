@@ -7,7 +7,7 @@
  *   thrust-force's planets).
  *
  * Usage
- *   core/game.ts (starting conditions, the rival), core/world.ts (sea share, size), core/rival.ts
+ *   sim/game.ts (starting conditions, the rival), sim/world.ts (sea share, size), sim/rival.ts
  *   (unlocks), ui/menu.ts (Book of Worlds, intro card).
  *
  * See also: scripts/check.ts (the curve never eases); CONTRIBUTING.md "13. Difficulty".

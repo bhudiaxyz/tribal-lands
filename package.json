@@ -11,6 +11,7 @@
         "typecheck": "tsc --noEmit",
         "preview": "vite preview --port 5221 --strictPort",
         "check": "node --import ./scripts/ts-resolve.mjs scripts/check.ts",
+        "layers": "node --import ./scripts/ts-resolve.mjs scripts/layers.ts",
         "format": "prettier --write \"src/**/*.{ts,css}\" \"scripts/**/*.ts\" vite.config.ts index.html"
     },
     "dependencies": {

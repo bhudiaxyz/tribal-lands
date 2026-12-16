@@ -15,7 +15,7 @@
  */
 import * as THREE from "three";
 import { SUB, voxelFaces, type Box } from "./voxel";
-import { WHITE } from "../core/colors";
+import { WHITE } from "../lib/colors";
 
 const VERT = /* glsl */ `
   #include <common>

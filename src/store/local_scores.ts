@@ -6,11 +6,11 @@
  *   - Every read and write is try / caught (private mode, quota): progress never crashes play.
  *   - Keep the 'tl-save' format backward-compatible: add fields with defaults, never rename.
  *
- * See also: main.ts (menu, world select, end of a world), core/difficulty.ts (modes, stars).
+ * See also: main.ts (menu, world select, end of a world), sim/difficulty.ts (modes, stars).
  */
 import type { ScoreRow } from "./remote_scores";
-import type { Mode } from "../core/difficulty";
-import type { Quality } from "../render/tier";
+import type { Mode } from "../sim/difficulty";
+import type { Quality } from "../components/device";
 
 const KEY = "tl-save";
 
@@ -101,7 +101,7 @@ export function setMode(mode: Mode) {
     write();
 }
 
-/** The stars of every world won (they unlock boons, core/difficulty.ts BOONS). */
+/** The stars of every world won (they unlock boons, sim/difficulty.ts BOONS). */
 export const totalStars = () => Object.values(save.stars).reduce((a, b) => a + b, 0);
 
 /** Persists the player's name for future score submissions. */

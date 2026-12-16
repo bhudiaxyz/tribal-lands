@@ -20,13 +20,13 @@
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import type { Game } from "../core/game";
-import { WEATHER, type WeatherKind } from "../core/rules";
-import type { BiomePalette } from "../core/palette";
-import type { World } from "../core/world";
+import type { Game } from "../sim/game";
+import { WEATHER, type WeatherKind } from "../sim/rules";
+import type { BiomePalette } from "./palettes";
+import type { World } from "../sim/world";
 import type { createClouds } from "./clouds";
-import { REDUCED_MOTION } from "../player/device";
-import { CLOUD, EMBER, WHITE } from "../core/colors";
+import { REDUCED_MOTION } from "../components/device";
+import { CLOUD, EMBER, WHITE } from "../lib/colors";
 import { faceGeometry, GLOW, SWAY_UNIFORMS, voxelFaces, voxelHash, type Box } from "./voxel";
 import { WATER_FX } from "./surfaces";
 import { TERRAIN_CLOUD } from "./terrain";
@@ -57,7 +57,7 @@ const NIGHT_SUN = 0.06,
 const MOON = 0x8494d0,
     NIGHT_TINT = 0x22305a,
     DUSK_TINT = 0xff9a5a;
-/** How much each weather dims the sun at full strength (when and how strong: core/rules.ts WEATHER). */
+/** How much each weather dims the sun at full strength (when and how strong: sim/rules.ts WEATHER). */
 const OVERCAST: Record<WeatherKind, number> = { rain: 0.4, sand: 0.15, snow: 0.3, ash: 0.15 };
 /**
  * Lightning (tier extras): weather strength it needs, strikes a second at that or more, the flash's

@@ -20,6 +20,7 @@
  * CONTRIBUTING.md "9. Look and feel".
  */
 import * as THREE from "three";
+import { cellHash } from "../lib/noise";
 
 /**
  * Micro voxels per macro voxel along each axis: 3 on capable tiers, fewer on old devices
@@ -111,8 +112,7 @@ const NOTCH = 0.22,
 
 /** Returns a deterministic integer hash for voxel coordinates. */
 export function voxelHash(x: number, y: number, z: number) {
-    const h = Math.imul(x + 101, 73856093) ^ Math.imul(y + 211, 19349663) ^ Math.imul(z + 307, 83492791);
-    return ((h >>> 0) % 997) / 997;
+    return ((cellHash(x + 101, y + 211, z + 307) >>> 0) % 997) / 997;
 }
 
 /** Faces of the boxes at SUB × resolution, in sub-voxel units (faceGeometry scales them back). */

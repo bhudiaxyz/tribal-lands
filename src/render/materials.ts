@@ -2,18 +2,18 @@
  * Materials — the era palettes that re-dress every model for its age.
  *
  * Highlights
- *   - The maps match exact colour values: models must use the named colours (core/colors.ts).
+ *   - The maps match exact colour values: models must use the named colours (lib/colors.ts).
  *
- * See also: core/colors.ts (the colours), render/voxel.ts (the mesher), render/characters.ts,
+ * See also: lib/colors.ts (the colours), render/voxel.ts (the mesher), render/characters.ts,
  * render/buildings.ts.
  */
-import { BLADE, FLINT, SANDSTONE, SLATE, SLATE_LO, STEEL, STONE, THATCH, THATCH_LO } from "../core/colors";
+import { BLADE, FLINT, SANDSTONE, SLATE, SLATE_LO, STEEL, STONE, THATCH, THATCH_LO } from "../lib/colors";
 import type { Box } from "./voxel";
 
 // ---- Eras ----------------------------------------------------------------------------------------
 
 /**
- * Era palettes (core/rules.ts ERAS): the same models, made of each age's materials. Stone age:
+ * Era palettes (sim/rules.ts ERAS): the same models, made of each age's materials. Stone age:
  * flint for metal, rough stone; Bronze age: bronze, dressed sandstone, terracotta tiles; Iron
  * age: steel, blue-grey granite, slate.
  */

@@ -15,10 +15,10 @@
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import type { Game } from "../core/game";
-import { N, xOf, yOf } from "../core/world";
-import { GLOW_GOLD, REFUSE } from "../core/colors";
-import { REDUCED_MOTION } from "../player/device";
+import type { Game } from "../sim/game";
+import { N, xOf, yOf } from "../sim/world";
+import { GLOW_GOLD, REFUSE } from "../lib/colors";
+import { REDUCED_MOTION } from "../components/device";
 import { SOLID } from "./voxel";
 import { cellX, cellZ, STEP } from "./terrain";
 import {

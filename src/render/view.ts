@@ -35,9 +35,9 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
-import type { Game } from "../core/game";
-import { WEATHER, PLAYER } from "../core/rules";
-import { BIOME_PALETTES, type BiomePalette } from "../core/palette";
+import type { Game } from "../sim/game";
+import { WEATHER, PLAYER } from "../sim/rules";
+import { BIOME_PALETTES, type BiomePalette } from "./palettes";
 import {
     DECO_FLORA,
     DECO_FOOD,
@@ -52,7 +52,7 @@ import {
     xOf,
     yOf,
     cellAt,
-} from "../core/world";
+} from "../sim/world";
 import { createBirds } from "./birds";
 import { createClouds } from "./clouds";
 import { createFalls, createWeather } from "./weather";
@@ -99,8 +99,8 @@ import { Walkers } from "./walkers";
 import { Tiles } from "./tiles";
 import { GodCamera } from "./camera";
 import { Settlements } from "./settlements";
-import { REDUCED_MOTION } from "../player/device";
-import { EMBER, GREYSTONE, GLOW_GOLD, REFUSE, SNOW, WHITE } from "../core/colors";
+import { REDUCED_MOTION } from "../components/device";
+import { EMBER, GREYSTONE, GLOW_GOLD, REFUSE, SNOW, WHITE } from "../lib/colors";
 
 const BLOOM_STRENGTH = 0.5;
 /**
@@ -712,7 +712,7 @@ export class View {
         this.falls.update(this.camT, lit);
         SWAY_UNIFORMS.uTime.value = TERRAIN_NOW.value = this.camT;
         this.effects.update(dt);
-        this.clouds.update(dt, this.origin, this.wind);
+        this.clouds.update(dt, this.wind);
         this.camT += dt;
         this.cam.update(dt, this.camT, attract);
         this.fitShadow();

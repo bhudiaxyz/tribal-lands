@@ -10,11 +10,11 @@
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import { idx, N, type World, xOf, yOf } from "../core/world";
-import { cssHex } from "../core/palette";
+import { idx, N, type World, xOf, yOf } from "../sim/world";
+import { cssHex } from "./palettes";
 import { BV, faceGeometry, GLOW, MICRO, SOLID, voxelFaces, voxelHash, type Box, type Geo } from "./voxel";
 import { H0, TERRAIN_NOW } from "./terrain";
-import { CLOUD, ICE, WHITE } from "../core/colors";
+import { CLOUD, ICE, WHITE } from "../lib/colors";
 
 /** Creates solid and glowing instance meshes from one reusable voxel geometry. */
 export function instanced(g: Geo, cap: number, solid: THREE.Material = SOLID, glow: THREE.Material = GLOW) {

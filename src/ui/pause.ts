@@ -8,25 +8,18 @@
  *
  * See also: main.ts (showPause, startRun), ui/menu.ts (renderButtons), ui/hud.ts (drawChart).
  */
-import type { Game } from "../core/game";
-import { difficulty, STAR_LOSSES } from "../core/difficulty";
-import { ERAS, PLAYER } from "../core/rules";
+import type { Game } from "../sim/game";
+import { difficulty, STAR_LOSSES } from "../sim/difficulty";
+import { ERAS, PLAYER } from "../sim/rules";
 import { drawChart } from "./hud";
-import type { Course } from "./tutorial";
-import { clock, renderButtons, type Action } from "./menu";
+import type { Run, RunOptions } from "../state/session";
+import { renderButtons, type Action } from "../components/menu";
+import { $, clock } from "../components/dom";
 
 /** The run being played: daily world or campaign, eased or not; the day's best and losses after it ends. */
-export interface Run {
-    daily: boolean;
-    ease: boolean;
-    /** The tutorial course, on a tutorial run. */
-    tutorial?: Course;
-    record?: boolean;
-    losses?: number;
-}
 export type PauseKind = "pause" | "won" | "lost";
 export interface PauseHooks {
-    start(n: number, opts?: { daily?: boolean; ease?: boolean; tutorial?: Course }): void;
+    start(n: number, opts?: RunOptions): void;
     resume(): void;
     options(): void;
     menu(): void;
@@ -44,7 +37,6 @@ const TITLES: Record<Exclude<Game["victory"], "">, [string, string]> = {
     conquest: ["The land is yours", "Your tribe is no more"],
 };
 
-const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
 
 /** Populates the pause or end-of-run sheet for the current game state. */
 export function fillPause(kind: PauseKind, g: Game, run: Run, hooks: PauseHooks) {

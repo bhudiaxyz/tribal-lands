@@ -14,7 +14,7 @@
  * See also: render/view.ts (owner, the FX presets), main.ts (event → effect).
  */
 import * as THREE from "three";
-import { clamp } from "../core/math";
+import { clamp } from "../lib/math";
 
 /** Chip edge in world units at size 1: about a terrain micro voxel at MICRO 6 (render/tier.ts high). */
 const CHIP = 0.085;

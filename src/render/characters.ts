@@ -15,10 +15,10 @@
  * See also: render/voxel.ts (mesher), render/buildings.ts, render/nature.ts, render/view.ts; CONTRIBUTING.md "10. Characters and buildings".
  */
 import * as THREE from "three";
-import { HERO } from "../core/rules";
-import { HAIRS, shadeHex as shade, SKINS, TRIBES } from "../core/palette";
+import { HERO } from "../sim/rules";
+import { HAIRS, shadeHex as shade, SKINS, TRIBES } from "./palettes";
 import { partMesh, type Box } from "./voxel";
-import { BARK, BLADE, DARKWOOD, GLOW_GOLD, GOLD, OCHRE, SOIL, STEEL, UMBER, WOOD } from "../core/colors";
+import { BARK, BLADE, DARKWOOD, GLOW_GOLD, GOLD, OCHRE, SOIL, STEEL, UMBER, WOOD } from "../lib/colors";
 import { forEra } from "./materials";
 
 /** Walker macro-voxel size in world units (render/voxel.ts meshes each as SUB³ micro-voxels). */

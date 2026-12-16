@@ -23,10 +23,8 @@
  *
  * See also: render/view.ts, render/voxel.ts, render/terrain.ts, main.ts; CONTRIBUTING.md "8. Rendering".
  */
-import { clamp } from "../core/math";
-import { isMobileBrowser } from "../player/device";
-
-export type Tier = "high" | "mobile-high" | "mid" | "low" | "very-low";
+import { clamp } from "../lib/math";
+import { isMobileBrowser, type Quality, type Tier } from "../components/device";
 
 export interface TierSettings {
     /** Max device pixel ratio for the drawing buffer. */
@@ -220,9 +218,6 @@ export function classifyGpu(p: GpuProbe): Tier {
     return p.cores >= 8 ? "mid" : "low";
 }
 
-/** Options' Graphics choice (kept in tl-save): auto (detectTier probes) or a forced tier. */
-export type Quality = "auto" | "high" | "mid" | "low" | "very-low";
-export const QUALITIES: Quality[] = ["auto", "high", "mid", "low", "very-low"];
 
 /** localStorage key prefix for how many Governor steps a tier needed on this device (main.ts). */
 export const QUALITY_KEY = "tl-quality-";

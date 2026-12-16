@@ -14,16 +14,16 @@
  * ui/menu.ts (carousels).
  */
 import * as THREE from "three";
-import { BIOME_PALETTES } from "../core/palette";
+import { BIOME_PALETTES } from "./palettes";
 import { SHAMAN, walkerModel, type Character, type Mode } from "./characters";
 import { GLOW, SOLID, type Geo } from "./voxel";
-import type { Biome } from "../core/world";
+import type { Biome } from "../sim/world";
 import { bannerGeo, buildingGeo, siteGeo, totemGeo, WONDER_STAGES, wonderGeo, type BuildingModel } from "./buildings";
 import { foodGeos } from "./food";
 import { natureGeos, wildlifeGeo, type NatureGeos } from "./nature";
-import { WHITE } from "../core/colors";
+import { WHITE } from "../lib/colors";
 import { frameStep } from "./tier";
-import { REDUCED_MOTION } from "../player/device";
+import { REDUCED_MOTION } from "../components/device";
 
 const SIZE = 192;
 const CYCLE: Mode[] = ["walk", "fight", "idle", "cheer"];

@@ -12,8 +12,15 @@
  *   - Wake lock and full screen are best-effort: unsupported browsers (iPhone Safari has no element
  *     full screen) and refusals are ignored.
  *
- * See also: player/input.ts, render/tier.ts, main.ts; CONTRIBUTING.md "11. Input and UI".
+ * See also: app/input.ts, render/tier.ts, main.ts; CONTRIBUTING.md "11. Input and UI".
  */
+/** The device quality tiers (render/tier.ts holds each one's settings). */
+export type Tier = "high" | "mobile-high" | "mid" | "low" | "very-low";
+/** Options' Graphics choice (kept in tl-save): auto (render/tier.ts detectTier probes) or a forced tier. */
+export type Quality = "auto" | "high" | "mid" | "low" | "very-low";
+/** The Graphics choices in the order Options cycles them. */
+export const QUALITIES: Quality[] = ["auto", "high", "mid", "low", "very-low"];
+
 const query = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 
 export const isTouch = query("(pointer: coarse)");

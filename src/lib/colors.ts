@@ -4,14 +4,14 @@
  *
  * Purpose
  *   One value per colour, in one pure module (no imports), so models (render/), effects, the
- *   palettes (core/palette.ts) and the UI all reference the same constant, and the era palettes
+ *   palettes (render/palettes.ts) and the UI all reference the same constant, and the era palettes
  *   (render/materials.ts), which recolour models by matching these exact values, can't miss a copy.
  *
  * Highlights
  *   - A colour only one file uses stays private to it, named; move it here when a second needs it.
- *   - Biome and tribe palettes are in core/palette.ts.
+ *   - Biome and tribe palettes are in render/palettes.ts.
  *
- * See also: render/materials.ts (era palettes), core/palette.ts; AGENTS.md "Never copy a constant".
+ * See also: render/materials.ts (era palettes), render/palettes.ts; AGENTS.md "Never copy a constant".
  */
 
 /** Wood, stone, doors, lit windows, gold and metal. */

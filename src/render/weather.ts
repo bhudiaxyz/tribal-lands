@@ -16,7 +16,7 @@
  */
 import * as THREE from "three";
 
-import type { WeatherKind } from "../core/rules";
+import type { WeatherKind } from "../sim/rules";
 
 /** Drop box around the camera target: width (world units), and the band of heights they fall through. */
 const BOX = 50,

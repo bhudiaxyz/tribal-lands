@@ -12,7 +12,7 @@
  *   - A thin ink outline (the silhouette grown OUTLINE cells) keeps each icon clear on parchment.
  *
  * See also: ui/hud.ts (toolbar, view buttons), ui/menu.ts (How to play), render/voxel.ts,
- * core/colors.ts.
+ * lib/colors.ts.
  */
 import {
     AMBER,
@@ -38,8 +38,8 @@ import {
     STONE,
     THATCH,
     WOOD,
-} from "../core/colors";
-import { BIOME_PALETTES, TRIBES } from "../core/palette";
+} from "../lib/colors";
+import { BIOME_PALETTES, TRIBES } from "../render/palettes";
 
 /** Colours by letter. */
 const PAL: Record<string, number> = {

@@ -15,12 +15,12 @@
  *   - Only dirty chunks rebuild, so raising land stays smooth even at micro-voxel detail.
  *   - Water columns draw their seabed; the water itself is a separate box (view.ts).
  *
- * See also: core/world.ts, core/palette.ts, render/view.ts; CONTRIBUTING.md "9. Look and feel".
+ * See also: sim/world.ts, render/palettes.ts, render/view.ts; CONTRIBUTING.md "9. Look and feel".
  */
 import * as THREE from "three";
-import { EMBER } from "../core/colors";
-import { shadeHex as shade, topColor, type BiomePalette } from "../core/palette";
-import { DECO_SWAMP, idx, inside, N, type World, xOf, yOf } from "../core/world";
+import { EMBER } from "../lib/colors";
+import { shadeHex as shade, topColor, type BiomePalette } from "./palettes";
+import { DECO_SWAMP, idx, inside, N, type World, xOf, yOf } from "../sim/world";
 import { AO, FLAT, faceSetGeometry, MICRO, quadTriangles, SWAY_UNIFORMS, voxelHash, type FaceSet } from "./voxel";
 
 export const STEP = 0.5;
@@ -31,7 +31,7 @@ export const CHUNK = 8;
 export let CHUNKS = Math.ceil(N / CHUNK);
 /** Half the island (world units): cell (x, y) sits at world (x - H0 + 0.5, ·, y - H0 + 0.5). */
 export let H0 = N / 2;
-/** Re-derive CHUNKS and H0 for a new world's size (core/world.ts N); the view calls it first. */
+/** Re-derive CHUNKS and H0 for a new world's size (sim/world.ts N); the view calls it first. */
 export function fitTerrain() {
     CHUNKS = Math.ceil(N / CHUNK);
     H0 = N / 2;

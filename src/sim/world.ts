@@ -4,7 +4,7 @@
  *
  * Purpose
  *   One world per number n, generated from a seed: an N × N grid of voxel columns (heights
- *   0..8) floating as an island in a sea. N grows with the world number (core/difficulty.ts
+ *   0..8) floating as an island in a sea. N grows with the world number (sim/difficulty.ts
  *   worldSize), up to MAX_N. Every height difference between neighbours (all 8)
  *   is at most one level, so the land is always walkable terraces, and any edit keeps it so.
  *
@@ -15,12 +15,12 @@
  *     are sized MAX_N × MAX_N.
  *   - w.version increments on every edit; the view rebuilds the terrain mesh when it changes.
  *
- * See also: core/game.ts (buildings, walkers, powers), render/view.ts (terrain mesh);
+ * See also: sim/game.ts (buildings, walkers, powers), render/view.ts (terrain mesh);
  * CONTRIBUTING.md "4. Worlds" and "5. Terraforming".
  */
 import { difficulty, WORLD_SIZE } from "./difficulty";
-import { rng } from "./math";
-import { fbm, noise2 } from "./noise";
+import { rng } from "../lib/math";
+import { fbm, noise2 } from "../lib/noise";
 
 /** The largest world's width in cells. */
 export const MAX_N = WORLD_SIZE[1];
@@ -36,7 +36,7 @@ export const DECO_NONE = 0,
     DECO_SWAMP = 3,
     /** Undergrowth: flowers, ferns, shrubs. Decoration only: it never blocks building. */
     DECO_FLORA = 4,
-    /** Food: mushrooms, berries, herbs. Never blocks building; feeds settlements nearby (core/game.ts). */
+    /** Food: mushrooms, berries, herbs. Never blocks building; feeds settlements nearby (sim/game.ts). */
     DECO_FOOD = 5;
 /** Decor a settlement may stand on (or count as flat, free land). */
 export const openDeco = (d: number) => d === DECO_NONE || d === DECO_FLORA || d === DECO_FOOD;
@@ -61,7 +61,7 @@ export interface World {
     sea: number;
     /** Start cells (index) for tribe 0 (player) and 1 (rival). */
     starts: [number, number];
-    /** Holy sites: standing-stone circles (cell index), held by a tribe with a settlement near (core/game.ts). */
+    /** Holy sites: standing-stone circles (cell index), held by a tribe with a settlement near (sim/game.ts). */
     sites: number[];
     version: number;
 }
@@ -205,7 +205,7 @@ export function makeWorld(n: number, opts: { seed?: number; shift?: number } = {
                 ny = (y + 0.5) / N - 0.5;
             // Mostly round island, a little squarer so the corners hold some land too.
             const d = Math.hypot(nx, ny) * 0.75 + Math.max(Math.abs(nx), Math.abs(ny)) * 0.55;
-            e[idx(x, y)] = fbm(nz, ox + nx * freq, oy + ny * freq, 4) * 0.9 - d * d * 2.2;
+            e[idx(x, y)] = fbm(nz, [ox + nx * freq, oy + ny * freq]) * 0.9 - d * d * 2.2;
         }
     // Sea level as a quantile: every world gets the same rough share of land.
     const sorted = Float32Array.from(e).sort();

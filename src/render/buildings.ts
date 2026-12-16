@@ -10,11 +10,11 @@
  *   - Footprints stay inside the cell's 12 × 12 voxels; +x is the front (doors face it).
  *   - The house of healing is marked by an herb garden and a green lamp, not by a cross.
  *
- * See also: render/voxel.ts (mesher, shapes), core/game.ts (roles), render/view.ts;
+ * See also: render/voxel.ts (mesher, shapes), sim/game.ts (roles), render/view.ts;
  * CONTRIBUTING.md "10. Characters and buildings".
  */
-import { roleOf, type Building } from "../core/rules";
-import { shadeHex as shade, TRIBES } from "../core/palette";
+import { roleOf, type Building } from "../sim/rules";
+import { shadeHex as shade, TRIBES } from "./palettes";
 import { gable, geo, pyramid, ring, voxelHash, type Box, type Geo } from "./voxel";
 import {
     CLAY,
@@ -40,7 +40,7 @@ import {
     WHITE,
     WINDOW,
     WOOD,
-} from "../core/colors";
+} from "../lib/colors";
 import { forEra } from "./materials";
 
 export const BUILDING_MODELS = [

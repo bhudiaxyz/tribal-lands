@@ -1,61 +1,102 @@
 /**
- * Clouds — drifting voxel clouds in the player's local sky, plus a cloud-shadow coverage map.
+ * Clouds — drifting voxel clouds in the island's sky, carved from noise.
  *
  * Purpose
- *   Keeps the sky overhead populated wherever the player stands on the planet, and supplies the
- *   coverage texture the post pass uses to cast cloud shadows on ground and water.
+ *   Keeps the sky around and below the floating island populated: a few billowy voxel clouds of
+ *   distinct shapes that drift with the wind and take the time of day's colours.
  *
  * Usage
- *   Created by render/view.ts: createClouds(scene, tier.clouds, seed). Each frame:
- *   clouds.update(dt, playerPos, windDir); clouds.setColors(...); clouds.renderShadow(renderer)
- *   (before the post pass). `CLOUD_LAYER_H` is exported for the shadow projection.
+ *   render/view.ts: createClouds(scene, tier.clouds, seed, scale, lift); each frame
+ *   clouds.update(dt, origin, wind); render/daylight.ts tints them with clouds.setColors(lit,
+ *   shade, opacity).
  *
- * Ported from voxel-planet with a scale / lift option, puffs snapped to a
- * macro-voxel grid and the billow shading sampled per micro-voxel; Tribal Lands doesn't use
- * the shadow coverage pass.
+ * Highlights
+ *   - Shapes from cellular-life: each is carved from 3D fractal noise (lib/noise.ts) inside a
+ *     flat-bottomed dome, so the puffs are rounded and no two match; the same noise shades it in
+ *     billows, lighter towards the top, with a fringe of loose micro-voxel wisps.
+ *   - Macro voxels meshed as micro voxels by voxelFaces at the tier's detail (render/voxel.ts SUB).
+ *   - The vertex colour carries shade, not colour: red is the shade between setColors' shade and
+ *     lit colours, green over red the opacity (soft rims, faint wisps), so one mesh serves any sky.
+ *   - A few shapes, instanced: the vertex shader drifts each cloud on a wrapped disc around the
+ *     island and fades it out near the rim instead of popping.
  *
- * See also: birds.ts, view.ts.
+ * See also: render/voxel.ts, lib/noise.ts, render/daylight.ts, render/view.ts; CONTRIBUTING.md
+ * "8. Sky".
  */
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CLOUD } from "../core/colors";
+import { CLOUD } from "../lib/colors";
+import { clamp, rng } from "../lib/math";
+import { fbm, noise3, type Fractal } from "../lib/noise";
+import { faceGeometry, SUB, voxelFaces, type Box } from "./voxel";
 
-const RADIUS = 180; // disc radius around the player (world units)
-const HEIGHT_MIN = 70,
+/** Disc radius around the island, and the layer's height band (world units, before `scale`). */
+const RADIUS = 180,
+    HEIGHT_MIN = 70,
     HEIGHT_MAX = 110;
+/** Distinct shapes, instanced between them. */
+const SHAPES = 4;
+/** A macro voxel's edge (world units, before `scale` and each cloud's own size). */
+const VOXEL = 2;
+/** Each cloud's size multiplier: the least and the extra. */
+const MIN_SIZE = 1.3,
+    EXTRA_SIZE = 1.4;
+/** Drift speed along the wind (world units per second, before `scale`). */
+const DRIFT = 2.2;
+/** The shadow colour until the day cycle sets one (linear). */
+const SHADOW = 0xb3a6bc;
+/** A cloud's extent in macro voxels: width and depth (least and extra), and height. */
+const MIN_WIDE = 7,
+    EXTRA_WIDE = 7,
+    MIN_TALL = 3,
+    EXTRA_TALL = 3;
+/** Carving: noise frequency per macro voxel, its weight against the dome, and the keep threshold. */
+const SHAPE_FREQ = 0.32,
+    SHAPE_NOISE = 0.55,
+    KEEP = 0.3;
+/**
+ * Fractal noise: the shape takes three octaves with a rough gain, so the rims fray into small puffs;
+ * the billows two smoother ones. Lacunarity is off 2, so value noise's grid never shows.
+ */
+const SHAPE_FRACTAL: Fractal = { octaves: 3, lacunarity: 2.17, gain: 0.55 },
+    BILLOW_FRACTAL: Fractal = { octaves: 2, lacunarity: 2.31, gain: 0.45 };
+/** Billows: noise frequency, shade spread, and the extra lightness at the top of a cloud. */
+const BILLOW_FREQ = 0.45,
+    BILLOW_SHADE = 0.22,
+    TOP_LIFT = 0.25;
+/** Soft rims: macro voxels within RIM_FADE of the keep threshold thin towards RIM_ALPHA. */
+const RIM_FADE = 0.25,
+    RIM_ALPHA = 0.55;
+/**
+ * Wisps: in the WISP_BAND just outside the body, loose micro voxels are dithered in, up to
+ * WISP_DENSITY of them next to the body and thinning to none at the band's outer edge.
+ */
+const WISP_BAND = 0.22,
+    WISP_DENSITY = 0.35;
 
 const VERT = /* glsl */ `
   #include <common>
   #include <fog_pars_vertex>
   attribute vec3 aCloud;   // (x, y) on the disc, z = height
   attribute vec2 aShape;   // (scale, yaw)
-  uniform vec3 uCentre, uE1, uE2, uUp;
   uniform vec2 uDrift;     // accumulated wind drift on the disc
   uniform float uRadius;
   varying float vShade;
-  varying float vEdge;
-  varying vec3 vLocal;     // position inside this cloud (moves with it)
-  varying vec3 vSeed;      // per-cloud noise offset
-  varying vec3 vNormalL;   // box-face normal, cloud-local
+  varying float vAlpha;
   void main() {
-    // Wrap the drifting position back onto the disc (a torus wrap of the square
-    // that contains it), then fade clouds out near the rim instead of popping.
-    vec2 xy = aCloud.xy + uDrift;
-    xy = mod(xy + uRadius, 2.0 * uRadius) - uRadius;
-    float rim = length(xy) / uRadius;
-    vEdge = 1.0 - smoothstep(0.78, 1.0, rim);
+    // Wrap the drifting position back onto the disc (a torus wrap of the square that contains
+    // it), then fade clouds out near the rim instead of popping.
+    vec2 xy = mod(aCloud.xy + uDrift + uRadius, 2.0 * uRadius) - uRadius;
+    float edge = 1.0 - smoothstep(0.78, 1.0, length(xy) / uRadius);
     float c = cos(aShape.y), s = sin(aShape.y);
     vec3 p = position * aShape.x;
-    // Texture coordinates ride along with the cloud; the per-instance yaw and
-    // scale offset them so no two clouds share a pattern.
-    vLocal = position; // before the per-cloud scale, so the micro grid meets the box edges
-    vSeed = vec3(aShape.y * 37.0, aShape.x * 11.0, aShape.y * 19.0);
-    vNormalL = normal;
     p = vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
-    vec3 world = uCentre + uE1 * (xy.x + p.x) + uE2 * (xy.y + p.z) + uUp * (aCloud.z + p.y);
-    // Top faces bright, sides mid, undersides shaded.
-    vShade = normal.y > 0.5 ? 1.0 : normal.y < -0.5 ? 0.74 : 0.88;
-    vec4 mv = viewMatrix * vec4(world, 1.0);
+    // Top faces bright, sides mid, undersides shaded; red is the baked shade, green over red the opacity.
+    float face = normal.y > 0.5 ? 1.0 : normal.y < -0.5 ? 0.74 : 0.88;
+    vShade = face * color.r;
+    vAlpha = edge * color.g / max(color.r, 0.01);
+    // The disc's y runs along world -z (as the wind does in the vegetation sway); the shape itself
+    // isn't mirrored, so its faces keep their winding.
+    vec4 mv = viewMatrix * vec4(xy.x + p.x, aCloud.z + p.y, p.z - xy.y, 1.0);
     gl_Position = projectionMatrix * mv;
     #ifdef USE_FOG
       vFogDepth = -mv.z;
@@ -69,118 +110,86 @@ const FRAG = /* glsl */ `
   uniform vec3 uColor, uShadow;
   uniform float uOpacity;
   varying float vShade;
-  varying float vEdge;
-  uniform float uMicro, uScale;
-  varying vec3 vLocal;
-  varying vec3 vSeed;
-  varying vec3 vNormalL;
-
-  float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-  float n3(vec3 p) {
-    vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
-  }
-
+  varying float vAlpha;
   void main() {
-    // Billows: soft lumps of light and shade across every face, two octaves of
-    // smooth noise so it reads as puffs, never as speckle.
-    // Tribal Lands: shading is sampled per micro-voxel (uMicro), so every face reads as a grid of
-    // micro cubes; the half-normal nudge keeps the face plane itself off a cell boundary.
-    vec3 cell = floor(vLocal / uMicro - vNormalL * 0.5);
-    vec3 q = (cell + 0.5) * uMicro / uScale + vSeed;
-    float b = n3(q * 0.18) * 0.65 + n3(q * 0.47 + 7.3) * 0.35;
-    b *= 0.94 + 0.1 * h3(cell);
-    float billow = smoothstep(0.25, 0.8, b);
-    // Shade band per face, then billows lift and sink it; tops catch the sun.
-    float shade = vShade * mix(0.86, 1.08, billow);
-    shade += (vNormalL.y > 0.5 ? 0.06 : 0.0) * billow;
-    vec3 col = mix(uShadow, uColor, clamp(shade, 0.0, 1.15));
-    // Wispy rims: thin the alpha where the billow field is low, so the hard box
-    // silhouette frays softly instead of reading as a plastic slab.
-    float wisp = mix(0.72, 1.0, smoothstep(0.18, 0.55, b));
-    gl_FragColor = vec4(col, uOpacity * vEdge * wisp);
+    gl_FragColor = vec4(mix(uShadow, uColor, clamp(vShade * 1.15, 0.0, 1.1)), uOpacity * vAlpha);
     #include <fog_fragment>
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-/**
- * Cloud-shadow coverage: the same clouds seen straight down from above the
- * player, written as coverage (red) into a small target. The post pass casts
- * each ground/water pixel up along the sun to the cloud layer and samples this,
- * so shadows match the real clouds' shapes and drift with them.
- */
-const SHADOW_FRAG = /* glsl */ `
-  uniform float uOpacity;
-  varying float vEdge;
-  void main() { gl_FragColor = vec4(uOpacity * vEdge, 0.0, 0.0, 1.0); }
-`;
-/** Coverage map resolution, and the mean cloud-layer height the shadow pass projects to. */
-const SHADOW_RES = 256;
-export const CLOUD_LAYER_H = (HEIGHT_MIN + HEIGHT_MAX) / 2;
-
-/** Cloud macro-voxel edge (before scale); each is CLOUD_SUB micro-voxels across in the shader. */
-const CLOUD_MACRO = 2,
-    CLOUD_SUB = 3;
+/** A grey-green vertex colour carrying a shade (red) and opacity × shade (green). */
+const tone = (shade: number, alpha: number) => (Math.round(shade * 255) << 16) | (Math.round(shade * alpha * 255) << 8);
 
 /**
- * A handful of flat boxes stacked into a puffy voxel cloud, centred near the origin. Tribal
- * Lands: sizes and offsets snap to the cloud macro-voxel grid.
+ * One cloud's voxels: macro voxels carved from noise inside a flat-bottomed dome, shaded in billows
+ * and thinned at the rims, then a dithered fringe of loose micro voxels around them.
  */
-function cloudShape(rnd: () => number, k: number) {
-    const parts: THREE.BufferGeometry[] = [];
-    const n = 3 + Math.floor(rnd() * 5);
-    // Even macro counts: centred boxes then have their edges on the grid too.
-    const snap = (v: number) => Math.max(2, Math.round(v / CLOUD_MACRO / 2) * 2) * CLOUD_MACRO * k;
-    const at = (v: number) => Math.round(v / CLOUD_MACRO) * CLOUD_MACRO * k;
-    for (let i = 0; i < n; i++) {
-        const w = snap(6 + rnd() * 10),
-            d = snap(5 + rnd() * 8),
-            h = snap(2 + rnd() * 2.5);
-        const g = new THREE.BoxGeometry(w, h, d);
-        g.translate(at((rnd() - 0.5) * 14), i === 0 ? 0 : at(rnd() * 2.5), at((rnd() - 0.5) * 10));
-        parts.push(g);
-    }
-    const merged = mergeGeometries(parts)!;
-    for (const g of parts) g.dispose();
-    return merged;
+function cloudBoxes(rnd: () => number, noise: (x: number, y: number, z: number) => number) {
+    const w = MIN_WIDE + Math.floor(rnd() * EXTRA_WIDE),
+        d = MIN_WIDE + Math.floor(rnd() * EXTRA_WIDE),
+        h = MIN_TALL + Math.floor(rnd() * EXTRA_TALL);
+    const ox = rnd() * 1000,
+        oz = rnd() * 1000,
+        micro = 1 / SUB;
+    const boxes: Box[] = [];
+    // One macro voxel beyond the dome on every open side, so wisps can trail past it.
+    for (let x = -1; x <= w; x++)
+        for (let y = 0; y <= h; y++)
+            for (let z = -1; z <= d; z++) {
+                // Dome: 1 at the bottom centre, falling to 0 at the rim and the top.
+                const dx = (x + 0.5) / (w / 2) - 1,
+                    dz = (z + 0.5) / (d / 2) - 1,
+                    dy = (y + 0.5) / h;
+                const dome = 1 - (dx * dx + dz * dz + dy * dy * 1.3);
+                const shape = fbm(noise, [(x + ox) * SHAPE_FREQ, y * SHAPE_FREQ, (z + oz) * SHAPE_FREQ], SHAPE_FRACTAL);
+                const density = dome + SHAPE_NOISE * shape;
+                if (density < KEEP - WISP_BAND) continue;
+                const billow = fbm(
+                    noise,
+                    [(x + ox) * BILLOW_FREQ, y * BILLOW_FREQ + 50, (z + oz) * BILLOW_FREQ],
+                    BILLOW_FRACTAL
+                );
+                const shade =
+                    ((1 - TOP_LIFT + TOP_LIFT * Math.min(dy, 1)) * (1 + BILLOW_SHADE * billow)) / (1 + BILLOW_SHADE);
+                const rim = clamp((density - KEEP) / RIM_FADE, 0, 1);
+                const c = tone(shade, RIM_ALPHA + (1 - RIM_ALPHA) * rim),
+                    bx = x - Math.floor(w / 2),
+                    bz = z - Math.floor(d / 2);
+                if (density >= KEEP) {
+                    boxes.push([bx, y, bz, 1, 1, 1, c]);
+                    continue;
+                }
+                // Wisp band: dither loose micro voxels, denser the nearer the body.
+                const chance = (WISP_DENSITY * (density - (KEEP - WISP_BAND))) / WISP_BAND;
+                for (let i = 0; i < SUB; i++)
+                    for (let j = 0; j < SUB; j++)
+                        for (let k = 0; k < SUB; k++)
+                            if (rnd() < chance)
+                                boxes.push([bx + i * micro, y + j * micro, bz + k * micro, micro, micro, micro, c]);
+            }
+    return boxes;
 }
 
 /**
- * Tribal Lands: `scale` shrinks the whole cloud field (disc, heights, puffs) to island size and
- * `lift` offsets the layer height, so the clouds can drift below the floating island.
+ * `count` clouds drifting around the island. `scale` shrinks the whole field (disc, heights,
+ * puffs) to island size and `lift` offsets the layer, so the clouds can drift below the island.
  */
 export function createClouds(scene: THREE.Scene, count: number, seed = 7, scale = 1, lift = 0) {
-    if (count <= 0)
-        return {
-            shadow: null,
-            update() {},
-            renderShadow() {
-                return null;
-            },
-            setColors() {},
-            dispose() {},
-        };
-    let s = seed >>> 0 || 1;
-    const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
-
-    // Three shapes, instanced: enough variety that repeats don't read.
-    const shapes = [cloudShape(rnd, scale), cloudShape(rnd, scale), cloudShape(rnd, scale)];
+    if (count <= 0) return { update() {}, setColors() {}, dispose() {} };
+    const rnd = rng(seed),
+        noise = noise3(seed);
+    const shapes = Array.from({ length: SHAPES }, () =>
+        faceGeometry(voxelFaces(cloudBoxes(rnd, noise)).solid, VOXEL * scale)
+    );
     const uniforms = THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog,
         {
-            uCentre: { value: new THREE.Vector3() },
-            uE1: { value: new THREE.Vector3(1, 0, 0) },
-            uE2: { value: new THREE.Vector3(0, 0, 1) },
-            uUp: { value: new THREE.Vector3(0, 1, 0) },
             uDrift: { value: new THREE.Vector2() },
             uRadius: { value: RADIUS * scale },
-            uMicro: { value: (CLOUD_MACRO / CLOUD_SUB) * scale },
-            uScale: { value: scale },
             uColor: { value: new THREE.Color(CLOUD) },
-            uShadow: { value: new THREE.Color(0xb3a6bc) },
+            uShadow: { value: new THREE.Color(SHADOW) },
             uOpacity: { value: 0.92 },
         },
     ]);
@@ -188,33 +197,11 @@ export function createClouds(scene: THREE.Scene, count: number, seed = 7, scale 
         vertexShader: VERT,
         fragmentShader: FRAG,
         uniforms,
+        vertexColors: true,
         fog: true,
         transparent: true,
         depthWrite: false,
     });
-
-    // Shadow coverage: same vertex shader, coverage-only fragment, max-blended so
-    // overlapping boxes don't over-darken.
-    const shadowMat = new THREE.ShaderMaterial({
-        vertexShader: VERT,
-        fragmentShader: SHADOW_FRAG,
-        uniforms,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-        blending: THREE.CustomBlending,
-        blendEquation: THREE.MaxEquation,
-    });
-    const shadowTarget = new THREE.WebGLRenderTarget(SHADOW_RES, SHADOW_RES, {
-        type: THREE.UnsignedByteType,
-        magFilter: THREE.LinearFilter,
-        minFilter: THREE.LinearFilter,
-        depthBuffer: false,
-    });
-    // Looks straight down the local up from above the cloud layer; the view spans
-    // the whole wrapped disc (±RADIUS on both tangent axes).
-    const shadowCam = new THREE.OrthographicCamera(-RADIUS, RADIUS, RADIUS, -RADIUS, 1, 600);
-    const shadowScene = new THREE.Scene();
 
     const group = new THREE.Group();
     group.name = "clouds";
@@ -222,100 +209,45 @@ export function createClouds(scene: THREE.Scene, count: number, seed = 7, scale 
     const per = Math.ceil(count / shapes.length);
     for (const shape of shapes) {
         const geo = new THREE.InstancedBufferGeometry();
-        geo.index = shape.index;
-        geo.setAttribute("position", shape.attributes.position);
-        geo.setAttribute("normal", shape.attributes.normal);
+        for (const name of ["position", "normal", "color"]) geo.setAttribute(name, shape.attributes[name]);
         const c = new Float32Array(per * 3),
             sh = new Float32Array(per * 2);
         for (let i = 0; i < per; i++) {
             c[i * 3] = (rnd() * 2 - 1) * RADIUS * scale;
             c[i * 3 + 1] = (rnd() * 2 - 1) * RADIUS * scale;
             c[i * 3 + 2] = (HEIGHT_MIN + rnd() * (HEIGHT_MAX - HEIGHT_MIN)) * scale + lift;
-            sh[i * 2] = 1.3 + rnd() * 1.4;
+            sh[i * 2] = MIN_SIZE + rnd() * EXTRA_SIZE;
             sh[i * 2 + 1] = rnd() * Math.PI * 2;
         }
         geo.setAttribute("aCloud", new THREE.InstancedBufferAttribute(c, 3));
         geo.setAttribute("aShape", new THREE.InstancedBufferAttribute(sh, 2));
         geo.instanceCount = per;
-        geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
         const mesh = new THREE.Mesh(geo, mat);
+        // The shader places every instance, so the bounds can't be computed: never cull.
         mesh.frustumCulled = false;
         mesh.renderOrder = 1;
         mesh.matrixAutoUpdate = false;
         group.add(mesh);
-        const sm = new THREE.Mesh(geo, shadowMat);
-        sm.frustumCulled = false;
-        sm.matrixAutoUpdate = false;
-        shadowScene.add(sm);
     }
     scene.add(group);
 
-    const frameRef = new THREE.Vector3();
-    const _prevClear = new THREE.Color();
-    /** Live references the post pass binds once (values update in place). */
-    const shadow = {
-        map: shadowTarget.texture,
-        centre: uniforms.uCentre.value,
-        e1: uniforms.uE1.value,
-        e2: uniforms.uE2.value,
-        up: uniforms.uUp.value,
-        radius: RADIUS,
-        layerH: CLOUD_LAYER_H,
-    };
     return {
-        shadow,
-        /**
-         * @param playerPos  player world position — the cloud disc is centred above it
-         * @param windDir    2D wind direction (shared with the vegetation sway)
-         */
-        update(dt: number, playerPos: THREE.Vector3, windDir: THREE.Vector2) {
-            const up = uniforms.uUp.value.copy(playerPos).normalize();
-            // A stable tangent frame: project a fixed reference so the clouds don't
-            // spin as the player turns (only drift moves them).
-            frameRef.set(0, 1, 0);
-            if (Math.abs(up.y) > 0.9) frameRef.set(1, 0, 0);
-            const e1 = uniforms.uE1.value.copy(frameRef).addScaledVector(up, -frameRef.dot(up)).normalize();
-            uniforms.uE2.value.crossVectors(up, e1);
-            uniforms.uCentre.value.copy(playerPos);
-            uniforms.uDrift.value.addScaledVector(windDir, dt * 2.2 * scale);
+        /** Drifts the field along `wind` (a 2D direction shared with the vegetation sway). */
+        update(dt: number, wind: THREE.Vector2) {
+            uniforms.uDrift.value.addScaledVector(wind, dt * DRIFT * scale);
         },
-        /**
-         * Redraw the cloud-coverage map. Call once per frame after update().
-         * Returns what the post pass needs to project into it.
-         */
-        renderShadow(renderer: THREE.WebGLRenderer) {
-            const up = uniforms.uUp.value,
-                c = uniforms.uCentre.value;
-            // Camera above the disc centre, looking down -up, with e2 as screen-up so
-            // texture (x, y) maps onto disc (e1, e2) directly.
-            shadowCam.position.copy(c).addScaledVector(up, 400);
-            shadowCam.up.copy(uniforms.uE2.value);
-            shadowCam.lookAt(c);
-            shadowCam.updateMatrixWorld();
-            const prevTarget = renderer.getRenderTarget();
-            const prevClear = renderer.getClearColor(_prevClear);
-            const prevAlpha = renderer.getClearAlpha();
-            renderer.setRenderTarget(shadowTarget);
-            renderer.setClearColor(0x000000, 1);
-            renderer.clear(true, false, false);
-            renderer.render(shadowScene, shadowCam);
-            renderer.setRenderTarget(prevTarget);
-            renderer.setClearColor(prevClear, prevAlpha);
-            return shadow;
-        },
-        /** Tint by time of day: lit colour and shadow colour (linear). */
+        /** Tints by time of day: lit colour, shadow colour (linear) and opacity. */
         setColors(lit: THREE.Color, shade: THREE.Color, opacity = 0.92) {
             uniforms.uColor.value.copy(lit);
             uniforms.uShadow.value.copy(shade);
             uniforms.uOpacity.value = opacity;
         },
+        /** Removes the clouds and releases their geometry and material. */
         dispose() {
             scene.remove(group);
             for (const m of group.children as THREE.Mesh[]) m.geometry.dispose();
             for (const g of shapes) g.dispose();
             mat.dispose();
-            shadowMat.dispose();
-            shadowTarget.dispose();
         },
     };
 }

@@ -13,14 +13,14 @@
  *     micro tiles to dirt and paths keep the terrain's grid.
  *   - Allocates only on a new world and when the border map is rebuilt (once a second).
  *
- * See also: render/view.ts (owner), render/terrain.ts (the worn-path shader), core/game.ts
+ * See also: render/view.ts (owner), render/terrain.ts (the worn-path shader), sim/game.ts
  * territoryMap; CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import type { Game } from "../core/game";
-import { TRIBES, type BiomePalette } from "../core/palette";
-import { idx, MAX_N, N, xOf, yOf, cellAt } from "../core/world";
-import { WHITE } from "../core/colors";
+import type { Game } from "../sim/game";
+import { TRIBES, type BiomePalette } from "./palettes";
+import { idx, MAX_N, N, xOf, yOf, cellAt } from "../sim/world";
+import { WHITE } from "../lib/colors";
 import { BV, faceGeometry, voxelFaces } from "./voxel";
 import { cellX, cellZ, STEP, TERRAIN_PATH, TERRAIN_WEAR } from "./terrain";
 

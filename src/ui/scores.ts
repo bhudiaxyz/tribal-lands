@@ -7,10 +7,11 @@
  *
  * See also: store/local_scores.ts, store/remote_scores.ts, ui/menu.ts (sheets), CONTRIBUTING.md "11. Input and UI".
  */
-import type { Game } from "../core/game";
+import type { Game } from "../sim/game";
 import { addLocalScore, localQualifies, save, setName } from "../store/local_scores";
 import { NAME_MAX, scoreboard, type ScoreRow } from "../store/remote_scores";
-import { closeSheet, esc, sheetOpen, showSheet } from "./menu";
+import { closeSheet, sheetOpen, showSheet } from "../components/menu";
+import { esc } from "../components/dom";
 
 /** The online Hall of Fame. */
 const board = scoreboard("tribal_lands");

@@ -2,17 +2,17 @@
  * Food — the foraging patches of each biome: mushrooms, berries, herbs and root crops, as voxel models.
  *
  * Purpose
- *   Food is its own thing, not scenery: a food patch (core/world.ts DECO_FOOD) never blocks
- *   building, and every patch within ADJ cells of a settlement makes it grow faster (core/game.ts
+ *   Food is its own thing, not scenery: a food patch (sim/world.ts DECO_FOOD) never blocks
+ *   building, and every patch within ADJ cells of a settlement makes it grow faster (sim/game.ts
  *   FOOD_GROWTH, up to FOOD_MAX patches). These are the models the view instances for them.
  *
  * Highlights
  *   - Bright fruit and caps, so a patch reads at a glance against the land.
  *
- * See also: render/nature.ts (scenery), render/view.ts (layDecor), core/game.ts (neighbours, grow);
+ * See also: render/nature.ts (scenery), render/view.ts (layDecor), sim/game.ts (neighbours, grow);
  * CONTRIBUTING.md "9. Look and feel".
  */
-import type { Biome } from "../core/world";
+import type { Biome } from "../sim/world";
 import { geo, type Box, type Geo } from "./voxel";
 import {
     AMBER,
@@ -35,7 +35,7 @@ import {
     TAN,
     WHITE,
     WOOD,
-} from "../core/colors";
+} from "../lib/colors";
 
 /** Food patches: what the tribes forage. Small, centred on (6, 6), bright enough to spot. */
 function food(kind: string): Box[] {

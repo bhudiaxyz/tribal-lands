@@ -15,10 +15,10 @@
  * "9. Look and feel".
  */
 import * as THREE from "three";
-import type { Game } from "../core/game";
-import { clamp } from "../core/math";
-import { ADJ, BLESS_R } from "../core/rules";
-import { topColor, type BiomePalette } from "../core/palette";
+import type { Game } from "../sim/game";
+import { clamp } from "../lib/math";
+import { ADJ, BLESS_R } from "../sim/rules";
+import { topColor, type BiomePalette } from "./palettes";
 import {
     DECO_FOOD,
     DECO_ROCK,
@@ -33,10 +33,10 @@ import {
     xOf,
     yOf,
     cellAt,
-} from "../core/world";
+} from "../sim/world";
 import type { Effects, Spray } from "./effects";
 import { H0, STEP, type Snapshot } from "./terrain";
-import { DARKWOOD, GLOW_AMBER, GLOW_GOLD, GLOW_PALE, GOLD, MOSS, STONE, WHITE, WOOD } from "../core/colors";
+import { DARKWOOD, GLOW_AMBER, GLOW_GOLD, GLOW_PALE, GOLD, MOSS, STONE, WHITE, WOOD } from "../lib/colors";
 
 export type FxKind =
     | "rubble"

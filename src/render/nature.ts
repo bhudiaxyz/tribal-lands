@@ -11,8 +11,8 @@
  *
  * See also: render/voxel.ts (mesher, shapes), render/view.ts (layDecor); CONTRIBUTING.md "9. Look and feel".
  */
-import { shadeHex as shade } from "../core/palette";
-import type { Biome } from "../core/world";
+import { shadeHex as shade } from "./palettes";
+import type { Biome } from "../sim/world";
 import { geo, pyramid, type Box, type Geo } from "./voxel";
 import {
     AMBER,
@@ -38,7 +38,7 @@ import {
     UMBER,
     WHITE,
     WOOD,
-} from "../core/colors";
+} from "../lib/colors";
 
 // ---- Trees ---------------------------------------------------------------------------------------
 

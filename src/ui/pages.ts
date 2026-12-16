@@ -1,17 +1,22 @@
 /**
- * Menu — the main menu, dialog sheets (Book of Worlds, How to play) and the world intro card.
+ * Pages — the content of the game's sheets: the Book of Worlds and How to play (rules, powers,
+ * controls, and the carousels of settlements, buildings, nature, food and people), and the world
+ * facts line the intro card shows.
  *
  * Purpose
- *   Screen-level UI that isn't the HUD or pause dialog, as small DOM builders over the hosts in
- *   index.html: .ls-menu (the splash doubles as the main menu), #sheet and #intro. main.ts owns
- *   the flow; this module only renders and reports choices. Follows mayhem-miner's menu module.
+ *   Builds each page from the rules' own tables and the models' names, so the help always matches
+ *   the game; components/menu.ts shows them.
+ *
+ * Usage
+ *   app/app.ts: showSheet({ body: worldSelectBody(...) }) and howToBody(controls) then
+ *   wireHowTo(root); showIntro(..., worldFacts(n, shift, biome)).
  *
  * Highlights
- *   - Names and labels go in through textContent or esc(); nothing is injected raw.
+ *   - Names and labels go in through esc(); nothing is injected raw.
  *
- * See also: main.ts, render/preview.ts, styles.css.
+ * See also: components/menu.ts, render/preview.ts (the carousels' live models), app/app.ts.
  */
-import { bandName, BOONS, CHALLENGES, challengeFor, difficulty } from "../core/difficulty";
+import { bandName, BOONS, CHALLENGES, challengeFor, difficulty } from "../sim/difficulty";
 import {
     ADJ,
     FLAT_FOR,
@@ -27,140 +32,14 @@ import {
     SITE_R,
     SITE_REACH,
     WEATHER_NOTE,
-} from "../core/rules";
+} from "../sim/rules";
 import { FOOD_NAMES } from "../render/food";
-import { BIOME_NAMES, BIOMES, worldName } from "../core/world";
+import { BIOME_NAMES, BIOMES, worldName } from "../sim/world";
 import { KINDS } from "../render/characters";
 import { NATURE_NAMES, WILDLIFE } from "../render/nature";
 import { icon } from "./icons";
 
-export interface MenuItem {
-    label: string;
-    hint?: string;
-    /** Longer explanation (tooltip and accessible description). */
-    title?: string;
-    disabled?: boolean;
-    action: () => void;
-}
-export interface Action {
-    label: string;
-    kbd?: string;
-    primary?: boolean;
-    action: () => void;
-}
-
-let onSheetBack: (() => void) | null = null;
-let introTimer = 0;
-
-const $ = (sel: string) => document.querySelector<HTMLElement>(sel)!;
-/** Seconds as m:ss. */
-export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-/** Escapes text for safe insertion into the menu's generated markup. */
-export const esc = (s: string) =>
-    s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
-/** The item that always comes last in the main menu, at the foot of the grid. */
-const MENU_LAST = "Options";
-
-/** Renders the main-menu choices while preserving the splash layout contract. */
-export function renderMainMenu(items: MenuItem[]) {
-    const nav = $(".ls-menu");
-    const ordered = [...items.filter((it) => it.label !== MENU_LAST), ...items.filter((it) => it.label === MENU_LAST)];
-    nav.replaceChildren(
-        ...ordered.map((it) => {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.className = "menu-btn";
-            b.disabled = !!it.disabled;
-            if (it.title) b.title = it.title;
-            b.innerHTML = `<span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ""}`;
-            b.addEventListener("click", (e) => {
-                e.stopPropagation();
-                it.action();
-            });
-            return b;
-        })
-    );
-    nav.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus({ preventScroll: true });
-}
-
-/** Replaces a sheet's action area with buttons wired to the supplied actions. */
-export function renderButtons(host: HTMLElement, actions: Action[]) {
-    host.replaceChildren(
-        ...actions.map((a) => {
-            const b = document.createElement("button");
-            b.type = "button";
-            if (a.primary) b.className = "primary";
-            b.innerHTML = `<span>${esc(a.label)}</span>${a.kbd ? `<kbd>${esc(a.kbd)}</kbd>` : ""}`;
-            b.addEventListener("click", a.action);
-            return b;
-        })
-    );
-}
-
-/** Reports whether the shared modal sheet is currently open. */
-export const sheetOpen = () => $("#sheet").classList.contains("open");
-
-/** Opens the shared modal sheet with a title, body, actions and optional back callback. */
-export function showSheet(o: { title: string; body: string | Node; actions: Action[]; onBack?: () => void }) {
-    const sheet = $("#sheet");
-    $("#sheet-title").textContent = o.title;
-    const body = $("#sheet .sheet-body");
-    if (typeof o.body === "string") body.innerHTML = o.body;
-    else body.replaceChildren(o.body);
-    renderButtons($("#sheet .sheet-actions"), o.actions);
-    onSheetBack = o.onBack ?? null;
-    sheet.classList.add("open");
-    (
-        sheet.querySelector<HTMLElement>(".sheet-actions .primary") ??
-        sheet.querySelector<HTMLElement>(".sheet-body button, .sheet-actions button")
-    )?.focus({ preventScroll: true });
-}
-
-/** Closes the modal sheet and restores focus to its opener. */
-export function closeSheet() {
-    $("#sheet").classList.remove("open");
-    onSheetBack = null;
-}
-
-function focusables(): HTMLElement[] {
-    const root = sheetOpen() ? $("#sheet") : $("#pause").classList.contains("open") ? $("#pause") : $(".ls-menu");
-    return [...root.querySelectorAll<HTMLElement>("button:not([disabled])")].filter((e) => e.offsetParent !== null);
-}
-
-/** Spatial focus move: the nearest control in direction (dx, dy); else step through document order. */
-export function menuNav(dx: number, dy: number) {
-    const els = focusables();
-    if (!els.length) return;
-    const cur = document.activeElement as HTMLElement;
-    const i = els.indexOf(cur);
-    if (i < 0) return els[0].focus({ preventScroll: true });
-    const a = cur.getBoundingClientRect();
-    let best: HTMLElement | undefined,
-        bestD = Infinity;
-    for (const e of els) {
-        const b = e.getBoundingClientRect();
-        const ex = b.left + b.width / 2 - (a.left + a.width / 2),
-            ey = b.top + b.height / 2 - (a.top + a.height / 2);
-        const along = ex * dx + ey * dy;
-        const d = along + 2 * Math.abs(dx ? ey : ex);
-        if (along > 1 && d < bestD) ((bestD = d), (best = e));
-    }
-    (best ?? els[(i + dx + dy + els.length) % els.length]).focus({ preventScroll: true });
-}
-
-/** Activates the currently focused menu or sheet action. */
-export function menuSelect() {
-    const el = document.activeElement as HTMLElement | null;
-    if (el && focusables().includes(el)) el.click();
-}
-
-/** Handles the menu's back action, closing the active sheet when appropriate. */
-export function menuBack() {
-    if (!sheetOpen()) return false;
-    (onSheetBack ?? closeSheet)();
-    return true;
-}
+import { esc } from "../components/dom";
 
 const rivalWord = (n: number, shift = 0) => {
     const s = difficulty(n, shift).skill;
@@ -453,21 +332,4 @@ export function wireHowTo(root: HTMLElement) {
     );
     root.querySelector(".ht-next")!.addEventListener("click", () => ((i = (i + 1) % pages.length), show()));
     show();
-}
-
-/** Shows the short introductory overlay for the selected world. */
-export function showIntro(label: string, name: string, facts: string) {
-    $("#intro-num").textContent = label;
-    $("#intro-name").textContent = name;
-    $("#intro-facts").textContent = facts;
-    const el = $("#intro");
-    el.classList.add("show");
-    clearTimeout(introTimer);
-    introTimer = window.setTimeout(() => el.classList.remove("show"), 3000);
-}
-
-/** Hides the introductory world overlay. */
-export function hideIntro() {
-    clearTimeout(introTimer);
-    $("#intro").classList.remove("show");
 }

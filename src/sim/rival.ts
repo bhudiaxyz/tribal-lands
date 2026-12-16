@@ -2,7 +2,7 @@
  * Rival — the rival god's AI. It plays by exactly the player's rules: every action is a
  * Game.cast() with the same costs, reach and refusals.
  *
- * See also: core/game.ts; CONTRIBUTING.md "7. Rival AI".
+ * See also: sim/game.ts; CONTRIBUTING.md "7. Rival AI".
  */
 import type { Game } from "./game";
 import { RIVAL, type Building, type Power, type Tribe } from "./rules";

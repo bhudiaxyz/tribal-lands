@@ -13,9 +13,9 @@
  * See also: main.ts (commands, pause), render/view.ts (camera, pick), index.html (#touch).
  */
 import nipplejs from "nipplejs";
-import { POWERS } from "../core/rules";
+import { POWERS } from "../sim/rules";
 
-import { isTouch } from "./device";
+import { isTouch } from "../components/device";
 
 export interface Handlers {
     /** Cast at a screen point (alt = the selected power's alternative). */
@@ -129,7 +129,7 @@ export function setupInput(canvas: HTMLElement, handlers: Handlers) {
             e.preventDefault();
         }
         if (e.repeat) return;
-        // Power keys: each power's key (core/rules.ts POWERS: 1-9, then J K L).
+        // Power keys: each power's key (sim/rules.ts POWERS: 1-9, then J K L).
         const key = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] ?? /^Key([A-Z])$/.exec(e.code)?.[1];
         const pi = key ? POWERS.findIndex((p) => p.key === key) : -1;
         if (pi >= 0) h.power(pi);

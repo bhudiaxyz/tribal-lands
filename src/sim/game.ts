@@ -10,7 +10,7 @@
  *   - Mana income grows with population, so a bigger tribe works more miracles.
  *   - The rival plays by the same cast() rules and costs as the player.
  *
- * See also: core/rules.ts (tables, types, tuning constants), core/world.ts (terrain), core/rival.ts (AI), render/view.ts, main.ts;
+ * See also: sim/rules.ts (tables, types, tuning constants), sim/world.ts (terrain), sim/rival.ts (AI), render/view.ts, main.ts;
  * CONTRIBUTING.md "6. Rules" and "7. Rival AI".
  */
 import {
@@ -26,7 +26,7 @@ import {
     type Difficulty,
     type Goal,
 } from "./difficulty";
-import { clamp, rng } from "./math";
+import { clamp, rng } from "../lib/math";
 import { personaFor, Rival, type Persona } from "./rival";
 import {
     ADJ,
@@ -138,13 +138,13 @@ export class Game {
     /** People of [player, rival] every HISTORY_S game seconds, from the start. */
     readonly history: [number, number][] = [];
     readonly n: number;
-    /** This world's difficulty knobs (core/difficulty.ts), its band shift and its challenge. */
+    /** This world's difficulty knobs (sim/difficulty.ts), its band shift and its challenge. */
     readonly diff: Difficulty;
     readonly shift: number;
     readonly challenge: Challenge | null;
-    /** The player's boons from total stars (core/difficulty.ts BOONS). */
+    /** The player's boons from total stars (sim/difficulty.ts BOONS). */
     readonly boons: Boons;
-    /** The rival god's character (core/rival.ts PERSONAS). */
+    /** The rival god's character (sim/rival.ts PERSONAS). */
     readonly persona: Persona;
     tribes: TribeState[];
     buildings: Building[] = [];
@@ -154,7 +154,7 @@ export class Game {
     phase: "play" | "won" | "lost" = "play";
     /** How the world was decided: "conquest" or "wonder". */
     victory: "conquest" | "wonder" | Goal | "" = "";
-    /** The world's extra way to win (core/difficulty.ts goalFor); "conquest" on the daily world. */
+    /** The world's extra way to win (sim/difficulty.ts goalFor); "conquest" on the daily world. */
     readonly goal: Goal;
     /** Seconds each tribe has held every holy site (a "stones" world). */
     held = [0, 0];
@@ -176,7 +176,7 @@ export class Game {
     private maskTick = -1;
     /** Who holds each holy site (world.sites): a tribe, or -1. */
     siteOwner: number[] = [];
-    /** The weather's strength now, 0..1 (core/rules.ts weatherAt; what falls is WEATHER[biome]). */
+    /** The weather's strength now, 0..1 (sim/rules.ts weatherAt; what falls is WEATHER[biome]). */
     weather = 0;
     /** Frozen sea cells walkers can cross (snow, ICE_AT); iceVersion changes when it freezes or melts. */
     ice = new Uint8Array(MAX_N * MAX_N);
@@ -190,7 +190,7 @@ export class Game {
      * opts.demo: AI for both tribes (attract mode). opts.seed: a layout seed (the daily world).
      * opts.shift: difficulty bands down / up (the player's mode, the adaptive ease).
      * opts.calm: no rival god (the tutorial): the Dusk people settle but never cast or fight.
-     * opts.boons: the player's boons (core/difficulty.ts BOONS; none by default).
+     * opts.boons: the player's boons (sim/difficulty.ts BOONS; none by default).
      */
     constructor(
         n: number,
@@ -257,7 +257,7 @@ export class Game {
         if (more) this.fogVersion++;
     }
 
-    /** The band challenge's head start for the rival (core/difficulty.ts CHALLENGES). */
+    /** The band challenge's head start for the rival (sim/difficulty.ts CHALLENGES). */
     private applyChallenge() {
         const rv = this.tribes[RIVAL];
         if (this.challenge === "warchest") rv.mana = WARCHEST_MANA;
@@ -278,12 +278,12 @@ export class Game {
         }
     }
 
-    /** Stars earned on this world so far (core/difficulty.ts starsFor): 0 unless won. */
+    /** Stars earned on this world so far (sim/difficulty.ts starsFor): 0 unless won. */
     stars() {
         return starsFor(this.result());
     }
 
-    /** Points for the world (core/difficulty.ts scoreFor): 0 unless won. */
+    /** Points for the world (sim/difficulty.ts scoreFor): 0 unless won. */
     score() {
         return scoreFor({ ...this.result(), band: this.diff.band, era: this.tribes[PLAYER].era });
     }
@@ -311,7 +311,7 @@ export class Game {
         this.onEvent({ type, tribe, x, y, power, id });
     }
 
-    /** The rival god speaks (core/rival.ts): a "taunt" event carrying the line. */
+    /** The rival god speaks (sim/rival.ts): a "taunt" event carrying the line. */
     taunt(t: Tribe, text: string) {
         this.onEvent({ type: "taunt", tribe: t, x: 0, y: 0, text });
     }

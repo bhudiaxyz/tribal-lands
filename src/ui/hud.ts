@@ -8,7 +8,7 @@
  *
  * See also: main.ts, index.html (#hud), styles.css.
  */
-import type { Game } from "../core/game";
+import type { Game } from "../sim/game";
 import {
     ADJ,
     ALIGN_ON,
@@ -28,8 +28,8 @@ import {
     type Behaviour,
     type Building,
     type Power,
-} from "../core/rules";
-import { BIOME_PALETTES, cssHex, TRIBES, topColor } from "../core/palette";
+} from "../sim/rules";
+import { BIOME_PALETTES, cssHex, TRIBES, topColor } from "../render/palettes";
 import { icon } from "./icons";
 import {
     DECO_FLORA,
@@ -44,12 +44,12 @@ import {
     xOf,
     yOf,
     cellAt,
-} from "../core/world";
+} from "../sim/world";
 import { KINDS } from "../render/characters";
-import { CLOUD, REFUSE } from "../core/colors";
-import { isTouch } from "../player/device";
+import { CLOUD, REFUSE } from "../lib/colors";
+import { isTouch } from "../components/device";
+import { byId } from "../components/dom";
 
-const $ = (id: string) => document.getElementById(id)!;
 const last = new Map<string, string>();
 let msgTimer = 0;
 /** Steps of the progress ring round an unaffordable power (styles.css --p). */
@@ -58,7 +58,7 @@ const RING_STEPS = 24;
 function put(id: string, text: string) {
     if (last.get(id) === text) return;
     last.set(id, text);
-    $(id).textContent = text;
+    byId(id).textContent = text;
 }
 
 export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: string }[] = [
@@ -71,7 +71,7 @@ export const BEHAVIOURS: { id: Behaviour; name: string; key: string; blurb: stri
 export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Behaviour) => void) {
     for (const b of document.querySelectorAll<HTMLElement>("#view-ctl [data-view]"))
         b.innerHTML = icon(b.dataset.view!);
-    const host = $("tb-powers");
+    const host = byId("tb-powers");
     host.replaceChildren(
         ...POWERS.map((p, i) => {
             const b = document.createElement("button");
@@ -91,8 +91,8 @@ export function buildToolbar(onPower: (i: number) => void, onBehaviour: (b: Beha
         t.style.left = `${(100 * c) / MAX_MANA}%`;
         return t;
     });
-    $("h-mana-bar").after(...ticks);
-    $("tb-behave").replaceChildren(
+    byId("h-mana-bar").after(...ticks);
+    byId("tb-behave").replaceChildren(
         ...BEHAVIOURS.map((m) => {
             const b = document.createElement("button");
             b.type = "button";
@@ -114,8 +114,8 @@ export function drawHud(g: Game, selected: number, info: string) {
     const share = `${((a.pop / total) * 100).toFixed(1)}%`;
     if (last.get("share") !== share) {
         last.set("share", share);
-        $("h-balance-a").style.width = share;
-        $("h-balance-a").parentElement!.style.setProperty("--split", share);
+        byId("h-balance-a").style.width = share;
+        byId("h-balance-a").parentElement!.style.setProperty("--split", share);
     }
     put("h-pop-a", String(Math.round(a.pop)));
     put("h-pop-b", String(Math.round(b.pop)));
@@ -123,16 +123,16 @@ export function drawHud(g: Game, selected: number, info: string) {
     const mw = `${Math.min(100, (a.mana / MAX_MANA) * 100).toFixed(1)}%`;
     if (last.get("mw") !== mw) {
         last.set("mw", mw);
-        $("h-mana-bar").style.width = mw;
+        byId("h-mana-bar").style.width = mw;
     }
     // Full mana goes to waste: the bar glows and the keys bob once (styles.css .full).
     const full = String(a.mana >= MAX_MANA);
     if (last.get("full") !== full) {
         last.set("full", full);
-        $("h-mana-bar")
+        byId("h-mana-bar")
             .closest(".h-mana")!
             .classList.toggle("full", full === "true");
-        $("toolbar").classList.toggle("full", full === "true");
+        byId("toolbar").classList.toggle("full", full === "true");
     }
     put("h-info", info);
     // Era, alignment (a marker from wrathful, left, to benevolent, right) and wonder progress.
@@ -140,8 +140,8 @@ export function drawHud(g: Game, selected: number, info: string) {
     const am = `${(50 + a.align * 50).toFixed(0)}%`;
     if (last.get("am") !== am) {
         last.set("am", am);
-        $("h-align-mark").style.left = am;
-        $("h-align-mark").dataset.mood = a.align > ALIGN_ON ? "kind" : a.align < -ALIGN_ON ? "wrath" : "";
+        byId("h-align-mark").style.left = am;
+        byId("h-align-mark").dataset.mood = a.align > ALIGN_ON ? "kind" : a.align < -ALIGN_ON ? "wrath" : "";
     }
     const pct = (t: number) => `${Math.floor((g.tribes[t].wonder!.progress / WONDER_GOAL) * 100)}%`;
     put(
@@ -170,7 +170,7 @@ export function drawHud(g: Game, selected: number, info: string) {
 
 /** Shows a transient status message for the requested duration. */
 export function message(text: string, ms = 2000) {
-    const el = $("h-msg");
+    const el = byId("h-msg");
     el.textContent = text;
     el.classList.add("show");
     clearTimeout(msgTimer);
@@ -219,7 +219,7 @@ function drawLog(now: number) {
     if (live.length !== log.length) ((log.length = 0), log.push(...live), (logDirty = true));
     if (!logDirty) return;
     logDirty = false;
-    $("h-log").replaceChildren(
+    byId("h-log").replaceChildren(
         ...log.map((l) => {
             const li = document.createElement("li");
             const b = document.createElement("button");
@@ -237,7 +237,7 @@ const terrainImg = document.createElement("canvas");
 /** Creates the overview map and routes map clicks to world coordinates. */
 export function setupMap(onPick: (x: number, y: number) => void) {
     onMapPick = onPick;
-    const cv = $("h-map") as HTMLCanvasElement;
+    const cv = byId("h-map") as HTMLCanvasElement;
     cv.addEventListener("pointerdown", (e) => {
         e.stopPropagation();
         const r = cv.getBoundingClientRect();
@@ -247,7 +247,7 @@ export function setupMap(onPick: (x: number, y: number) => void) {
 
 /** Draws the overview map using the current game and camera position. */
 export function drawMap(g: Game, camX: number, camY: number) {
-    const cv = $("h-map") as HTMLCanvasElement;
+    const cv = byId("h-map") as HTMLCanvasElement;
     const x = cv.getContext("2d")!;
     const w = g.world;
     if (g !== mapGame || w.version !== mapVersion || g.fogVersion !== mapFog) {
@@ -256,7 +256,7 @@ export function drawMap(g: Game, camX: number, camY: number) {
         mapGame = g;
         mapVersion = w.version;
         mapFog = g.fogVersion;
-        // Each world has its own size (core/world.ts N).
+        // Each world has its own size (sim/world.ts N).
         cv.width = cv.height = terrainImg.width = terrainImg.height = N * MAP_PX;
         const p = BIOME_PALETTES[w.biome];
         const tx = terrainImg.getContext("2d")!;
@@ -387,7 +387,7 @@ export function cellInfo(g: Game, cell: number) {
     const w = g.world;
     const b = g.at[cell];
     if (b) {
-        // Adjacency, as the rules apply it (core/game.ts neighbours).
+        // Adjacency, as the rules apply it (sim/game.ts neighbours).
         const role = roleOf(b);
         const bonus =
             role === "temple" && b.adj

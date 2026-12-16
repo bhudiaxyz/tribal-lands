@@ -9,7 +9,7 @@
  *   player has done it (or on Next for the ones that just explain), so nobody reads ahead of the game.
  *
  * Highlights
- *   - Device-aware wording (tap / click, swipe / drag) from player/device.ts isTouch; the card sits
+ *   - Device-aware wording (tap / click, swipe / drag) from components/device.ts isTouch; the card sits
  *     clear of each layout's toolbar, view buttons and joystick (styles.css #coach).
  *   - The step's control (when it has one) glows with a bobbing arrow on it until the step is
  *     done; steps that only explain highlight nothing.
@@ -20,8 +20,8 @@
  *
  * See also: main.ts (tutorial runs), ui/hud.ts (toolbar), index.html (#coach), styles.css.
  */
-import { BAND_NAMES, BOONS, GOALS, RIVAL_UNLOCKS } from "../core/difficulty";
-import type { Game } from "../core/game";
+import { BAND_NAMES, BOONS, GOALS, RIVAL_UNLOCKS } from "../sim/difficulty";
+import type { Game } from "../sim/game";
 import {
     BLESS_GROW,
     ERAS,
@@ -35,9 +35,11 @@ import {
     SITE_REACH,
     WEATHER_NOTE,
     type PowerInfo,
-} from "../core/rules";
-import { cellAt, xOf, yOf } from "../core/world";
-import { isTouch } from "../player/device";
+} from "../sim/rules";
+import { cellAt, xOf, yOf } from "../sim/world";
+import { isTouch } from "../components/device";
+import { byId } from "../components/dom";
+import type { Course } from "../state/session";
 
 type Tally = Record<string, number>;
 
@@ -280,18 +282,16 @@ const ADVANCED: Step[] = [
 
 // ---- Courses ------------------------------------------------------------------------------------
 
-export type Course = "basic" | "intermediate" | "advanced";
 /** The tutorials: menu label and hint, world (0-based) and steps. */
 export const COURSES: Record<Course, { label: string; hint: string; n: number; steps: Step[] }> = {
     basic: { label: "Basic", hint: "The whole loop", n: 0, steps: BASIC },
     intermediate: { label: "Intermediate", hint: "Wonders and wrath", n: 1, steps: INTERMEDIATE },
-    // The first world with standing stones to hold (core/difficulty.ts goalFor).
+    // The first world with standing stones to hold (sim/difficulty.ts goalFor).
     advanced: { label: "Advanced", hint: "Later worlds", n: 3, steps: ADVANCED },
 };
 
 // ---- The coach ----------------------------------------------------------------------------------
 
-const $ = (id: string) => document.getElementById(id)!;
 let STEPS = BASIC;
 let step = -1;
 let tally: Tally = {};
@@ -320,8 +320,8 @@ export function startTutorial(g: Game, h: TutorialHooks, course: Course) {
     hooks = h;
     game = g;
     tally = {};
-    $("coach-next").onclick = () => next();
-    $("coach-end").onclick = () => end();
+    byId("coach-next").onclick = () => next();
+    byId("coach-end").onclick = () => end();
     show(0);
 }
 
@@ -343,8 +343,8 @@ export function stopTutorial() {
     game = null;
     step = -1;
     light(null);
-    $("coach").hidden = true;
-    $("coach-mark").hidden = true;
+    byId("coach").hidden = true;
+    byId("coach-mark").hidden = true;
     markShown = false;
 }
 
@@ -358,15 +358,15 @@ function show(i: number) {
     step = i;
     frames = 0;
     const s = STEPS[i];
-    $("coach").hidden = false;
-    $("coach-step").textContent = `Step ${i + 1} of ${STEPS.length}`;
-    $("coach-title").textContent = s.title;
-    $("coach-text").textContent = typeof s.text === "string" ? s.text : game ? s.text(game) : "";
-    $("coach-dots").style.setProperty("--done", String((i + 1) / STEPS.length));
+    byId("coach").hidden = false;
+    byId("coach-step").textContent = `Step ${i + 1} of ${STEPS.length}`;
+    byId("coach-title").textContent = s.title;
+    byId("coach-text").textContent = typeof s.text === "string" ? s.text : game ? s.text(game) : "";
+    byId("coach-dots").style.setProperty("--done", String((i + 1) / STEPS.length));
     // Explaining steps wait for Next; doing steps can be skipped.
-    $("coach-next").textContent = i === STEPS.length - 1 ? "Finish" : s.done ? "Skip" : "Next";
-    $("coach-next").classList.toggle("quiet", !!s.done);
-    $("coach-mark").dataset.label = s.label ?? "";
+    byId("coach-next").textContent = i === STEPS.length - 1 ? "Finish" : s.done ? "Skip" : "Next";
+    byId("coach-next").classList.toggle("quiet", !!s.done);
+    byId("coach-mark").dataset.label = s.label ?? "";
     light(s.target ?? null);
     if (s.reach) hooks?.showReach(true);
     // Bring the place into view, so nobody has to hunt for it.
@@ -390,6 +390,6 @@ export function tutorialFrame(g: Game, screenOf: (i: number, out: { x: number; y
         cell = s.mark ? s.mark(g) : -1;
     }
     const on = cell >= 0 && screenOf(cell, at);
-    if (on !== markShown) (($("coach-mark").hidden = !on), (markShown = on));
-    if (on) $("coach-mark").style.transform = `translate(${at.x.toFixed(0)}px, ${at.y.toFixed(0)}px)`;
+    if (on !== markShown) ((byId("coach-mark").hidden = !on), (markShown = on));
+    if (on) byId("coach-mark").style.transform = `translate(${at.x.toFixed(0)}px, ${at.y.toFixed(0)}px)`;
 }

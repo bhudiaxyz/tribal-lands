@@ -7,7 +7,7 @@
  *
  * See also: CONTRIBUTING.md "12. Checks and tooling".
  */
-import { Game } from "../src/core/game.ts";
+import { Game } from "../src/sim/game.ts";
 import {
     capOf,
     ERAS,
@@ -25,7 +25,7 @@ import {
     HISTORY_S,
     WEATHER,
     WEATHER_S,
-} from "../src/core/rules.ts";
+} from "../src/sim/rules.ts";
 import {
     DECO_FLORA,
     DECO_FOOD,
@@ -47,9 +47,10 @@ import {
     yOf,
     cellAt,
     type World,
-} from "../src/core/world.ts";
-import { rng } from "../src/core/math.ts";
-import { PERSONAS, personaFor } from "../src/core/rival.ts";
+} from "../src/sim/world.ts";
+import { rng } from "../src/lib/math.ts";
+import { fbm, noise2, noise3 } from "../src/lib/noise.ts";
+import { PERSONAS, personaFor } from "../src/sim/rival.ts";
 import { addLocalScore, LOCAL_MAX, localQualifies, save } from "../src/store/local_scores.ts";
 import { classifyGpu, TIER_SETTINGS } from "../src/render/tier.ts";
 import {
@@ -70,7 +71,7 @@ import {
     starsFor,
     todaySeed,
     WORLD_SIZE,
-} from "../src/core/difficulty.ts";
+} from "../src/sim/difficulty.ts";
 
 let failed = 0;
 function ok(cond: unknown, msg: string) {
@@ -103,6 +104,23 @@ for (let n = 0; n < 40; n++) {
 }
 ok(makeWorld(7).h.join() === makeWorld(7).h.join(), "worlds are deterministic");
 
+// ---- Noise (lib/noise.ts): seeded, in [-1, 1], 2D and 3D alike ----
+{
+    const a = noise3(5),
+        b = noise3(5),
+        c = noise2(5);
+    let same = true,
+        inRange = true;
+    for (let i = 0; i < 200; i++) {
+        const p = [i * 0.37, i * 0.91, i * 0.13];
+        const v = fbm(a, p, { octaves: 3, lacunarity: 2.17, gain: 0.55 });
+        same &&= v === fbm(b, p, { octaves: 3, lacunarity: 2.17, gain: 0.55 });
+        inRange &&= Math.abs(v) <= 1 && Math.abs(fbm(c, [p[0], p[1]])) <= 1;
+    }
+    ok(same, "noise: same seed, same values");
+    ok(inRange, "noise: fbm stays in [-1, 1]");
+}
+
 // ---- Terraforming ----
 {
     const w = makeWorld(3);
@@ -130,7 +148,7 @@ ok(makeWorld(7).h.join() === makeWorld(7).h.join(), "worlds are deterministic");
     ok(flat.h[idx(21, 20)] === 4 && flat.h[idx(22, 20)] === 3, "a second raise drags the neighbours");
 }
 
-// ---- Routes (core/world.ts firstStep: walkers' pathfinding) ----
+// ---- Routes (sim/world.ts firstStep: walkers' pathfinding) ----
 {
     makeWorld(3);
     const at = idx(17, 23);

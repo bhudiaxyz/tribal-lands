@@ -8,14 +8,14 @@
  * Highlights
  *   - The UI theme (parchment, gold, sky) lives in styles.css as CSS variables; nothing here
  *     needs to reach the DOM.
- *   - Colours other files also use come from core/colors.ts (snow, frost stone, dune ochre ...).
+ *   - Colours other files also use come from lib/colors.ts (snow, frost stone, dune ochre ...).
  *
- * See also: core/colors.ts (shared colours), render/terrain.ts, render/characters.ts, render/buildings.ts, render/nature.ts;
+ * See also: lib/colors.ts (shared colours), render/terrain.ts, render/characters.ts, render/buildings.ts, render/nature.ts;
  * CONTRIBUTING.md "9. Look and feel".
  */
-import type { Biome } from "./world";
-import { MAX_H } from "./world";
-import { GREYSTONE, LOAM, OCHRE, SLATE_LO, WHITE } from "./colors";
+import type { Biome } from "../sim/world";
+import { MAX_H } from "../sim/world";
+import { GREYSTONE, LOAM, OCHRE, SLATE_LO, WHITE } from "../lib/colors";
 
 export interface BiomePalette {
     sea: number;

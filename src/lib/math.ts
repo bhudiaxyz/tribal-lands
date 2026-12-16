@@ -2,10 +2,10 @@
  * Math — the small numeric helpers every layer shares (core, render, fx).
  *
  * Purpose
- *   One copy, so the simulation and the view agree (after trench-run's core/math.ts). Pure: no DOM,
+ *   One copy, so the simulation and the view agree (after trench-run's lib/math.ts). Pure: no DOM,
  *   no three.js, no imports, so any module and the headless checks can use it without cycles.
  *
- * See also: core/noise.ts (hash and value noise).
+ * See also: lib/noise.ts (hash and value noise).
  */
 export const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 

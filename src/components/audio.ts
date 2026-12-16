@@ -7,7 +7,7 @@
  *
  * See also: main.ts (event routing).
  */
-import { clamp } from "../core/math";
+import { clamp } from "../lib/math";
 const now = () => ctx?.currentTime ?? 0;
 /** Seconds from a lightning flash to its thunder. */
 const THUNDER_S = 0.7;

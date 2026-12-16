@@ -17,10 +17,10 @@
  * CONTRIBUTING.md "8. Rendering".
  */
 import * as THREE from "three";
-import type { Game } from "../core/game";
-import { angleDiff } from "../core/math";
-import { HERO, MAX_WALKERS, type Walker } from "../core/rules";
-import { cellAt, type World } from "../core/world";
+import type { Game } from "../sim/game";
+import { angleDiff } from "../lib/math";
+import { HERO, MAX_WALKERS, type Walker } from "../sim/rules";
+import { cellAt, type World } from "../sim/world";
 import { walkerModel, type Character } from "./characters";
 import { blobGeometry } from "./surfaces";
 import { H0, STEP } from "./terrain";

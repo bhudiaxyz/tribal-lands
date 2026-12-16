@@ -33,9 +33,9 @@ The structure, style and much of the code come from the sibling projects:
 
 | From | Reused as |
 | --- | --- |
-| mayhem-miner | `rng` (`core/math.ts`), the voxel mesher (`render/voxel.ts`) and joint rig (`render/characters.ts`), `render/tier.ts`, the composer / Governor / context-loss handling in `render/view.ts`, `render/preview.ts`, `ui/menu.ts` (main menu, sheets, spatial focus, pager, carousels), `fx/audio.ts` (synth and scheduler), the pooled particles in `render/effects.ts`, the `main.ts` flow, `scripts/ts-resolve.mjs`, `scripts/smoke.py` |
-| voxel-planet | value noise and fbm (`core/noise.ts`), `render/clouds.ts` (instanced voxel clouds) and `render/birds.ts` (flocks), ported with a `scale` option and changed to the macro / micro voxel look (§9) |
-| thrust-force | the tier rules (via mayhem-miner), the banded difficulty curve (with mayhem-miner, `core/difficulty.ts`) and the procedural-name approach (`worldName`) |
+| mayhem-miner | `rng` (`lib/math.ts`), the voxel mesher (`render/voxel.ts`) and joint rig (`render/characters.ts`), `render/tier.ts`, the composer / Governor / context-loss handling in `render/view.ts`, `render/preview.ts`, `ui/menu.ts` (main menu, sheets, spatial focus, pager, carousels), `components/audio.ts` (synth and scheduler), the pooled particles in `render/effects.ts`, the `main.ts` flow, `scripts/ts-resolve.mjs`, `scripts/smoke.py` |
+| voxel-planet | value noise and fbm (`lib/noise.ts`), `render/clouds.ts` (instanced voxel clouds) and `render/birds.ts` (flocks), ported with a `scale` option and changed to the macro / micro voxel look (§9) |
+| thrust-force | the tier rules (via mayhem-miner), the banded difficulty curve (with mayhem-miner, `sim/difficulty.ts`) and the procedural-name approach (`worldName`) |
 | voxel-planet (tiers) | the fifth `very-low` tier, its mobile GPU classification and its world-detail knobs (clouds, birds, ground / foliage detail) in `render/tier.ts` |
 
 Voxel Planet's planet mesher (`core/voxel.ts`) streams a cube-sphere and doesn't fit a small
@@ -99,28 +99,28 @@ Imports run one way: `core` imports nothing outside it; `player` and `fx` may im
 runtime (its `Quality` type is a type-only import from `render/tier.ts`); `ui` may import
 `core`, `player`, `fx`, `render` and `store`; and `main.ts` is the composition root. Keep
 Three.js scene effects in `render`, not `fx`, so the renderer owns their geometry and lifecycle.
-The UI, input and models import the rules' tables from `core/rules.ts`, never the simulation, and
-`core/rival.ts` imports the Game only as a type, so there are no runtime import cycles.
+The UI, input and models import the rules' tables from `sim/rules.ts`, never the simulation, and
+`sim/rival.ts` imports the Game only as a type, so there are no runtime import cycles.
 
 **Constants live in one place.** A value used in more than one module is declared once, in the
 module that owns it, and imported everywhere else; text that quotes a rule (role blurbs, the
-tutorial) is built from the constant. Rule numbers are in `core/rules.ts` (the `ROLES` blurbs use
+tutorial) is built from the constant. Rule numbers are in `sim/rules.ts` (the `ROLES` blurbs use
 `ARMOURY_STR`, `HEALER_GROW` ...; `MAX_MANA` fills the HUD bar; `PLAYER` / `RIVAL` name the
-tribes), terrain radii in `core/world.ts` (`QUAKE_R`, `SWAMP_R`), colours in `core/colors.ts`
+tribes), terrain radii in `sim/world.ts` (`QUAKE_R`, `SWAMP_R`), colours in `lib/colors.ts`
 (the biome palettes, models, effects and HUD all import them), the island's half width in `render/terrain.ts` (`H0`).
 
 ## 4. Worlds
 
 `makeWorld(n)` seeds the world with `n * 7919 + 1337`.
 
-- **Size:** world n is `worldSize(n)` cells square (`core/difficulty.ts`): 36 on the first
+- **Size:** world n is `worldSize(n)` cells square (`sim/difficulty.ts`): 36 on the first
   world, growing `SIZE_BAND_STEP` (2) cells at the start of every band and `SIZE_MID_STEP` (1)
   halfway through, so it is full size (`MAX_N`) from band 5 on. The mode and the adaptive ease
-  don't change it, so a world is the same island on every try. `N` in `core/world.ts` is the
+  don't change it, so a world is the same island on every try. `N` in `sim/world.ts` is the
   size of the world made last, read live by every module: one world is in play at a time.
   Cells are indices `y × N + x`: convert with `idx` / `xOf` / `yOf`, and a walker's or event's
   fractional position with `cellAt`, rather than by hand.
-  Buffers that outlive a world (the pathfinding scratch in `core/world.ts` `firstStep`, the decor instance caps) are
+  Buffers that outlive a world (the pathfinding scratch in `sim/world.ts` `firstStep`, the decor instance caps) are
   sized `MAX_N × MAX_N`; the view re-derives its chunk grid and half-width (`fitTerrain`) and the
   overview map resizes on each new world.
 - **Shape:** fbm value noise is shaped into an island by a mixed radial / square falloff.
@@ -215,7 +215,7 @@ decor and is reported; the game ruins any building on a changed cell.
   Champions always fight.
 - **Overlays:** `flatMap()` (per cell: −1 or the flat free cells around), `influenceMap(t)`,
   `territoryMap()` (the tribe of the nearest settlement within `ADJ`, −1 for none or a tie).
-- **Weather** (`weatherAt`, `WEATHER` in `core/rules.ts`; `Game.weather`, 0-1, on above
+- **Weather** (`weatherAt`, `WEATHER` in `sim/rules.ts`; `Game.weather`, 0-1, on above
   `WEATHER_ON`): rain speeds growth (`RAIN_GROW`), ash slows it (`ASH_GROW`), sand slows walkers
   (`SAND_SLOW`). Snow from `ICE_AT` freezes the sea next to the land (not the edge ring): walkers
   may cross thick ice (`walkable`), nothing is built on it, and when it melts anyone on it drowns.
@@ -234,7 +234,7 @@ decor and is reported; the game ruins any building on a changed cell.
 
 ## 7. Rival AI
 
-`Rival` (`core/rival.ts`) thinks every `2.4 − 1.4 × skill` s, with skill from the world's
+`Rival` (`sim/rival.ts`) thinks every `2.4 − 1.4 × skill` s, with skill from the world's
 difficulty (§13). It uses the same `Game.cast` rules and costs as the player. Each think:
 
 1. **Flatten:** `1 + 2 × skill` flatten casts on its settlements. Skipped when **dominant** (more
@@ -421,7 +421,7 @@ macro voxel sets the base shade and its micro voxels add finer jitter.
 | Clouds | 2 × scale (snapped puffs) | ÷ 3, sampled in the shader | `render/clouds.ts` |
 | Particles | — | loose cubes, 0.085 at size 1 (dust and smoke up to 1.6×) | `render/effects.ts`, `render/fx.ts` |
 
-- **Biomes** (`core/palette.ts`): meadow, dunes, frost, ember. Each defines sea, sand, a low-to-high
+- **Biomes** (`render/palettes.ts`): meadow, dunes, frost, ember. Each defines sea, sand, a low-to-high
   land gradient, rock, snow, earth, stone, swamp, sky and lights.
 Models get `SUB` 2 on every tier but the lowest (1): at the game's camera distance finer micro
 voxels fall under a couple of pixels and their jitter reads as fuzzy edges. The terrain keeps
@@ -474,10 +474,10 @@ small, few and dim, so they accent the land rather than cover it.
   strawberries, carrots, potatoes, turnips; dune figs, dates, melons, sage, onions, sweet
   potatoes; frost lingonberries, cloudberries, snowcaps, juniper, beets, swedes; ember fire
   peppers, cinder beans, ash truffles, ash millet, ember-root, ash yams (names in `FOOD_NAMES`).
-- **Colours** (`core/colors.ts`): one value per material and shared colour (wood, stone, door, window,
+- **Colours** (`lib/colors.ts`): one value per material and shared colour (wood, stone, door, window,
   gold, steel, leaf, birch, snow, char, ember, and every other colour more than one file uses),
   shared by people, buildings, nature, food, effects, the biome palettes and the HUD. A pure
-  module, so `core/palette.ts` imports it too. Foliage also varies per species (`render/nature.ts`)
+  module, so `render/palettes.ts` imports it too. Foliage also varies per species (`render/nature.ts`)
   and per tree: the view tints every tree and plant slightly by cell (`TINT_BRIGHT`, `TINT_WARM`).
 - **Eras** (`forEra` in `render/materials.ts`, matching those exact values): the same models in each age's materials. Stone: flint
   and rough stone. Bronze: bronze metal, dressed sandstone, terracotta tiles. Iron: steel,
@@ -561,7 +561,7 @@ The view adds the rest (`Walkers.sync`, `render/walkers.ts`):
 
 ## 11. Input and UI
 
-See `player/input.ts` for every binding.
+See `app/input.ts` for every binding.
 
 The view controls work on every device:
 
@@ -581,7 +581,7 @@ columns (`--menu-cols`), Options always last (`MENU_LAST`, moved to the end by `
 and the best line (`.ls-best`, hidden while empty) between the tagline and the menu, 20 px below
 the tagline.
 
-**Feedback.** Event sounds come from where they happen (`sfxAt` in `fx/audio.ts`, `hear` in
+**Feedback.** Event sounds come from where they happen (`sfxAt` in `components/audio.ts`, `hear` in
 main.ts): panned by where they lie across the screen (at most `PAN`) and fading with distance from
 the camera's centre, both in units of `HEAR` × the zoom; miracles, eras, Wonders and settlements
 changing hands pan but never fade. On touch devices (Android; iOS has no vibration) quakes,
@@ -690,7 +690,7 @@ be reachable, fully on screen once scrolled to), How to
 
 ## 13. Difficulty
 
-`core/difficulty.ts` follows the sibling projects (mayhem-miner's caverns, thrust-force's
+`sim/difficulty.ts` follows the sibling projects (mayhem-miner's caverns, thrust-force's
 planets): one curve, every knob from the world number. With `band = ⌊n / 10⌋` and
 `within = (n mod 10) / 9`, progress is `t = (band + 0.2 · within) / 9.2`. Inside a band the curve
 creeps up only 20% of a band step; each new band is a clear step; it saturates at world 100.
@@ -795,7 +795,7 @@ ticks at 20 Hz, so nothing is lost, and the next touch restores the full rate. T
 previews run their own loop only while the sheet is open; a hidden tab stops everything. Boot
 steps yield two frames each (a timeout in a hidden tab, which gets none), and the audio context is
 created on the first press rather than inside the click that builds a world. A world in hand holds a
-Screen Wake Lock (`keepAwake`, `player/device.ts`; taken again when the tab returns, released at
+Screen Wake Lock (`keepAwake`, `components/device.ts`; taken again when the tab returns, released at
 the main menu), so a phone left watching the island doesn't dim, and touch devices go full screen
 on starting one. Both frame loops step by `frameStep` (`render/tier.ts`, at most `MAX_FRAME_S`).
 When a world ends the loop runs on while `view.settling` (particles, impact rings, falling models,

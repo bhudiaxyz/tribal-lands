@@ -19,9 +19,9 @@
  * CONTRIBUTING.md "8. Rendering", "10. Characters and buildings".
  */
 import * as THREE from "three";
-import type { Game } from "../core/game";
-import { ALIGN_ON, ERAS, WONDER_GOAL } from "../core/rules";
-import { cellAt, type World, xOf, yOf } from "../core/world";
+import type { Game } from "../sim/game";
+import { ALIGN_ON, ERAS, WONDER_GOAL } from "../sim/rules";
+import { cellAt, type World, xOf, yOf } from "../sim/world";
 import { SHAMAN, walkerModel, type Character } from "./characters";
 import {
     bannerGeo,

@@ -7,7 +7,7 @@
  *
  * See also: main.ts (boot), styles.css (.ls-emblem animations).
  */
-import { BIOME_PALETTES, cssHex, shadeHex } from "../core/palette";
+import { BIOME_PALETTES, cssHex, shadeHex } from "../render/palettes";
 
 /** The cubes' side faces as shares of the top's colour: the lit left, the shaded right. */
 const SIDE_LIT = 0.76,
@@ -28,7 +28,7 @@ export function drawEmblem(host: HTMLElement) {
         [1, 1, 2, 2, 1],
         [0, 1, 1, 1, 0],
     ];
-    // The meadow land's own colours (core/palette.ts), lit from the upper left like the game's cubes.
+    // The meadow land's own colours (render/palettes.ts), lit from the upper left like the game's cubes.
     const m = BIOME_PALETTES.meadow;
     const TOP = [m.sea, m.sand, m.low, m.rock],
         LEFT = TOP.map((c) => shadeHex(c, SIDE_LIT)),

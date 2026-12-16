@@ -3,18 +3,18 @@
  * specialist roles, eras, walkers, wonders, alignment and the events the Game reports.
  *
  * Purpose
- *   The shared vocabulary of the rules, apart from the simulation (core/game.ts), so the HUD,
+ *   The shared vocabulary of the rules, apart from the simulation (sim/game.ts), so the HUD,
  *   menus, input and models import what they show without pulling in the Game, and every
  *   number the rules and their descriptions share is named once here.
  *
  * Highlights
  *   - Pure data and tiny helpers: no DOM, no three.js, no Game (scripts/check.ts runs it headless).
  *
- * See also: core/game.ts (the simulation), core/rival.ts, ui/menu.ts (How to play reads the
+ * See also: sim/game.ts (the simulation), sim/rival.ts, ui/menu.ts (How to play reads the
  * blurbs); CONTRIBUTING.md "3. Architecture" (constants) and "6. Rules".
  */
-import { clamp } from "./math";
-import { hash2 } from "./noise";
+import { clamp } from "../lib/math";
+import { hash2 } from "../lib/noise";
 import { type Biome, xOf, yOf } from "./world";
 
 export const TICK = 1 / 20;
@@ -44,7 +44,7 @@ export interface PowerInfo {
     name: string;
     /** Mana (flatten: per step). */
     cost: number;
-    /** Key that selects it (player/input.ts). */
+    /** Key that selects it (app/input.ts). */
     key: string;
     /** Alignment shift per cast: + kind, − cruel. */
     align: number;
@@ -215,8 +215,8 @@ export const BLESS_S = 30,
 /** A Blessing multiplies growth by BLESS_GROW and walkers' strength in it by BLESS_HEAL. */
 export const BLESS_GROW = 2,
     BLESS_HEAL = 1.25;
-// ---- Holy sites (core/world.ts SITES) ----
-/** Fog of war (core/difficulty.ts fog): the player's settlements and walkers uncover the land within FOG_R cells (Chebyshev), for good. */
+// ---- Holy sites (sim/world.ts SITES) ----
+/** Fog of war (sim/difficulty.ts fog): the player's settlements and walkers uncover the land within FOG_R cells (Chebyshev), for good. */
 export const FOG_R = 6;
 /** A tribe holds a holy site while it alone has a settlement within SITE_R cells (Chebyshev). */
 export const SITE_R = 3;
@@ -297,7 +297,7 @@ export const MEET_R = 0.6,
 /** Cells (Chebyshev) round a cell whose flat land a settlement counts (FLAT_FOR), and kept free of other settlements. */
 export const FLAT_R = 2,
     BUILD_GAP = 2;
-/** The rival's mana on a war chest challenge world (core/difficulty.ts CHALLENGES). */
+/** The rival's mana on a war chest challenge world (sim/difficulty.ts CHALLENGES). */
 export const WARCHEST_MANA = 400;
 /** Slow rules (levels, alignment, holy sites, fog, the end) run once a second; fighters rethink every RETHINK_TICKS. */
 export const SLOW_TICKS = Math.round(1 / TICK),
