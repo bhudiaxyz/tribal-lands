@@ -1,20 +1,20 @@
 /**
- * Noise — the value noise every procedural system shares (the seeded generator is lib/math.ts rng).
+ * Noise — the value noise every procedural system shares (the seeded generator is math.ts rng).
  *
  * Purpose
- *   Deterministic noise: the same seed always gives the same values, so worlds, weather and
- *   clouds are stable across runs and machines.
+ *   Deterministic noise: the same seed always gives the same values, so procedural patterns are
+ *   stable across runs and machines.
  *
  * Usage
- *   sim/world.ts shapes the island with noise2 and fbm; render/clouds.ts carves and shades the
- *   clouds with noise3 and fbm; cellHash gives the per-cell jitter of voxel shading
- *   (render/voxel.ts voxelHash). Covered by scripts/check.ts.
+ *   render/clouds.ts carves and shades the backdrop clouds with noise3 and fbm; cellHash gives the
+ *   per-cell variation of voxel shading (render/voxel.ts), reactions and sand / water. Covered by
+ *   scripts/check.ts.
  *
  * Highlights
- *   - Pure (only lib/math.ts): usable by any layer and the Node checks.
+ *   - Pure (only math.ts): usable by any layer and the Node checks.
  *   - Value noise in 2D (noise2) and 3D (noise3), in [-1, 1]; fbm sums octaves of either.
  *
- * See also: lib/math.ts (rng, lerp), sim/world.ts, render/clouds.ts; CONTRIBUTING.md "4. Worlds".
+ * See also: math.ts.
  */
 import { lerp } from "./math";
 
@@ -46,9 +46,7 @@ export function noise2(seed: number) {
                 lerp(hash2(xi, yi, seed), hash2(xi + 1, yi, seed), u),
                 lerp(hash2(xi, yi + 1, seed), hash2(xi + 1, yi + 1, seed), u),
                 v
-            ) *
-                2 -
-            1
+            ) * 2 - 1
         );
     };
 }
@@ -67,7 +65,7 @@ export function noise3(seed: number) {
         const u = fade(x - xi),
             v = fade(y - yi),
             w = fade(z - zi);
-        /** The bilinear blend of one z layer of the cell's corners. */
+        // The bilinear blend of one z layer of the cell's corners.
         const layer = (k: number) =>
             lerp(
                 lerp(hash3(xi, yi, k, seed), hash3(xi + 1, yi, k, seed), u),
@@ -90,11 +88,11 @@ export interface Fractal {
 }
 
 /**
- * Combine successively finer samples of a 2D or 3D sampler at point `p` into normalized fractal
- * Brownian motion, in [-1, 1].
+ * Combine successively finer samples of a 2D or 3D noise sampler at point `p` into normalized
+ * fractal Brownian motion, in [-1, 1].
  */
 export function fbm(
-    n: (...p: number[]) => number,
+    noisefn: (...p: number[]) => number,
     p: readonly number[],
     { octaves = 4, lacunarity = 2, gain = 0.5 }: Fractal = {}
 ) {
@@ -103,7 +101,7 @@ export function fbm(
         sum = 0,
         norm = 0;
     for (let i = 0; i < octaves; i++) {
-        sum += n(...p.map((c) => c * f)) * amp;
+        sum += noisefn(...p.map((c) => c * f)) * amp;
         norm += amp;
         amp *= gain;
         f *= lacunarity;
