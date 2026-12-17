@@ -1,6 +1,6 @@
 # Tribal Lands
 
-A browser-based variant of the classic Populous: shape the land, guide your people, conquer rival gods. It is a homage to the classic god games of the 16-bit era, however, with its own voxel-based worlds, people and art.
+A browser-based reimagining of the classic Populous: shape the land, guide your people, conquer rival gods. It is a homage to the classic god games of the 16-bit era, however, with its own voxel-based worlds, people and art.
 
 You are the god of the **Dawn tribe**. Your followers wander a floating island looking for flat
 land to settle. Raise and lower the earth to give them room, and their tents grow into huts,

@@ -1,7 +1,7 @@
 {
     "name": "Tribal Lands",
     "short_name": "Tribal Lands",
-    "description": "A voxel god game. Shape the land, grow your tribe, work miracles and humble your rivals.",
+    "description": "A browser-based reimagining of the classic Populous: shape the land, guide your people, conquer rival gods.",
     "start_url": "./",
     "scope": "./",
     "display": "fullscreen",
